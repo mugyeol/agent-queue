@@ -95,7 +95,7 @@
     display: grid; place-items: center; padding: 0; }
   .x:hover { color: var(--blocked); border-color: var(--blocked); }
   .pause:hover { color: var(--accent); border-color: var(--accent); }
-  .body { flex: 1; overflow: auto; padding: 4px 18px 16px; overflow-wrap: anywhere; }
+  .body { flex: 1; overflow: auto; padding: 4px 18px 32px; overflow-wrap: anywhere; }
   .body pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto; }
   .body code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
   .body pre code { padding: 0; background: none; }
@@ -371,7 +371,8 @@ function fillShortly(frontEl, front, fresh) {
     const text = front.summary ? `shortly: ${front.summary}` : "";
     grew = !!text && text !== el.textContent;
     el.hidden = !text;
-    el.textContent = text;
+    // 폴링(2초)마다 같은 글을 다시 넣으면 글 노드가 바뀌어 잡아 둔 선택이 풀린다 — 글이 바뀔 때만 넣는다.
+    if (text !== el.textContent) el.textContent = text;
   }
   if (fresh || (grew && wasAtEnd)) scrollBodyToEnd(frontEl);
 }

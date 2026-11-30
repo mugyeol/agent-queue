@@ -1,4 +1,4 @@
-"""큐잉(Claude Code 세션 큐) — 답을 기다리는 Orca 의 Claude 세션을 마지막 답이 최근인 순서로 보여 주고,
+"""클큐(Claude Code 세션 큐) — 답을 기다리는 Orca 의 Claude 세션을 마지막 답이 최근인 순서로 보여 주고,
 답을 보내거나(터미널에 입력 + Enter) 세션을 닫는다(터미널 닫기).
 
 실행:  python3 -I ~/git-repos/claude-queue/server.py   →  http://127.0.0.1:8765  (README.md)
@@ -217,13 +217,13 @@ def send_key(handle: str, key: str) -> None:
 def choose(handle: str, n: int, expect_question: str, text: str) -> dict:
     """질문 창에서 n 번 선택지를 고른다 — ↑/↓ 로 옮긴 뒤 Enter. 「Type something.」이면 글을 친 뒤 Enter.
 
-    보내기 직전에 화면을 다시 읽어, 큐잉이 보여 준 질문(expect_question)과 같을 때만 보낸다.
+    보내기 직전에 화면을 다시 읽어, 클큐가 보여 준 질문(expect_question)과 같을 때만 보낸다.
     """
     choice = parse_choice(screen_lines(handle))
     if not choice:
         raise ValueError("질문 창이 닫혔습니다 — 이미 답했거나 다른 화면입니다")
     if not choice["answerable"]:
-        raise ValueError("여러 질문·여러 선택 창은 큐잉에서 답할 수 없습니다 — 터미널에서 답하세요")
+        raise ValueError("여러 질문·여러 선택 창은 클큐에서 답할 수 없습니다 — 터미널에서 답하세요")
     if choice["question"] != expect_question:
         raise ValueError("질문이 바뀌었습니다 — 새로 읽은 질문을 보고 다시 고르세요")
     options = choice["options"]
@@ -818,7 +818,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"큐잉: http://{HOST}:{PORT}", flush=True)
+    print(f"클큐: http://{HOST}:{PORT}", flush=True)
     print(f"로그: {LOG_DIR}/queueing-{time.strftime('%Y-%m-%d')}.jsonl", flush=True)
     log("server_start", port=PORT, pid=os.getpid())
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

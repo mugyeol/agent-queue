@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>큐잉</title>
+<title>클큐</title>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <style>
@@ -189,7 +189,7 @@
   <div class="spacer"></div>
   <div class="center">
     <header>
-      <h1>큐잉</h1>
+      <h1>클큐</h1>
       <span class="meta" id="meta"></span>
       <button class="hbtn" id="newBtn" title="Orca 프로젝트에서 새 Claude 세션을 엽니다">+ 새 세션</button>
       <button class="hbtn" id="resumeBtn" title="지난 세션을 이어 엽니다(claude --resume)">↺ resume</button>
@@ -415,7 +415,7 @@ function render() {
   if (pausedList.length) byState.push(`pause ${pausedList.length}`);
   document.getElementById("meta").textContent = byState.join(" · ");
   renderFilters();
-  document.title = q.length ? `(${q.length}) 큐잉` : "큐잉";
+  document.title = q.length ? `(${q.length}) 클큐` : "클큐";
 
   const frontEl = document.getElementById("front");
   if (leaving) {
@@ -596,7 +596,7 @@ function fillChoice(frontEl, front, ch) {
   }
   box.querySelector(".choice-head").textContent = ch.header;
   box.querySelector(".choice-q").textContent = ch.question;
-  if (!ch.answerable) note.textContent = "질문이 여러 개이거나 여러 개를 고르는 창이라 큐잉에서 답할 수 없습니다 — 터미널에서 답하세요.";
+  if (!ch.answerable) note.textContent = "질문이 여러 개이거나 여러 개를 고르는 창이라 클큐에서 답할 수 없습니다 — 터미널에서 답하세요.";
   const opts = box.querySelector(".choice-opts");
   for (const o of ch.options) {
     const b = document.createElement("button");

@@ -1,0 +1,824 @@
+"""큐잉(Claude Code 세션 큐) — 답을 기다리는 Orca 의 Claude 세션을 마지막 답이 최근인 순서로 보여 주고,
+답을 보내거나(터미널에 입력 + Enter) 세션을 닫는다(터미널 닫기).
+
+실행:  python3 -I ~/git-repos/claude-queue/server.py   →  http://127.0.0.1:8765  (README.md)
+
+Orca CLI 를 그대로 부른다.
+- 목록  orca agent list --json      (state · lastAssistantMessage · updatedAt · paneKey)
+- 작업중 working 세션의 마지막 답·요청은 orca agent read --id <id> 로 읽는다(working_info)
+- 대상  orca terminal list --json   (paneKey = tabId:leafId → 터미널 handle)
+- 답    orca terminal send --terminal <handle> --text <답> --enter --json (blocked 세션은 페이지가 막는다 — 권한 확인 창의 선택지를 누를 수 있다)
+- 닫기  orca terminal close --terminal <handle> --json
+- 선택  waiting(선택지 질문 창)은 orca terminal read 로 화면을 읽고, ↑/↓·Enter 키를 orca terminal send 로 보낸다(choose)
+- 파일  답 속 file:// 링크는 페이지가 /api/open 으로 넘기고 macOS open 으로 연다
+- 새 세션 orca agent launch --agent claude(launch) · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
+- 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
+- 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
+
+이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
+(다른 사이트가 보낸 요청은 그 헤더를 못 붙인다). Host 헤더도 이 주소만 받는다.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import secrets
+import shlex
+import threading
+import time
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+ORCA = "/Applications/Orca.app/Contents/Resources/bin/orca"
+HOST = "127.0.0.1"
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+# 요청 토큰 — 한 번 만들어 파일(.token, 본인만 읽기)에 두고 다시 켤 때도 그대로 쓴다.
+# 켤 때마다 바꾸면 열어 둔 페이지의 요청이 모두 403 이 되어 답이 안 나간다.
+TOKEN_FILE = Path(__file__).with_name(".token")
+
+
+def load_token() -> str:
+    try:
+        token = TOKEN_FILE.read_text().strip()
+        if token:
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(24)
+    TOKEN_FILE.write_text(token)
+    TOKEN_FILE.chmod(0o600)
+    return token
+
+
+TOKEN = load_token()
+INDEX = Path(__file__).with_name("index.html")
+# 페이지 목록에 싣는 상태 — done·waiting·blocked 는 답을 기다리고(큐), working 은 답을 만드는 중이다.
+# 맨 앞 카드를 저절로 고를 때는 페이지가 working 을 빼고 고른다.
+LISTED_STATES = {"done", "waiting", "blocked", "working"}
+CLI_TIMEOUT_S = 20
+# 답 속 링크로 열지 않는 것 — 열면 프로그램이 실행된다.
+NO_OPEN_SUFFIXES = (".app", ".command", ".tool", ".terminal", ".sh", ".workflow", ".scpt", ".applescript", ".pkg", ".jar")
+
+
+def orca(*args: str) -> dict:
+    proc = subprocess.run(
+        [ORCA, *args, "--json"], capture_output=True, text=True, timeout=CLI_TIMEOUT_S
+    )
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError((proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:500])
+    if not out.get("ok"):
+        raise RuntimeError(json.dumps(out.get("error") or out, ensure_ascii=False)[:500])
+    return out.get("result") or {}
+
+
+# working 세션의 대화 기록 판정 — orcaSessionId → (updatedAt, 답 글, 요청 글). updatedAt 이 그대로면 다시 읽지 않는다.
+_working_info: dict[str, tuple[int, float, str | None, str | None, bool]] = {}
+# updatedAt 이 그대로여도 이만큼 지나면 다시 읽는다 — 턴이 끝날 때 updatedAt 이 안 바뀌어도 놓치지 않게.
+# 답을 보낸 직후에는 새 요청이 아직 기록에 없어 앞 턴(done)을 읽을 수 있어, 그 값이 오래 남지 않게 짧게 둔다.
+INFO_TTL_S = 3
+# 읽는 최근 기록 수 — 마지막 요청 뒤에 도구 호출이 쌓여도 그 요청까지 닿게 넉넉히(Orca 상한 100).
+READ_LIMIT = "60"
+
+
+# user 기록이지만 내가 쓴 글이 아닌 것 — 다른 세션이 보낸 메시지, 백그라운드 작업 알림 등.
+# 「[Image: source: …]」는 붙인 이미지의 파일 위치만 적힌 줄이라 내 글로 치지 않는다.
+NOT_MINE_PREFIXES = (
+    "Another Claude session sent a message", "<task-notification>", "[SYSTEM NOTIFICATION", "<system-reminder>",
+    "[Image: source:", "<local-command-caveat>", "<local-command-stdout>", "[Request interrupted",
+)
+_TAG = re.compile(r"<(command-name|command-args)>(.*?)</\1>", re.S)
+
+
+def my_request(text: str) -> str | None:
+    """user 기록 → 내가 쓴 요청 글. 슬래시 명령은 「/명령 인자」로 바꾸고, 내 글이 아니면 None."""
+    text = text.strip()
+    if not text or text.startswith(NOT_MINE_PREFIXES):
+        return None
+    if "<command-name>" in text:
+        tags = dict(_TAG.findall(text))
+        return " ".join(v.strip() for v in (tags.get("command-name"), tags.get("command-args")) if v and v.strip()) or None
+    return text
+
+
+def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | None, bool]:
+    """대화 기록에서 읽은 (답 글, 요청 글, 기록 있음). working 세션과, 마지막 답이 비어 온 세션에 쓴다.
+
+    orca agent list 는 working 세션의 lastAssistantMessage 를 비워 준다. 그래서 대화 기록(orca agent read)을 본다.
+    - 답 글: 맨 끝 기록이 도구 호출 없는 assistant 글이면 그 글. 맨 끝이 도구 호출이면 정말 일하는 중이라
+      None 이다. 백그라운드 작업을 걸어 두고 답을 남긴 세션은 Orca 가 working 으로 두지만 여기서 잡힌다.
+    - 요청 글: 가장 최근 user 기록의 글 — 그 세션이 무엇을 위해 일하는지. 읽은 범위에 없으면 None.
+    - 기록 있음: Orca 가 agent_no_transcript 를 주면 False — 아직 대화가 없는 세션(예: /resume 고르는 화면에
+      떠 있는 터미널)이다. 이런 세션에 글과 Enter 를 보내면 그 화면에서 다른 세션이 열릴 수 있다.
+    """
+    now = time.monotonic()
+    cached = _working_info.get(session_id)
+    if cached and cached[0] == updated_at and now - cached[1] < INFO_TTL_S:
+        return cached[2], cached[3], cached[4]
+    reply = request = None
+    has_transcript = True
+    try:
+        entries = orca("agent", "read", "--id", session_id, "--limit", READ_LIMIT).get("entries") or []
+        last = entries[-1] if entries else None
+        if last and last.get("role") == "assistant" and not last.get("tools") and (last.get("text") or "").strip():
+            reply = last["text"]
+        for e in reversed(entries):
+            if e.get("role") == "user":
+                request = my_request(e.get("text") or "")
+                if request:
+                    break
+    except Exception as e:  # noqa: BLE001 — 못 읽으면 답·요청 없음으로 본다
+        has_transcript = "agent_no_transcript" not in str(e)
+    _working_info[session_id] = (updated_at, now, reply, request, has_transcript)
+    return reply, request, has_transcript
+
+
+# ── 선택지 질문 창(Orca state waiting) ─────────────────────────
+# Orca 는 질문·선택지를 데이터로 주지 않는다(agent read 는 도구 이름만). 그래서 터미널 화면(orca terminal read)을
+# 읽어 고른다. 화면 맨 아래에 「Enter to select」가 있을 때만 질문 창으로 본다.
+CHOICE_FOOTER = "Enter to select"
+_OPTION = re.compile(r"^\s*(❯)?\s*(\d+)\.\s+(.*?)\s*$")
+_TAB_MARK = re.compile(r"[☐☒✔]")
+KEY_DOWN, KEY_UP, KEY_ENTER = "\x1b[B", "\x1b[A", "\r"
+# 키 사이 간격 — 한 번에 몰아 쓰면 화면 프로그램이 키 여럿을 한 입력으로 읽을 수 있다.
+KEY_GAP_S = 0.08
+TYPE_SOMETHING = "Type something"
+_choice_cache: dict[str, tuple[int, float, dict | None]] = {}
+
+
+def screen_lines(handle: str) -> list[str]:
+    term = orca("terminal", "read", "--terminal", handle).get("terminal") or {}
+    return [line.rstrip() for line in term.get("tail") or []]
+
+
+def parse_choice(lines: list[str]) -> dict | None:
+    """터미널 화면 → {header, question, options:[{n, label, description, current}], answerable}. 질문 창이 아니면 None.
+
+    answerable 이 False 인 창: 질문이 여러 개인 창(탭·Submit)과 여러 개를 고르는 창 — 화살표·Enter 만으로 답이 안 끝난다.
+    """
+    footer = max((i for i, line in enumerate(lines) if CHOICE_FOOTER in line), default=None)
+    if footer is None:
+        return None
+    head = next((i for i in range(footer - 1, -1, -1) if _TAB_MARK.search(lines[i])), None)
+    if head is None:
+        return None
+    tab_line = lines[head]
+    multi_question = len(_TAB_MARK.findall(tab_line)) > 1 or "Submit" in tab_line
+    header = _TAB_MARK.sub("", tab_line).replace("←", "").replace("→", "").strip()
+    question: list[str] = []
+    options: list[dict] = []
+    for line in lines[head + 1 : footer]:
+        m = _OPTION.match(line)
+        if m:
+            options.append({"n": int(m.group(2)), "label": m.group(3), "description": "", "current": bool(m.group(1))})
+        elif not options and line.lstrip().startswith("│"):
+            question.append(line.lstrip()[1:].strip())
+        elif options and line.strip() and set(line.strip()) - set("─│ "):
+            options[-1]["description"] = (options[-1]["description"] + " " + line.strip()).strip()
+    if not options:
+        return None
+    multi_select = any(o["label"].startswith(("[ ]", "[✔]", "[x]", "[X]", "☐", "☒", "◯", "◉")) for o in options)
+    return {
+        "header": header,
+        "question": " ".join(q for q in question if q),
+        "options": options,
+        "answerable": not (multi_question or multi_select),
+    }
+
+
+def waiting_choice(session_id: str, updated_at: int, handle: str | None) -> dict | None:
+    """waiting 세션의 질문 창(parse_choice) — updatedAt 이 그대로면 INFO_TTL_S 동안 다시 읽지 않는다."""
+    if not handle:
+        return None
+    now = time.monotonic()
+    cached = _choice_cache.get(session_id)
+    if cached and cached[0] == updated_at and now - cached[1] < INFO_TTL_S:
+        return cached[2]
+    try:
+        choice = parse_choice(screen_lines(handle))
+    except Exception:  # noqa: BLE001 — 화면을 못 읽으면 질문 창 없음으로 본다
+        choice = None
+    _choice_cache[session_id] = (updated_at, now, choice)
+    return choice
+
+
+def send_key(handle: str, key: str) -> None:
+    orca("terminal", "send", "--terminal", handle, "--text", key)
+    time.sleep(KEY_GAP_S)
+
+
+def choose(handle: str, n: int, expect_question: str, text: str) -> dict:
+    """질문 창에서 n 번 선택지를 고른다 — ↑/↓ 로 옮긴 뒤 Enter. 「Type something.」이면 글을 친 뒤 Enter.
+
+    보내기 직전에 화면을 다시 읽어, 큐잉이 보여 준 질문(expect_question)과 같을 때만 보낸다.
+    """
+    choice = parse_choice(screen_lines(handle))
+    if not choice:
+        raise ValueError("질문 창이 닫혔습니다 — 이미 답했거나 다른 화면입니다")
+    if not choice["answerable"]:
+        raise ValueError("여러 질문·여러 선택 창은 큐잉에서 답할 수 없습니다 — 터미널에서 답하세요")
+    if choice["question"] != expect_question:
+        raise ValueError("질문이 바뀌었습니다 — 새로 읽은 질문을 보고 다시 고르세요")
+    options = choice["options"]
+    target = next((i for i, o in enumerate(options) if o["n"] == n), None)
+    if target is None:
+        raise ValueError(f"{n} 번 선택지가 없습니다")
+    typed = options[target]["label"].startswith(TYPE_SOMETHING)
+    if typed and not text:
+        raise ValueError("「Type something.」에는 보낼 글이 있어야 합니다")
+    current = next((i for i, o in enumerate(options) if o["current"]), 0)
+    key = KEY_DOWN if target > current else KEY_UP
+    for _ in range(abs(target - current)):
+        send_key(handle, key)
+    if typed:
+        orca("terminal", "send", "--terminal", handle, "--text", text)
+        time.sleep(KEY_GAP_S)
+    send_key(handle, KEY_ENTER)
+    return {"chosen": n, "label": options[target]["label"]}
+
+
+# ── 이전 메시지 ───────────────────────────────────────────────
+# 카드의 「이전 메시지」 — 내 메시지와 Claude 답을 실제로 쌓인 순서대로 준다.
+# Orca 의 agent read 는 Claude 가 일하는 중에 보낸 메시지(대화 파일의 attachment · queued_command)를 돌려주지
+# 않아, Claude Code 대화 파일(.jsonl)을 직접 읽는다. 파일을 못 찾으면 agent read 로 대신한다(source "orca").
+HISTORY_LIMIT = 200
+HISTORY_LIMIT_ORCA = "100"
+_SESSION_ID = re.compile(r"^[0-9a-f-]{36}$")
+# Claude Code 설정 폴더 — 기본(~/.claude)과 Orca 가 계정마다 만든 폴더. 각 폴더의 sessions/<pid>.json 이
+# 떠 있는 세션의 name · cwd · sessionId 를, projects/*/<sessionId>.jsonl 이 대화 파일을 가진다.
+CLAUDE_HOMES = [Path.home() / ".claude", *Path.home().glob("Library/Application Support/orca/claude-profiles/*/home")]
+
+
+def _alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def transcript_path(title: str, cwd: str) -> Path | None:
+    """Orca 세션(제목·작업 폴더) → 대화 파일. 떠 있는 세션 등록 파일 중 name 이 제목과 같은 것 하나를 고른다."""
+    found = []
+    for home in CLAUDE_HOMES:
+        for f in (home / "sessions").glob("*.json"):
+            try:
+                reg = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if reg.get("name") == title and _alive(reg.get("pid")):
+                found.append((home, reg))
+    if len(found) > 1:
+        found = [(h, r) for h, r in found if r.get("cwd") == cwd]
+    if len(found) != 1:
+        return None
+    home, reg = found[0]
+    return next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+
+
+def _texts(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def history_from_transcript(path: Path) -> list[dict]:
+    out: list[dict] = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            # 대부분의 줄은 메시지가 아니다 — 쓸 줄만 JSON 으로 푼다.
+            if '"type":"user"' not in line and '"type":"assistant"' not in line and "queued_command" not in line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("isSidechain") or row.get("isMeta"):
+                continue
+            kind = row.get("type")
+            if kind == "attachment":
+                att = row.get("attachment") or {}
+                # prompt 는 글이거나, 이미지를 붙였으면 블록 목록이다.
+                text = my_request(_texts(att.get("prompt"))) if att.get("type") == "queued_command" else None
+                role = "user"
+            elif kind == "user":
+                content = (row.get("message") or {}).get("content")
+                if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+                    continue
+                text = my_request(_texts(content))
+                role = "user"
+            elif kind == "assistant":
+                text = _texts((row.get("message") or {}).get("content")).strip() or None
+                role = "assistant"
+            else:
+                continue
+            if not text:
+                continue
+            if out and out[-1]["role"] == role == "user" and out[-1]["text"] == text:
+                continue  # 같은 메시지가 queued_command 와 user 로 두 번 적힌 경우
+            out.append({"role": role, "text": text})
+    return out[-HISTORY_LIMIT:]
+
+
+def history(session_id: str) -> dict:
+    places = orca("agent", "show", "--id", session_id).get("places") or []
+    place = places[0] if places else {}
+    cwd = (place.get("worktreeId") or "").split("::", 1)[-1]
+    path = transcript_path(place.get("title") or "", cwd)
+    if path:
+        return {"entries": history_from_transcript(path), "source": "transcript"}
+    entries = orca("agent", "read", "--id", session_id, "--limit", HISTORY_LIMIT_ORCA).get("entries") or []
+    out = []
+    for e in entries:
+        text = (e.get("text") or "").strip()
+        if not text:
+            continue
+        if e.get("role") == "user":
+            mine = my_request(text)
+            if mine:
+                out.append({"role": "user", "text": mine})
+        elif e.get("role") == "assistant":
+            out.append({"role": "assistant", "text": text})
+    return {"entries": out, "source": "orca"}
+
+
+# ── 새 세션·resume ─────────────────────────────────────────
+# 새 세션: Orca 에 등록된 프로젝트(orca repo list) 폴더에서 orca agent launch 로 연다.
+# resume: Orca 가 새 터미널에 쓰는 Claude 계정(orca account list 의 activeAccountId)의 대화 파일을 최신순으로
+# 나열하고, 고르면 그 프로젝트에 터미널을 열어 원래 작업 폴더에서 claude --resume <세션 id> 를 실행한다.
+# Claude Code 는 작업 폴더별로 대화를 찾아서, 원래 폴더가 아니면 그 세션을 못 찾는다.
+RESUME_LIMIT = 60
+TAIL_BYTES = 256 * 1024
+
+
+def repos() -> list[dict]:
+    data = orca("repo", "list")
+    rows = data.get("repos") if isinstance(data, dict) else data
+    return [
+        {"name": r.get("displayName") or r.get("name") or Path(r.get("path") or "").name, "path": r.get("path")}
+        for r in rows or []
+        if r.get("path")
+    ]
+
+
+def project_of(cwd: str, repo_list: list[dict]) -> dict | None:
+    """작업 폴더를 품은 프로젝트 — 가장 긴 경로가 맞는 것."""
+    hits = [r for r in repo_list if cwd == r["path"] or cwd.startswith(r["path"].rstrip("/") + "/")]
+    return max(hits, key=lambda r: len(r["path"]), default=None)
+
+
+def active_claude_home() -> Path | None:
+    claude = (orca("account", "list") or {}).get("claude") or {}
+    active = claude.get("activeAccountId")
+    home = next((a.get("home") for a in claude.get("accounts") or [] if a.get("id") == active), None)
+    return Path(home) if home else None
+
+
+def live_session_ids() -> set[str]:
+    ids = set()
+    for home in CLAUDE_HOMES:
+        for f in (home / "sessions").glob("*.json"):
+            try:
+                reg = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if _alive(reg.get("pid")) and reg.get("sessionId"):
+                ids.add(reg["sessionId"])
+    return ids
+
+
+def _transcript_meta(path: Path) -> dict:
+    """대화 파일 → {title, lastPrompt, cwd}. 제목·마지막 요청은 파일 끝에서, 작업 폴더는 앞에서 읽는다."""
+    meta = {"title": "", "lastPrompt": "", "cwd": ""}
+    with path.open("rb") as f:
+        for raw in f:
+            if b'"cwd"' in raw:
+                try:
+                    meta["cwd"] = json.loads(raw).get("cwd") or ""
+                except ValueError:
+                    pass
+                if meta["cwd"]:
+                    break
+        size = path.stat().st_size
+        f.seek(max(0, size - TAIL_BYTES))
+        tail = f.read().decode("utf-8", "replace").splitlines()
+    for line in tail:
+        if '"custom-title"' in line or '"last-prompt"' in line:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("type") == "custom-title" and row.get("customTitle"):
+                meta["title"] = row["customTitle"]
+            elif row.get("type") == "last-prompt" and row.get("lastPrompt"):
+                meta["lastPrompt"] = row["lastPrompt"]
+    return meta
+
+
+def resumable() -> dict:
+    home = active_claude_home()
+    if not home:
+        return {"sessions": [], "home": None}
+    repo_list = repos()
+    live = live_session_ids()
+    files = sorted(home.glob("projects/*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+    out = []
+    for f in files:
+        sid = f.stem
+        if sid in live or not _SESSION_ID.match(sid):
+            continue
+        meta = _transcript_meta(f)
+        if not (meta["title"] or meta["lastPrompt"]) or not meta["cwd"]:
+            continue
+        project = project_of(meta["cwd"], repo_list)
+        out.append(
+            {
+                "sessionId": sid,
+                "title": meta["title"] or snip(meta["lastPrompt"]),
+                "lastPrompt": snip(meta["lastPrompt"]),
+                "cwd": meta["cwd"],
+                # Orca 프로젝트 밖(작업 폴더가 등록된 프로젝트 안에 없음)이면 Orca 로 열 수 없다 — canResume False.
+                "project": project["name"] if project else f"Orca 밖 · {Path(meta['cwd']).name}",
+                "projectPath": project["path"] if project else None,
+                "canResume": bool(project),
+                "mtime": int(f.stat().st_mtime * 1000),
+            }
+        )
+        if len(out) >= RESUME_LIMIT:
+            break
+    return {"sessions": out, "home": str(home)}
+
+
+def launch(repo_path: str, prompt: str) -> dict:
+    if repo_path not in {r["path"] for r in repos()}:
+        raise ValueError("Orca 에 등록된 프로젝트가 아닙니다")
+    args = ["agent", "launch", "--agent", "claude", "--surface", "terminal", "--worktree", f"path:{repo_path}"]
+    if prompt:
+        args += ["--prompt", prompt]
+    return orca(*args)
+
+
+def resume(session_id: str) -> dict:
+    item = next((s for s in resumable()["sessions"] if s["sessionId"] == session_id), None)
+    if not item:
+        raise ValueError("resume 목록에 없는 세션입니다 — 이미 열려 있거나 대화 파일이 없습니다")
+    if not item["projectPath"]:
+        raise ValueError(f"작업 폴더({item['cwd']})가 Orca 프로젝트 안에 없어 열 수 없습니다")
+    home = active_claude_home()
+    command = (
+        f"cd {shlex.quote(item['cwd'])} && "
+        f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} claude --resume {shlex.quote(session_id)}"
+    )
+    return orca(
+        "terminal", "create", "--worktree", f"path:{item['projectPath']}",
+        "--title", item["title"][:60], "--command", command,
+    )
+
+
+# ── 이미지 첨부 ───────────────────────────────────────────────
+# 페이지가 보낸 이미지를 UPLOAD_DIR/<날짜>/ 에 저장하고, 보낼 때 그 경로만 붙여넣기 표시(bracketed paste)로 감싸
+# 터미널에 넣는다. Claude Code 는 붙여넣은 글이 이미지 파일 경로 하나뿐이면 [Image #n] 첨부로 바꾼다
+# (경로를 글과 섞어 넣으면 바꾸지 않는다). 그다음 글과 Enter 를 보내면 이미지와 함께 한 메시지로 간다.
+# 경로에 띄어쓰기가 있으면 붙여넣기가 갈라질 수 있어 홈 아래 띄어쓰기 없는 폴더에 둔다.
+UPLOAD_DIR = Path.home() / ".cache" / "queueing" / "uploads"
+IMAGE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_BODY_BYTES = 30 * 1024 * 1024
+PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
+# 경로를 붙여넣은 뒤 Claude Code 가 파일을 읽어 첨부로 바꿀 때까지 기다리는 시간.
+ATTACH_WAIT_S = 0.6
+
+
+def save_upload(data_url: str) -> str:
+    m = re.match(r"^data:(image/[a-z+]+);base64,(.+)$", data_url, re.S)
+    if not m or m.group(1) not in IMAGE_TYPES:
+        raise ValueError("png·jpg·gif·webp 이미지만 받습니다")
+    raw = base64.b64decode(m.group(2), validate=False)
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise ValueError("이미지가 20MB 를 넘습니다")
+    folder = UPLOAD_DIR / time.strftime("%Y-%m-%d")
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{secrets.token_hex(8)}.{IMAGE_TYPES[m.group(1)]}"
+    path.write_bytes(raw)
+    return str(path)
+
+
+def attach_images(handle: str, paths: list[str]) -> None:
+    for p in paths:
+        path = Path(p)
+        if not str(path).startswith(str(UPLOAD_DIR) + "/") or not path.is_file() or " " in str(path):
+            raise ValueError(f"올린 이미지가 아닙니다: {p}")
+        orca("terminal", "send", "--terminal", handle, "--text", f"{PASTE_START}{path}{PASTE_END}")
+        time.sleep(ATTACH_WAIT_S)
+
+
+# ── 로그 ─────────────────────────────────────────────────────
+# logs/queueing-YYYY-MM-DD.jsonl 에 한 줄에 사건 하나(JSON)를 남긴다. 서버 사건(src server)과 페이지가
+# /api/log 로 보낸 사건(src page)이 한 파일에 시각 순으로 쌓여, 「왜 안 바뀌었나」를 나중에 따라갈 수 있다.
+LOG_DIR = Path(__file__).with_name("logs")
+_log_lock = threading.Lock()
+SNIPPET = 80
+
+
+def snip(text) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= SNIPPET else text[:SNIPPET] + "…"
+
+
+def log(event: str, src: str = "server", **fields) -> None:
+    row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "src": src, "event": event, **fields}
+    line = json.dumps(row, ensure_ascii=False)
+    with _log_lock:
+        LOG_DIR.mkdir(exist_ok=True)
+        with (LOG_DIR / f"queueing-{time.strftime('%Y-%m-%d')}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+
+# 세션마다 직전에 본 값 — 목록에 들어옴·빠짐, 상태 변화, 새 답, 질문 창을 바뀐 때만 남긴다.
+_last_seen: dict[str, dict] = {}
+
+
+def log_list_changes(items: list[dict]) -> None:
+    current = {}
+    for it in items:
+        sid = it["id"]
+        snap = {
+            "state": it["state"],
+            "title": it["title"],
+            "message": it.get("message") or "",
+            "choice": (it.get("choice") or {}).get("question") or "",
+            "noTranscript": bool(it.get("noTranscript")),
+        }
+        current[sid] = snap
+        prev = _last_seen.get(sid)
+        base = {"id": sid[:8], "title": it["title"]}
+        if prev is None:
+            log("session_in", **base, state=snap["state"])
+            continue
+        if prev["state"] != snap["state"]:
+            log("state_change", **base, **{"from": prev["state"], "to": snap["state"]})
+        if snap["message"] and prev["message"] != snap["message"]:
+            log("new_message", **base, state=snap["state"], text=snip(snap["message"]))
+        if snap["choice"] and prev["choice"] != snap["choice"]:
+            log("choice_seen", **base, question=snip(snap["choice"]))
+        if snap["noTranscript"] and not prev["noTranscript"]:
+            log("no_transcript", **base)
+    for sid, prev in _last_seen.items():
+        if sid not in current:
+            log("session_out", id=sid[:8], title=prev["title"], last_state=prev["state"])
+    _last_seen.clear()
+    _last_seen.update(current)
+
+
+# 다른 세션이 일을 맡기려고 띄운 작업용 터미널(orca orchestration worker)은 리스트에서 뺀다. worker 기록의 모양을
+# 몰라도 걸리도록, 기록 안의 터미널 handle(term_…)과 탭 위치(tabId:leafId)를 모두 모은다. 10초마다 새로 읽는다.
+WORKER_TTL_S = 10
+_workers_cache: tuple[float, set[str]] = (0.0, set())
+_TERM_HANDLE = re.compile(r"term_[0-9a-f-]{8,}")
+_PANE_KEY = re.compile(r"[0-9a-f-]{36}:[0-9a-f-]{36}")
+
+
+def worker_marks() -> set[str]:
+    global _workers_cache
+    now = time.monotonic()
+    if now - _workers_cache[0] < WORKER_TTL_S:
+        return _workers_cache[1]
+    marks: set[str] = set()
+    try:
+        workers = orca("orchestration", "worker-list").get("workers") or []
+        dumped = json.dumps(workers)
+        marks = set(_TERM_HANDLE.findall(dumped)) | set(_PANE_KEY.findall(dumped))
+    except Exception:  # noqa: BLE001 — 못 읽으면 거르지 않는다
+        marks = set()
+    _workers_cache = (now, marks)
+    return marks
+
+
+def queue() -> dict:
+    agents = orca("agent", "list").get("agents") or []
+    terminals = orca("terminal", "list").get("terminals") or []
+    handle_of = {f"{t.get('tabId')}:{t.get('leafId')}": t.get("handle") for t in terminals}
+    workers = worker_marks()
+    items = []
+    # 워크스페이스마다 작업 중인 세션 수 — 페이지의 워크스페이스 체크박스가 이 이름들로 서고,
+    # 큐에 든 세션이 없는 워크스페이스도 빠지지 않는다.
+    working: dict[str, int] = {}
+    for a in agents:
+        if a.get("agent") != "claude" or a.get("kind") != "terminal":
+            continue
+        ws = a.get("workspace") or "(워크스페이스 없음)"
+        working.setdefault(ws, 0)
+        if a.get("state") == "working":
+            working[ws] += 1
+        if a.get("state") not in LISTED_STATES:
+            continue
+        message, request, has_transcript = a.get("lastAssistantMessage"), None, True
+        # working 이거나, Orca 가 마지막 답을 비워 준 세션은 대화 기록을 직접 읽는다.
+        if a.get("state") == "working" or not message:
+            read_reply, request, has_transcript = working_info(a.get("orcaSessionId"), a.get("updatedAt") or 0)
+            message = message or read_reply
+            if a.get("state") != "working":
+                request = None
+        handle = handle_of.get(a.get("paneKey"))
+        if handle in workers or a.get("paneKey") in workers:
+            continue  # 다른 세션이 띄운 작업용 터미널(worker_marks)
+        # waiting — 선택지 질문 창. 화면에서 읽은 질문·선택지(waiting_choice), 못 읽으면 None.
+        choice = waiting_choice(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle) if a.get("state") == "waiting" else None
+        items.append(
+            {
+                "id": a.get("orcaSessionId"),
+                "choice": choice,
+                "state": a.get("state"),
+                "title": a.get("title") or "(제목 없음)",
+                "repo": a.get("repo"),
+                "workspace": ws,
+                # working 이면 working_info — 답을 남겼으면 그 글, 정말 일하는 중이면 None.
+                "message": message,
+                # working 세션에 마지막으로 보낸 요청(working_info). 다른 상태는 None.
+                "request": request,
+                # 대화 기록이 없는 세션(working_info) — 페이지가 보내기를 막고 맨 앞 카드로 저절로 고르지 않는다.
+                "noTranscript": not has_transcript,
+                "updatedAt": a.get("updatedAt") or 0,
+                "handle": handle,
+            }
+        )
+    items.sort(key=lambda x: x["updatedAt"], reverse=True)
+    log_list_changes(items)
+    workspaces = [{"name": ws, "working": n} for ws, n in sorted(working.items())]
+    return {"items": items, "workspaces": workspaces}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):  # 요청마다 찍지 않는다(폴링이 잦다)
+        pass
+
+    def _send(self, status: int, body: bytes, ctype: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status: int, obj) -> None:
+        self._send(status, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+    def _host_ok(self) -> bool:
+        return self.headers.get("Host") in {f"{HOST}:{PORT}", f"localhost:{PORT}"}
+
+    def _authed(self) -> bool:
+        return self._host_ok() and secrets.compare_digest(self.headers.get("X-Queue-Token", ""), TOKEN)
+
+    def do_GET(self):
+        if not self._host_ok():
+            return self._json(403, {"error": "host"})
+        if self.path in ("/", "/index.html"):
+            html = INDEX.read_text(encoding="utf-8").replace("__QUEUE_TOKEN__", TOKEN)
+            return self._send(200, html.encode(), "text/html; charset=utf-8")
+        if self.path.startswith("/api/history?"):
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            sid = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+            if not _SESSION_ID.match(sid):
+                return self._json(400, {"error": "id"})
+            try:
+                out = history(sid)
+                log("history", id=sid[:8], source=out["source"], count=len(out["entries"]))
+                return self._json(200, out)
+            except Exception as e:  # noqa: BLE001
+                log("history_error", id=sid[:8], error=snip(e))
+                return self._json(502, {"error": str(e)})
+        if self.path in ("/api/repos", "/api/resumable"):
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            try:
+                return self._json(200, {"repos": repos()} if self.path == "/api/repos" else resumable())
+            except Exception as e:  # noqa: BLE001
+                log(f"{self.path.removeprefix('/api/')}_error", error=snip(e))
+                return self._json(502, {"error": str(e)})
+        if self.path == "/api/queue":
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            try:
+                return self._json(200, queue())
+            except Exception as e:  # noqa: BLE001 — Orca 가 꺼져 있거나 CLI 가 실패
+                log("queue_error", error=snip(e))
+                return self._json(502, {"error": str(e)})
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._authed():
+            return self._json(403, {"error": "token"})
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY_BYTES:
+            return self._json(413, {"error": "요청이 너무 큽니다(30MB 초과)"})
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            return self._json(400, {"error": "json"})
+        if self.path == "/api/log":
+            # 페이지 사건 — 이름과 값 몇 개만 받아 그대로 적는다.
+            event = str(body.pop("event", "") or "")[:40]
+            if not event:
+                return self._json(400, {"error": "event"})
+            fields = {str(k)[:30]: (snip(v) if isinstance(v, str) else v) for k, v in list(body.items())[:12]}
+            log(event, src="page", **fields)
+            return self._json(200, {"ok": True})
+        if self.path == "/api/open":
+            return self._open(str(body.get("url") or ""))
+        if self.path == "/api/upload":
+            try:
+                path = save_upload(str(body.get("data") or ""))
+            except ValueError as e:
+                log("upload_refused", error=snip(e))
+                return self._json(400, {"error": str(e)})
+            log("upload", path=path)
+            return self._json(200, {"path": path})
+        if self.path in ("/api/launch", "/api/resume"):
+            started = time.monotonic()
+            try:
+                if self.path == "/api/launch":
+                    repo_path = str(body.get("repoPath") or "")
+                    prompt = str(body.get("prompt") or "").strip()
+                    out = launch(repo_path, prompt)
+                    log("launch", repo=repo_path, prompt=snip(prompt), ms=round((time.monotonic() - started) * 1000))
+                else:
+                    sid = str(body.get("sessionId") or "")
+                    out = resume(sid)
+                    log("resume", session=sid[:8], ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            except ValueError as e:
+                log(f"{self.path.removeprefix('/api/')}_refused", error=snip(e))
+                return self._json(409, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                log(f"{self.path.removeprefix('/api/')}_error", error=snip(e))
+                return self._json(502, {"error": str(e)})
+        handle = str(body.get("handle") or "")
+        if not handle.startswith("term_"):
+            return self._json(400, {"error": "handle"})
+        action = self.path.removeprefix("/api/")
+        # 페이지가 실어 보낸 세션 id·제목 — 로그에서 어느 세션의 요청인지 보이게.
+        who = {"id": str(body.get("id") or "")[:8], "title": str(body.get("title") or "")}
+        started = time.monotonic()
+        try:
+            if self.path == "/api/send":
+                text = str(body.get("text") or "").strip()
+                images = [str(x) for x in (body.get("images") or [])][:10]
+                if not text and not images:
+                    return self._json(400, {"error": "빈 답"})
+                attach_images(handle, images)
+                if text:
+                    out = orca("terminal", "send", "--terminal", handle, "--text", text, "--enter")
+                else:
+                    out = orca("terminal", "send", "--terminal", handle, "--text", KEY_ENTER)
+                log("send", **who, text=snip(text), images=len(images), ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            if self.path == "/api/close":
+                out = orca("terminal", "close", "--terminal", handle)
+                log("close", **who, ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            if self.path == "/api/choose":
+                text = str(body.get("text") or "").strip()
+                out = choose(handle, int(body.get("n") or 0), str(body.get("question") or ""), text)
+                log("choose", **who, n=out["chosen"], label=snip(out["label"]), text=snip(text),
+                    ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+        except ValueError as e:
+            log(f"{action}_refused", **who, error=snip(e))
+            return self._json(409, {"error": str(e)})
+        except Exception as e:  # noqa: BLE001
+            log(f"{action}_error", **who, error=snip(e))
+            return self._json(502, {"error": str(e)})
+        self._json(404, {"error": "not found"})
+
+    def _open(self, url: str) -> None:
+        """답 속 file:// 링크를 macOS open 으로 연다 — 브라우저는 http 페이지에서 file:// 로 넘어가지 않는다.
+
+        실행되는 파일(.app · .command 등)은 열지 않는다 — 답 글에 든 링크 한 번 누름으로 프로그램이 돌면 안 된다.
+        """
+        if not url.startswith("file://"):
+            return self._json(400, {"error": "file:// 링크만 엽니다"})
+        path = Path(unquote(urlsplit(url).path))
+        if not path.is_absolute() or not path.exists():
+            return self._json(404, {"error": f"없는 경로: {path}"})
+        if any(part.lower().endswith(NO_OPEN_SUFFIXES) for part in path.parts):
+            return self._json(400, {"error": f"실행되는 파일은 열지 않습니다: {path.name}"})
+        subprocess.run(["open", str(path)], check=False, timeout=CLI_TIMEOUT_S)
+        log("open_file", path=str(path))
+        self._json(200, {"opened": str(path)})
+
+
+if __name__ == "__main__":
+    print(f"큐잉: http://{HOST}:{PORT}", flush=True)
+    print(f"로그: {LOG_DIR}/queueing-{time.strftime('%Y-%m-%d')}.jsonl", flush=True)
+    log("server_start", port=PORT, pid=os.getpid())
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

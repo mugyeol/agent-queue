@@ -1,0 +1,1096 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>큐잉</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
+    --accent: #2f6fed; --done: #d4620f; --waiting: #c98a12; --blocked: #d0453b; --code: #f0eee9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
+      --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
+    --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+  /* 세 열 — 왼쪽은 빈 칸, 가운데는 작업대(머리줄·체크박스·카드), 오른쪽 끝은 세션 목록.
+     왼쪽과 오른쪽 열 폭을 같게 두어 작업대가 화면 한가운데 온다. */
+  .page { height: 100vh; display: grid; gap: 20px; padding: 20px 16px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
+  .center { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .center > #front { flex: 1; min-height: 0; }
+  aside.next { justify-self: end; width: 100%; max-width: 340px; }
+  @media (max-width: 1240px) {
+    .page { grid-template-columns: minmax(0, 1fr) 300px; }
+    .page > .spacer { display: none; }
+  }
+  @media (max-width: 760px) {
+    .page { height: auto; min-height: 100vh; grid-template-columns: 1fr; }
+    .center > #front { min-height: 70vh; }
+    aside.next { max-width: none; }
+  }
+  header { display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  header .err { color: var(--blocked); font-size: 13px; margin-left: auto; }
+  .hbtn { height: 28px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--ink);
+    border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .hbtn:hover { border-color: var(--accent); color: var(--accent); }
+  header .flash { color: var(--done); font-size: 13px; }
+  /* 새 세션·resume 창 — 화면 위에 띄운다. 배경을 누르거나 Esc 로 닫는다. */
+  .panel-bg { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, .45); display: flex;
+    align-items: flex-start; justify-content: center; padding: 8vh 16px; }
+  .panel-bg[hidden] { display: none; }
+  .panel { width: min(720px, 100%); max-height: 80vh; overflow: auto; background: var(--panel); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .panel h2 { font-size: 16px; margin: 0; }
+  .panel .row2 { display: flex; gap: 8px; align-items: center; }
+  .panel select { height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink);
+    font: inherit; padding: 0 8px; }
+  .panel .go { height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
+    font: inherit; cursor: pointer; }
+  .panel .go:disabled { opacity: .5; cursor: default; }
+  .panel .msg { font-size: 12.5px; color: var(--muted); }
+  .panel .msg.bad { color: var(--blocked); }
+  .rchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rchip { font: inherit; font-size: 12px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 99px;
+    background: transparent; color: var(--ink); cursor: pointer; }
+  .rchip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .rlist { display: flex; flex-direction: column; gap: 2px; }
+  .ritem { display: flex; gap: 10px; align-items: flex-start; text-align: left; font: inherit; color: var(--ink);
+    background: transparent; border: 0; border-radius: 8px; padding: 8px; cursor: pointer; }
+  .ritem:hover:not(:disabled) { background: var(--bg); }
+  .ritem:disabled { opacity: .5; cursor: default; }
+  .ritem .chip { flex: none; font-size: 11px; line-height: 16px; padding: 0 6px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--bg); margin-top: 2px; }
+  .ritem .rt { font-weight: 600; }
+  .ritem .rs { font-size: 12px; color: var(--muted); }
+  .card { position: relative; flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    display: flex; flex-direction: column; overflow: hidden; }
+  .card-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .card-head .t { font-weight: 700; font-size: 16px; }
+  .card-head .s { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .badge { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: #fff; margin-right: 6px; }
+  .badge.done { background: var(--done); } .badge.waiting { background: var(--waiting); } .badge.blocked { background: var(--blocked); }
+  .badge.working { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  /* 일시 정지는 Orca 상태가 아니라 이 페이지에서 붙인 표시라 회색으로 둔다. */
+  .badge.badge-pause { background: var(--muted); }
+  .acts { margin-left: auto; display: flex; gap: 6px; flex: none; }
+  .x, .pause { border: 1px solid var(--line); background: transparent; color: var(--muted);
+    width: 32px; height: 32px; border-radius: 8px; font-size: 18px; cursor: pointer; flex: none;
+    display: grid; place-items: center; padding: 0; }
+  .x:hover { color: var(--blocked); border-color: var(--blocked); }
+  .pause:hover { color: var(--accent); border-color: var(--accent); }
+  .body { flex: 1; overflow: auto; padding: 4px 18px 16px; overflow-wrap: anywhere; }
+  .body pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto; }
+  .body code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
+  .body pre code { padding: 0; background: none; }
+  .body table { border-collapse: collapse; } .body td, .body th { border: 1px solid var(--line); padding: 4px 8px; }
+  .body a { color: var(--accent); }
+  .empty-msg { color: var(--muted); font-style: italic; padding-top: 12px; }
+  .req { margin-top: 14px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 6px; }
+  .req-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+  .req-body { white-space: pre-wrap; }
+  .reply { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  textarea { width: 100%; min-height: 64px; max-height: 40vh; resize: vertical; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--bg); color: var(--ink); padding: 10px 12px; font: inherit; outline: none; }
+  textarea:focus { border-color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; display: flex; gap: 12px; }
+  .hint .status { margin-left: auto; }
+  .hint .notice { color: var(--waiting); }
+  .atts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .atts:empty { display: none; }
+  .att { position: relative; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
+    background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
+  .attach-btn { cursor: pointer; color: var(--accent); }
+  .attach-btn[hidden] { display: none; }
+  .hist-open { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--muted);
+    border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .hist-open:hover { color: var(--accent); border-color: var(--accent); }
+  .deq { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--muted);
+    border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .deq:hover { color: var(--accent); border-color: var(--accent); }
+  .hist-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 0;
+    background: var(--panel); border-bottom: 1px solid var(--line); margin-bottom: 8px; font-size: 13px; }
+  .hist-who { font-weight: 700; padding: 1px 8px; border-radius: 99px; font-size: 12px; }
+  .hist-who.who-user { background: var(--accent); color: #fff; }
+  .hist-who.who-assistant { background: var(--line); color: var(--ink); }
+  .hist-pos { color: var(--muted); }
+  .hist-nav { margin-left: auto; display: flex; gap: 4px; }
+  .hist-nav button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); background: transparent;
+    color: var(--ink); border-radius: 6px; cursor: pointer; }
+  .hist-nav button:disabled { opacity: .4; cursor: default; }
+  .hist-body.mine { margin-top: 6px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg);
+    border-radius: 6px; white-space: pre-wrap; }
+  /* 보내기·닫기 뒤 전환 — 카드를 흐리게 하고 「보내는 중」을 띄운 뒤(LEAVE_MS), 다음 카드를 서서히 띄운다. */
+  .card.leaving > :not(.leave-overlay) { opacity: .3; transition: opacity .25s; }
+  .leave-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+    font-size: 14px; color: var(--ink); pointer-events: none; }
+  .leave-overlay .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line);
+    border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #front.entering { animation: card-in .3s ease-out; }
+  @keyframes card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #front.entering, .leave-overlay .spin { animation: none; } }
+  .idle { flex: 1; display: grid; place-items: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+  .next { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  .next h2 { font-size: 12px; font-weight: 700; color: var(--muted); margin: 6px 6px 2px; letter-spacing: .02em; }
+  .next h2:first-child { margin-top: 0; }
+  .next .row { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); padding: 6px 8px;
+    border-radius: 8px; cursor: pointer; }
+  .next .row:hover { background: var(--panel); }
+  /* 가운데 카드에 띄운 세션 — 목록에서 빼지 않고 강조만 한다. */
+  .next .row.current { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+  .next .row .now { color: var(--accent); font-weight: 700; font-size: 12px; }
+  .next .row .badge { margin-right: 0; flex: none; margin-top: 2px; }
+  .next .row .txt { min-width: 0; }
+  .next .row .nt { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .next .row .sub { font-size: 12px; }
+  .next .row .key { margin-left: auto; flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 3px; }
+  .choice { margin: 14px 0 6px; padding: 12px; border: 1px solid var(--waiting); border-radius: 10px; }
+  .choice-head { font-size: 12px; font-weight: 700; color: var(--waiting); }
+  .choice-q { margin: 4px 0 10px; }
+  .choice-opts { display: flex; flex-direction: column; gap: 6px; }
+  .choice .opt { display: flex; gap: 10px; align-items: flex-start; text-align: left; font: inherit; color: var(--ink);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+  .choice .opt:hover:not(:disabled) { border-color: var(--accent); }
+  .choice .opt:disabled { cursor: default; opacity: .6; }
+  .choice .opt.cur { border-color: var(--waiting); }
+  .choice .opt-n { flex: none; width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .choice .opt-body { display: flex; flex-direction: column; }
+  .choice .opt-d { font-size: 12.5px; color: var(--muted); }
+  .choice-note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .choice-note:empty { display: none; }
+  /* 프로젝트 칩 — Orca 가 주는 repo(레포 이름). */
+  .next .row .chip { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; margin-right: 6px;
+    border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--bg); }
+  .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+  .filters label { display: flex; gap: 5px; align-items: center; cursor: pointer; user-select: none; }
+  .filters input { accent-color: #3b82f6; margin: 0; }
+  .filters .n { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="spacer"></div>
+  <div class="center">
+    <header>
+      <h1>큐잉</h1>
+      <span class="meta" id="meta"></span>
+      <button class="hbtn" id="newBtn" title="Orca 프로젝트에서 새 Claude 세션을 엽니다">+ 새 세션</button>
+      <button class="hbtn" id="resumeBtn" title="지난 세션을 이어 엽니다(claude --resume)">↺ resume</button>
+      <span class="flash" id="flash"></span>
+      <span class="err" id="err"></span>
+      <span class="err" id="sendErr" title="누르면 지웁니다"></span>
+    </header>
+    <div class="filters" id="filters"></div>
+    <div id="front" class="idle">불러오는 중…</div>
+  </div>
+  <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
+  <aside class="next" id="next"></aside>
+</div>
+<script>
+const TOKEN = "__QUEUE_TOKEN__";
+const POLL_MS = 2000;
+let items = [];
+// 워크스페이스 목록 — [{name, working}]. 체크박스 이름으로만 쓰고, 수는 items 에서 센다.
+let workspaces = [];
+// 끈 워크스페이스 — 이 브라우저에만 남는다. 새로 생긴 워크스페이스는 켜진 채로 나온다.
+const EXCLUDED_KEY = "claude-queue:excluded-workspaces";
+const excluded = new Set(loadExcluded());
+function loadExcluded() {
+  try { return JSON.parse(localStorage.getItem(EXCLUDED_KEY) || "[]"); } catch { return []; }
+}
+function saveExcluded() {
+  try { localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...excluded])); } catch {}
+}
+// file: 링크를 남긴다 — DOMPurify 기본값은 file: 주소를 지운다. 누르면 서버가 연다(/api/open).
+const PURIFY = { ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i };
+// 지금 맨 앞에 붙든 세션 — 새 답이 와도 내가 처리할 때까지 바뀌지 않는다.
+let currentId = null;
+// ── 큐 순서 ─────────────────────────────────────────────────
+// 모든 세션이 한 줄에 선다. 보내기·선택·dequeue 를 하면 그 세션은 줄 맨 뒤로 가고(moveToBack), 그때의 답을
+// 기억해 둔다(acted). 줄 앞은 두 묶음이 앞지른다 — ① 권한 확인·선택지 질문(blocked·waiting) ② 내가 마지막으로
+// 손댄 뒤 새 답이 온 세션(답이 먼저 온 순서). 나머지는 줄 순서다. 줄 순서와 기억한 답은 브라우저에 저장한다.
+const ORDER_KEY = "claude-queue:order";
+const ACTED_KEY = "claude-queue:acted";
+function loadJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
+}
+function saveJson(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+let queueOrder = loadJson(ORDER_KEY, []);
+// id → 손댈 때의 답 표지(답 전체를 저장하지 않고 길이·앞부분만).
+const acted = new Map(Object.entries(loadJson(ACTED_KEY, {})));
+function replySig(m) {
+  return m ? `${m.length}:${m.slice(0, 120)}` : "";
+}
+// 새로 생긴 세션은 줄 맨 뒤에 붙이고, 목록에서 사라진 세션은 줄에서 뺀다.
+function syncOrder(list) {
+  const ids = new Set(list.map((it) => it.id));
+  const next = queueOrder.filter((id) => ids.has(id));
+  for (const it of list) if (!next.includes(it.id)) next.push(it.id);
+  if (next.length !== queueOrder.length || next.some((id, i) => id !== queueOrder[i])) {
+    queueOrder = next;
+    saveJson(ORDER_KEY, queueOrder);
+  }
+}
+function moveToBack(it) {
+  queueOrder = [...queueOrder.filter((id) => id !== it.id), it.id];
+  acted.set(it.id, replySig(it.message));
+  saveJson(ORDER_KEY, queueOrder);
+  saveJson(ACTED_KEY, Object.fromEntries(acted));
+}
+// 0: 권한 확인·선택지 질문 · 1: 손댄 뒤 새 답이 옴(손댄 적 없으면 답이 있음) · 2: 나머지
+function tier(it) {
+  if (it.state === "blocked" || it.state === "waiting") return 0;
+  if (!it.message) return 2;
+  const s = acted.get(it.id);
+  return s === undefined || s !== replySig(it.message) ? 1 : 2;
+}
+function hasNewReply(it) {
+  return tier(it) === 1 && acted.has(it.id);
+}
+function inQueueOrder(list) {
+  const pos = new Map(queueOrder.map((id, i) => [id, i]));
+  return list.slice().sort((a, b) => {
+    const ta = tier(a);
+    const tb = tier(b);
+    if (ta !== tb) return ta - tb;
+    if (ta === 2) return (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9);
+    return a.updatedAt - b.updatedAt;
+  });
+}
+// 답을 보낸 세션: id → 보낼 때의 {updatedAt, message, state}. 새 답(글이나 상태가 바뀜)이 오면 다시 넣는다.
+const handled = new Map();
+// 닫은 세션 — 다시 넣지 않는다.
+const closed = new Set();
+// 일시 정지한 세션 — 새 답이 와도 큐에 넣지 않고 오른쪽 「일시 정지」에만 둔다. 이 브라우저에만 남는다.
+const PAUSED_KEY = "claude-queue:paused-sessions";
+const paused = new Set(loadPaused());
+function loadPaused() {
+  try { return JSON.parse(localStorage.getItem(PAUSED_KEY) || "[]"); } catch { return []; }
+}
+function savePaused() {
+  try { localStorage.setItem(PAUSED_KEY, JSON.stringify([...paused])); } catch {}
+}
+const drafts = new Map();
+// 보내는 중이거나 닫는 중인 세션 — 응답을 기다리지 않고 다음 세션으로 넘어가므로, 같은 세션에 두 번 보내지 않게만 막는다.
+const pending = new Set();
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "X-Queue-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  // 토큰이 서버와 다르다 — 이 페이지를 연 뒤 서버의 토큰 파일이 바뀌었다. 새로고침해야 새 토큰을 받는다.
+  if (res.status === 403 && data.error === "token") throw new Error("서버 토큰이 바뀌었습니다 — 쓴 답을 복사해 두고 새로고침하세요");
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// 답을 보낸 세션을 Orca 가 아직 working 으로 안 바꾼 사이(1–2초)에는 서버가 옛 상태(done·직전 답)를 준다.
+// 그사이 목록에서 빼면 잠깐 사라졌다가 다시 나오므로, working 으로 보이게 바꿔 둔다(내 요청 = 방금 보낸 글).
+function withSent(it) {
+  const h = handled.get(it.id);
+  if (!h || (it.updatedAt > h.updatedAt && (it.message !== h.message || it.state !== h.state))) return it;
+  return { ...it, state: "working", message: null, request: h.text };
+}
+
+function visible() {
+  return items
+    .filter((it) => !closed.has(it.id) && !excluded.has(it.workspace) && !paused.has(it.id))
+    .map(withSent);
+}
+
+function ago(ms) {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `${s}초 전`;
+  if (s < 3600) return `${Math.round(s / 60)}분 전`;
+  if (s < 86400) return `${Math.round(s / 3600)}시간 전`;
+  return `${Math.round(s / 86400)}일 전`;
+}
+
+// 답을 기다리는 상태(큐). working 은 목록에만 보이고, 맨 앞 카드를 저절로 고를 때는 빠진다.
+const QUEUE_STATES = new Set(["done", "waiting", "blocked"]);
+const STATE_ORDER = ["done", "waiting", "blocked", "working"];
+// 맨 앞 카드를 다시 그릴지 가르는 값 — working 중에는 updatedAt 이 자주 바뀌어, 그걸로 가르면 쓰던 칸이 계속 새로 그려진다.
+let frontKey = "";
+// 카드를 그린 그 세션 — 입력 중에는 목록에서 빠져도 이걸로 카드를 그대로 둔다.
+let frontItem = null;
+
+// 카드를 다시 그릴지 가르는 값 — 상태·답·요청·질문 창(선택지와 지금 고른 위치)이 바뀌면 다시 그린다.
+function cardKey(it) {
+  const ch = it.choice;
+  const choiceSig = ch ? `${ch.question}|${ch.options.map((o) => (o.current ? "*" : "") + o.label).join("|")}` : "";
+  return `${it.id}\n${it.state}\n${it.message ?? ""}\n${it.request ?? ""}\n${choiceSig}`;
+}
+
+// 목록에서 세션을 골라 가운데로 — 줄 클릭과 Ctrl+1–9 가 같이 쓴다. 쓰던 답은 세션별로 남는다(drafts).
+// 일시 정지한 세션은 정지를 풀고 연다.
+let rowOrder = [];
+// 로그 — 사건 하나를 서버 로그 파일(logs/queueing-날짜.jsonl, src page)에 남긴다. 실패해도 화면은 그대로다.
+function plog(event, fields = {}) {
+  try {
+    fetch("/api/log", {
+      method: "POST",
+      keepalive: true,
+      headers: { "X-Queue-Token": TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ event, ...fields }),
+    }).catch(() => {});
+  } catch {}
+}
+// 가운데 카드를 바꾼 이유(click·shortcut·after_send 등) — render 가 카드 바뀜을 남길 때 쓰고 비운다.
+let selectReason = null;
+let loggedFront;
+let frozenKey = null;
+let lastPollErr = "";
+
+function selectRow(it, reason = "click") {
+  selectReason = reason;
+  if (paused.delete(it.id)) savePaused();
+  currentId = it.id;
+  render();
+}
+
+// Ctrl+1–8 은 목록의 1–8 번째 줄, Ctrl+9 는 마지막 줄. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  const m = /^Digit([1-9])$/.exec(e.code);
+  if (!m || !rowOrder.length) return;
+  e.preventDefault();
+  const k = Number(m[1]);
+  const entry = k === 9 ? rowOrder[rowOrder.length - 1] : rowOrder[k - 1];
+  if (entry) selectRow(entry.it, `shortcut_ctrl_${k}`);
+});
+
+function render() {
+  const all = visible();
+  const q = all.filter((it) => QUEUE_STATES.has(it.state));
+  // 입력칸에 글이 있으면 카드를 바꾸지 않는다 — 다른 세션으로 넘어가지도, 새 내용으로 다시 그리지도 않는다.
+  const typing = !!currentId && (!!(drafts.get(currentId) || "").trim() || !!attachments.get(currentId)?.length);
+  // 지금 카드는 내가 넘기기 전까지 그대로 둔다(dequeue·보내기·닫기·목록 클릭만 바꾼다). 목록에서 빠져도
+  // 그린 그대로(frontItem) 둔다. 카드가 비었을 때만 다음 세션을 고른다.
+  if (currentId && !all.some((it) => it.id === currentId) && frontItem?.id !== currentId) currentId = null;
+  if (!currentId) {
+    // 큐 순서(inQueueOrder)의 맨 앞. 대화 기록이 없는 세션은 보낼 수 없어 건너뛴다.
+    const pick = inQueueOrder(all).find((it) => !it.noTranscript) ?? null;
+    currentId = pick?.id ?? null;
+  }
+  const live = all.find((it) => it.id === currentId);
+  const front = live ?? (frontItem?.id === currentId ? frontItem : null);
+  if ((front?.id ?? null) !== loggedFront) {
+    plog("front_change", {
+      id: front?.id?.slice(0, 8) ?? null,
+      title: front?.title ?? null,
+      state: front?.state ?? null,
+      reason: selectReason ?? (front ? "auto" : "empty"),
+    });
+    loggedFront = front?.id ?? null;
+    selectReason = null;
+  }
+  // 상태는 Orca 값(agent list 의 state) 그대로 센다 — 카드 배지와 같은 이름.
+  const byState = STATE_ORDER
+    .map((st) => [st, all.filter((it) => it.state === st).length])
+    .filter(([st, n]) => n > 0 || st === "working")
+    .map(([st, n]) => `${st} ${n}`);
+  const pausedList = pausedItems();
+  if (pausedList.length) byState.push(`pause ${pausedList.length}`);
+  document.getElementById("meta").textContent = byState.join(" · ");
+  renderFilters();
+  document.title = q.length ? `(${q.length}) 큐잉` : "큐잉";
+
+  const frontEl = document.getElementById("front");
+  if (leaving) {
+    // 보내기·닫기 전환 중 — 흐려 둔 카드를 그대로 둔다(끝나면 moveOn 이 다음 카드를 그린다).
+  } else if (!front) {
+    frontEl.className = enterNext ? "idle entering" : "idle";
+    enterNext = false;
+    frontEl.dataset.id = "";
+    frontKey = "";
+    frontEl.textContent = "답을 기다리는 세션이 없습니다.";
+  } else if (typing && frontItem?.id === front.id) {
+    // 입력 중 — 다시 그리지 않고, 그사이 바뀐 것이 있으면 알리기만 한다.
+    const key = cardKey(front);
+    // 입력칸에 글이 남아 카드가 멈춘 채 새 내용이 왔다 — 같은 내용으로는 한 번만 남긴다.
+    if ((key !== frontKey || !live) && frozenKey !== key) {
+      plog("card_frozen", {
+        id: front.id.slice(0, 8),
+        title: front.title,
+        draftLen: (drafts.get(front.id) || "").length,
+        live: !!live,
+      });
+      frozenKey = key;
+    }
+    setNotice(
+      !live ? "이 세션이 목록에서 빠졌습니다 — 보내면 실패할 수 있습니다"
+      : key !== frontKey ? "새 내용이 왔습니다 — 보내거나 입력을 비우면 갱신됩니다"
+      : "",
+    );
+  } else if (frontKey !== cardKey(front)) {
+    frontKey = cardKey(front);
+    frontItem = front;
+    hist = null;
+    const prevText = frontEl.querySelector("textarea")?.value;
+    if (frontEl.dataset.id && prevText !== undefined) drafts.set(frontEl.dataset.id, prevText);
+    frontEl.className = enterNext ? "card entering" : "card";
+    enterNext = false;
+    frontEl.dataset.id = front.id;
+    const where = [front.repo, front.workspace].filter(Boolean).join(" · ");
+    const html = front.message
+      ? DOMPurify.sanitize(marked.parse(front.message), PURIFY)
+      : `${front.state === "working" && front.request ? '<div class="req"><div class="req-label">내 요청</div><div class="req-body"></div></div>' : ""}<p class="empty-msg">${
+          front.noTranscript ? "대화 기록이 없는 세션입니다. 터미널이 /resume 고르는 화면 같은 곳에 있을 수 있어, 여기서는 보내지 않습니다. 터미널에서 확인하세요."
+          : front.state === "working" ? "답을 만드는 중입니다." : "마지막 답이 없습니다."}</p>`;
+    // waiting — 선택지 질문 창. 서버가 터미널 화면에서 읽은 질문·선택지(choice)를 버튼으로 그린다.
+    const ch = front.state === "waiting" ? front.choice : null;
+    const typeOpt = ch?.answerable ? ch.options.find((o) => o.label.startsWith("Type something")) : null;
+    const choiceHtml = front.state === "waiting" ? '<div class="choice"><div class="choice-head"></div><div class="choice-q"></div><div class="choice-opts"></div><div class="choice-note"></div></div>' : "";
+    frontEl.innerHTML = `
+      <div class="card-head">
+        <div>
+          <div class="t"></div>
+          <div class="s"><span class="badge ${front.state}">${front.state}</span><span class="where"></span></div>
+        </div>
+        <div class="acts">
+          <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(Esc). 새 답이 오면 앞으로 앞지릅니다">dequeue ⎋</button>
+          <button class="hist-open" title="이전 메시지 보기 — 누를 때마다 한 칸씩 거슬러 올라갑니다(내 메시지·Claude 답 모두)">◀ 이전 메시지</button>
+          <button class="pause" title="일시 정지 — 큐에서 빼 둡니다(오른쪽 「일시 정지」에서 누르면 돌아옵니다)" aria-label="일시 정지">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></svg>
+          </button>
+          <button class="x" title="세션 종료(터미널 닫기)" aria-label="세션 종료">×</button>
+        </div>
+      </div>
+      <div class="body"><div class="latest">${choiceHtml}${html}</div><div class="hist" hidden></div></div>
+      <div class="reply">
+        <div class="atts"></div>
+        <textarea placeholder="${
+          !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
+          : front.noTranscript ? "대화 기록이 없는 세션이라 보낼 수 없습니다"
+          : front.state === "blocked" ? "권한 확인을 기다리는 중입니다 — 터미널에서 답하세요"
+          : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
+          : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
+          : "답을 쓰고 Enter (줄바꿈은 Shift+Enter)"}"></textarea>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span>Enter 보내기 · Shift+Enter 줄바꿈 · Esc dequeue · ⏸ 일시 정지 · × 세션 종료</span><span class="notice"></span><span class="status"></span></div>
+      </div>`;
+    frontEl.querySelector(".t").textContent = front.title;
+    const reqBody = frontEl.querySelector(".req-body");
+    if (reqBody) reqBody.textContent = front.request;
+    frontEl.querySelector(".where").textContent = `${where} · ${ago(front.updatedAt)}`;
+    const ta = frontEl.querySelector("textarea");
+    // blocked 는 권한 확인 창이 떠 있는 상태라, Enter 가 그 창의 선택지를 누를 수 있어 막는다.
+    // 대화 기록이 없는 세션은 /resume 화면 같은 곳일 수 있어, 글과 Enter 가 다른 세션을 열 수 있다.
+    // waiting 은 선택지 버튼으로 답하고, 입력칸은 「Type something.」이 있을 때만 연다.
+    ta.disabled = !front.handle || front.state === "blocked" || front.noTranscript || (front.state === "waiting" && !typeOpt);
+    if (ch || front.state === "waiting") fillChoice(frontEl, front, ch);
+    ta.value = drafts.get(front.id) || "";
+    ta.addEventListener("input", () => drafts.set(front.id, ta.value));
+    wireAttachments(frontEl, front, ta);
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        if (front.state === "waiting") {
+          if (typeOpt) void act("choose", front, ta.value, typeOpt.n);
+        } else void act("send", front, ta.value);
+      }
+    });
+    frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
+    frontEl.querySelector(".pause").addEventListener("click", () => pause(front));
+    frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
+    frontEl.querySelector(".hist-open").addEventListener("click", () =>
+      histStep(front, 1).catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`)));
+    ta.focus();
+  } else {
+    setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — Esc 로 넘기세요");
+  }
+
+  const nextEl = document.getElementById("next");
+  nextEl.innerHTML = "";
+  rowOrder = [];
+  const groups = [
+    // 가운데 카드의 세션도 목록에 남긴다(강조) — 빼면 그 묶음이 「없음」으로 보여 세션이 사라진 것 같다.
+    ["큐 — 급한 창·새 답이 앞으로, 보낸 세션은 맨 뒤로", inQueueOrder(all)],
+    ["일시 정지 — 누르면 큐로 돌아옵니다", pausedList],
+  ];
+  for (const [heading, list] of groups) {
+    const h = document.createElement("h2");
+    h.textContent = heading;
+    nextEl.appendChild(h);
+    if (!list.length) {
+      const none = document.createElement("div");
+      none.className = "none";
+      none.textContent = "없음";
+      nextEl.appendChild(none);
+    }
+    for (const it of list) {
+      const row = document.createElement("div");
+      row.className = it.id === currentId ? "row current" : "row";
+      // 일시 정지한 세션은 Orca 상태 대신 pause 로 표시한다.
+      // 배지 클래스는 badge-pause — .pause 는 카드의 일시 정지 버튼(32px 정사각형)이 쓰는 이름이라 겹치면 배지가 버튼 모양이 된다.
+      const isPaused = paused.has(it.id);
+      const badge = isPaused ? "pause" : it.state;
+      row.innerHTML = `<span class="badge ${isPaused ? "badge-pause" : it.state}">${badge}</span><div class="txt"><div class="nt"></div><div class="sub"></div></div>`;
+      row.querySelector(".nt").textContent = it.title;
+      row.querySelector(".nt").title = it.title;
+      const replied =
+        (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
+        (hasNewReply(it) ? " · 새 답" : "");
+      const sub = row.querySelector(".sub");
+      sub.textContent = `${ago(it.updatedAt)}${replied}`;
+      if (it.repo) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = it.repo;
+        chip.title = "프로젝트(레포)";
+        sub.prepend(chip);
+      }
+      // 가운데 카드에 띄운 세션 — 내가 지금 답하고 있는 세션이라는 표시. 칩·시각 줄과 섞여 줄이 깨지지 않게 따로 한 줄.
+      if (it.id === currentId) {
+        const now = document.createElement("div");
+        now.className = "now";
+        now.textContent = "지금 답변 중";
+        row.querySelector(".txt").appendChild(now);
+      }
+      row.addEventListener("click", () => selectRow(it));
+      rowOrder.push({ it, row });
+      nextEl.appendChild(row);
+    }
+  }
+  // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도).
+  rowOrder.forEach(({ row }, i) => {
+    const last = i === rowOrder.length - 1;
+    const label = i < 8 ? `⌃${i + 1}` : last ? "⌃9" : "";
+    if (!label) return;
+    const key = document.createElement("span");
+    key.className = "key";
+    key.textContent = last && i < 8 ? `${label} ⌃9` : label;
+    row.appendChild(key);
+  });
+}
+
+// 질문 창을 카드에 그린다 — 선택지를 누르면 서버가 그 터미널에 ↑/↓·Enter 를 보낸다(/api/choose).
+function fillChoice(frontEl, front, ch) {
+  const box = frontEl.querySelector(".choice");
+  if (!box) return;
+  const note = box.querySelector(".choice-note");
+  if (!ch) {
+    note.textContent = "질문 창을 화면에서 읽지 못했습니다 — 터미널에서 답하세요.";
+    return;
+  }
+  box.querySelector(".choice-head").textContent = ch.header;
+  box.querySelector(".choice-q").textContent = ch.question;
+  if (!ch.answerable) note.textContent = "질문이 여러 개이거나 여러 개를 고르는 창이라 큐잉에서 답할 수 없습니다 — 터미널에서 답하세요.";
+  const opts = box.querySelector(".choice-opts");
+  for (const o of ch.options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = o.current ? "opt cur" : "opt";
+    b.disabled = !ch.answerable;
+    b.innerHTML = '<span class="opt-n"></span><span class="opt-body"><span class="opt-l"></span><span class="opt-d"></span></span>';
+    b.querySelector(".opt-n").textContent = `${o.n}`;
+    b.querySelector(".opt-l").textContent = o.label;
+    b.querySelector(".opt-d").textContent = o.description;
+    b.title = o.current ? "터미널에서 지금 고른 선택지" : "";
+    b.addEventListener("click", () => {
+      if (o.label.startsWith("Type something")) {
+        frontEl.querySelector("textarea")?.focus();
+        return;
+      }
+      void act("choose", front, o.label, o.n);
+    });
+    opts.appendChild(b);
+  }
+}
+
+function renderFilters() {
+  const waiting = new Map();
+  const working = new Map();
+  for (const raw of items) {
+    if (closed.has(raw.id) || paused.has(raw.id)) continue;
+    const it = withSent(raw);
+    const counts = it.state === "working" ? working : waiting;
+    counts.set(it.workspace, (counts.get(it.workspace) || 0) + 1);
+  }
+  const el = document.getElementById("filters");
+  el.innerHTML = "";
+  for (const w of workspaces) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !excluded.has(w.name);
+    box.addEventListener("change", () => {
+      if (box.checked) excluded.delete(w.name);
+      else excluded.add(w.name);
+      saveExcluded();
+      render();
+    });
+    const name = document.createElement("span");
+    name.textContent = w.name;
+    const n = document.createElement("span");
+    n.className = "n";
+    n.textContent = `큐 ${waiting.get(w.name) || 0} · working ${working.get(w.name) || 0}`;
+    label.append(box, name, n);
+    el.appendChild(label);
+  }
+}
+
+// 답 속 링크 — file: 은 서버가 macOS open 으로 열고(브라우저는 http 페이지에서 file: 로 못 넘어간다),
+// 웹 주소는 새 탭으로 연다.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("#front .body a[href]");
+  if (!a) return;
+  const href = a.getAttribute("href");
+  if (href.startsWith("file:")) {
+    e.preventDefault();
+    api("/api/open", { url: href }).catch((err) => setStatus(`열지 못함: ${err.message}`));
+  } else if (/^https?:/i.test(href)) {
+    e.preventDefault();
+    window.open(href, "_blank", "noopener");
+  }
+});
+
+// 카드의 「이전 메시지」 — 누를 때마다 대화를 한 칸씩 거슬러 올라간다. 내 메시지와 Claude 답이 쌓인 순서 그대로다(서버 history).
+// hist.list 는 최신 → 과거 순이고, 카드에 이미 보이는 마지막 답은 뺀다. pos 0 은 원래 카드(최신)다.
+let hist = null;
+async function histStep(front, delta) {
+  if (!hist || hist.id !== front.id) {
+    const d = await api(`/api/history?id=${encodeURIComponent(front.id)}`);
+    const list = d.entries.slice().reverse();
+    if (list[0]?.role === "assistant" && front.message && list[0].text === front.message.trim()) list.shift();
+    hist = { id: front.id, front, list, pos: 0, source: d.source };
+  }
+  hist.pos = Math.max(0, Math.min(hist.list.length, hist.pos + delta));
+  renderHist();
+}
+
+function renderHist() {
+  const frontEl = document.getElementById("front");
+  const latest = frontEl.querySelector(".latest");
+  const box = frontEl.querySelector(".hist");
+  if (!latest || !box || !hist) return;
+  if (hist.pos === 0) {
+    latest.hidden = false;
+    box.hidden = true;
+    return;
+  }
+  const e = hist.list[hist.pos - 1];
+  latest.hidden = true;
+  box.hidden = false;
+  box.innerHTML = '<div class="hist-bar"><span class="hist-who"></span><span class="hist-pos"></span><span class="hist-nav"><button class="hp">◀ 이전</button><button class="hn">다음 ▶</button><button class="hl">최신으로</button></span></div><div class="hist-body"></div>';
+  const who = box.querySelector(".hist-who");
+  who.textContent = e.role === "user" ? "내 메시지" : "Claude";
+  who.classList.add(e.role === "user" ? "who-user" : "who-assistant");
+  // source orca — 대화 파일을 못 찾아 Orca 기록으로 대신했다. 일하는 중에 보낸 내 메시지는 거기 없다.
+  box.querySelector(".hist-pos").textContent =
+    `${hist.pos}개 전 · 불러온 메시지 ${hist.list.length}개` +
+    (hist.source === "orca" ? " · 대화 파일을 못 찾아, 일하는 중에 보낸 내 메시지는 빠질 수 있습니다" : "");
+  const body = box.querySelector(".hist-body");
+  if (e.role === "user") {
+    body.classList.add("mine");
+    body.textContent = e.text;
+  } else body.innerHTML = DOMPurify.sanitize(marked.parse(e.text), PURIFY);
+  const prev = box.querySelector(".hp");
+  prev.disabled = hist.pos >= hist.list.length;
+  prev.addEventListener("click", () => histStep(hist.front, 1));
+  box.querySelector(".hn").addEventListener("click", () => histStep(hist.front, -1));
+  box.querySelector(".hl").addEventListener("click", () => histStep(hist.front, -hist.pos));
+  frontEl.querySelector(".body").scrollTop = 0;
+}
+
+function setNotice(text) {
+  const el = document.querySelector("#front .notice");
+  if (el) el.textContent = text;
+}
+
+function setStatus(text) {
+  const el = document.querySelector("#front .status");
+  if (el) el.textContent = text;
+}
+
+// 맨 앞 카드를 비우고 다음 세션을 그린다.
+function moveOn() {
+  currentId = null;
+  frontKey = "";
+  frontItem = null;
+  document.getElementById("front").dataset.id = "";
+  render();
+}
+
+// 보내기·닫기 뒤 전환 — 바로 넘어가면 바뀐 줄 모르므로, 카드를 흐리게 하고 「보내는 중」을 LEAVE_MS 동안
+// 띄운 뒤 다음 카드를 서서히 띄운다. 서버 응답은 기다리지 않는다(실패는 act 가 머리줄에 알린다).
+const LEAVE_MS = 700;
+let leaving = false;
+let enterNext = false;
+function leave(kind) {
+  const frontEl = document.getElementById("front");
+  leaving = true;
+  frontEl.classList.add("leaving");
+  const ta = frontEl.querySelector("textarea");
+  if (ta) ta.disabled = true;
+  const overlay = document.createElement("div");
+  overlay.className = "leave-overlay";
+  overlay.innerHTML = '<span class="spin"></span><span></span>';
+  overlay.lastChild.textContent =
+    { send: "보내는 중…", choose: "선택을 보내는 중…", close: "세션을 닫는 중…", dequeue: "넘기는 중…" }[kind] + " 다음 세션으로 넘어갑니다";
+  frontEl.appendChild(overlay);
+  setTimeout(() => {
+    leaving = false;
+    enterNext = true;
+    moveOn();
+  }, kind === "dequeue" ? DEQUEUE_MS : LEAVE_MS);
+}
+
+// dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·Esc). 쓰던 답은 남는다(drafts).
+const DEQUEUE_MS = 300;
+function dequeue() {
+  const it = frontItem;
+  if (!it || leaving || document.getElementById("front").dataset.id !== it.id) return;
+  const ta = document.querySelector("#front textarea");
+  if (ta) drafts.set(it.id, ta.value);
+  moveToBack(it);
+  selectReason = "dequeue";
+  plog("dequeue", { id: it.id.slice(0, 8), title: it.title });
+  leave("dequeue");
+}
+
+// Esc — dequeue. 한글 조합 중에 누른 Esc 는 조합을 끝내는 키라 넘기지 않는다.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  // 새 세션·resume 창이 열려 있으면 Esc 는 그 창을 닫는다.
+  if (panelOpen()) closePanel();
+  else dequeue();
+});
+
+// 보내기·닫기 — 서버 응답을 기다리지 않고 다음 세션으로 넘어간다(넘어가기 전 전환은 leave). 실패하면 머리줄에 알리고,
+// 그 세션을 큐로 되돌린다(보내기는 쓴 답도 되살린다).
+async function act(kind, it, text, n) {
+  if (pending.has(it.id) || !it.handle) return;
+  const images = kind === "send" ? (attachments.get(it.id) || []).map((a) => a.path) : [];
+  if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
+  if (kind === "choose" && (!it.choice?.answerable || !text?.trim())) return;
+  pending.add(it.id);
+  if (kind !== "close") moveToBack(it);
+  if (kind === "close") closed.add(it.id);
+  // working 세션에 보낸 답은 숨기지 않는다 — 아직 답을 만드는 중이라 working 목록에 그대로 둔다.
+  else if (it.state !== "working") handled.set(it.id, { updatedAt: it.updatedAt, message: it.message, state: it.state, text });
+  drafts.delete(it.id);
+  const savedAtts = attachments.get(it.id) || [];
+  if (kind === "send") attachments.delete(it.id);
+  selectReason = `after_${kind}`;
+  leave(kind);
+  try {
+    const path = { send: "/api/send", close: "/api/close", choose: "/api/choose" }[kind];
+    await api(path, { handle: it.handle, text, n, question: it.choice?.question, id: it.id, title: it.title, images });
+  } catch (e) {
+    if (kind === "close") closed.delete(it.id);
+    else {
+      handled.delete(it.id);
+      if (!(drafts.get(it.id) || "").trim()) drafts.set(it.id, text);
+      if (savedAtts.length && !attachments.get(it.id)?.length) attachments.set(it.id, savedAtts);
+    }
+    plog(`${kind}_failed`, { id: it.id.slice(0, 8), title: it.title, error: e.message });
+    document.getElementById("sendErr").textContent =
+      `「${it.title}」 ${{ send: "보내기", close: "닫기", choose: "선택" }[kind]} 실패: ${e.message}`;
+    render();
+  } finally {
+    pending.delete(it.id);
+  }
+}
+
+// 일시 정지 — 쓰던 답은 남겨 두고(drafts), 큐에서 빼 오른쪽 「일시 정지」로 옮긴다.
+function pause(it) {
+  const ta = document.querySelector("#front textarea");
+  if (ta && document.getElementById("front").dataset.id === it.id) drafts.set(it.id, ta.value);
+  paused.add(it.id);
+  savePaused();
+  moveOn();
+}
+
+// 오른쪽 「일시 정지」 목록 — 닫았거나 꺼 둔 워크스페이스의 세션은 뺀다. 목록은 서버 순서(최근 답 순)다.
+function pausedItems() {
+  return items.filter((it) => paused.has(it.id) && !closed.has(it.id) && !excluded.has(it.workspace));
+}
+
+document.getElementById("sendErr").addEventListener("click", (e) => {
+  e.currentTarget.textContent = "";
+});
+
+async function poll() {
+  try {
+    const data = await api("/api/queue");
+    items = data.items;
+    workspaces = data.workspaces || [];
+    syncOrder(items);
+    document.getElementById("err").textContent = "";
+    if (lastPollErr) plog("poll_recovered", { after: lastPollErr });
+    lastPollErr = "";
+    render();
+  } catch (e) {
+    document.getElementById("err").textContent = `목록을 못 읽음: ${e.message}`;
+    if (e.message !== lastPollErr) plog("poll_error", { error: e.message });
+    lastPollErr = e.message;
+  }
+  setTimeout(poll, POLL_MS);
+}
+
+// ── 새 세션·resume 창 ─────────────────────────────────────────
+const LAST_REPO_KEY = "claude-queue:last-repo";
+function panelOpen() {
+  return !document.getElementById("panelBg").hidden;
+}
+function closePanel() {
+  document.getElementById("panelBg").hidden = true;
+  document.getElementById("panel").innerHTML = "";
+}
+function flash(text) {
+  const el = document.getElementById("flash");
+  el.textContent = text;
+  clearTimeout(flash.timer);
+  flash.timer = setTimeout(() => (el.textContent = ""), 6000);
+}
+function openPanel(build) {
+  const bg = document.getElementById("panelBg");
+  const panel = document.getElementById("panel");
+  panel.innerHTML = "";
+  bg.hidden = false;
+  build(panel);
+}
+document.getElementById("panelBg").addEventListener("click", (e) => {
+  if (e.target.id === "panelBg") closePanel();
+});
+
+// 새 세션 — 프로젝트를 고르고 첫 요청(비워도 됨)을 쓴 뒤 연다(서버 /api/launch → orca agent launch).
+document.getElementById("newBtn").addEventListener("click", () =>
+  openPanel(async (panel) => {
+    panel.innerHTML = `
+      <h2>새 세션</h2>
+      <div class="row2"><span>프로젝트</span><select></select></div>
+      <textarea placeholder="첫 요청 — 비우면 빈 세션을 엽니다 (⌘/Ctrl+Enter 로 열기)"></textarea>
+      <div class="row2"><button class="go">열기</button><span class="msg"></span></div>`;
+    const select = panel.querySelector("select");
+    const ta = panel.querySelector("textarea");
+    const go = panel.querySelector(".go");
+    const msg = panel.querySelector(".msg");
+    try {
+      const { repos } = await api("/api/repos");
+      let last = "";
+      try { last = localStorage.getItem(LAST_REPO_KEY) || ""; } catch {}
+      for (const r of repos) {
+        const o = document.createElement("option");
+        o.value = r.path;
+        o.textContent = r.name;
+        o.selected = r.path === last;
+        select.appendChild(o);
+      }
+    } catch (e) {
+      msg.textContent = `프로젝트 목록을 못 읽음: ${e.message}`;
+      msg.className = "msg bad";
+    }
+    ta.focus();
+    async function submit() {
+      if (go.disabled || !select.value) return;
+      go.disabled = true;
+      msg.className = "msg";
+      msg.textContent = "여는 중…";
+      try {
+        await api("/api/launch", { repoPath: select.value, prompt: ta.value });
+        try { localStorage.setItem(LAST_REPO_KEY, select.value); } catch {}
+        plog("launch_clicked", { repo: select.options[select.selectedIndex].textContent });
+        closePanel();
+        flash("새 세션을 열었습니다 — Orca 에 뜨면 목록에 나옵니다");
+      } catch (e) {
+        msg.className = "msg bad";
+        msg.textContent = `열지 못함: ${e.message}`;
+        go.disabled = false;
+      }
+    }
+    go.addEventListener("click", submit);
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+        e.preventDefault();
+        void submit();
+      }
+    });
+  }),
+);
+
+// resume — 지난 세션을 최신순으로, 프로젝트 칩으로 걸러 고른다(서버 /api/resumable · /api/resume).
+document.getElementById("resumeBtn").addEventListener("click", () =>
+  openPanel(async (panel) => {
+    panel.innerHTML = `<h2>resume — 지난 세션(최신순)</h2><div class="rchips"></div><div class="msg">불러오는 중…</div><div class="rlist"></div>`;
+    const msg = panel.querySelector(".msg");
+    let sessions = [];
+    try {
+      sessions = (await api("/api/resumable")).sessions;
+      msg.textContent = `지금 열려 있지 않은 세션 ${sessions.length}개 · 누르면 그 프로젝트에 새 터미널을 열고 이어 엽니다`;
+    } catch (e) {
+      msg.textContent = `목록을 못 읽음: ${e.message}`;
+      msg.className = "msg bad";
+      return;
+    }
+    let filter = null;
+    const chips = panel.querySelector(".rchips");
+    const list = panel.querySelector(".rlist");
+    const projects = [...new Set(sessions.map((x) => x.project))];
+    function drawChips() {
+      chips.innerHTML = "";
+      for (const name of [null, ...projects]) {
+        const b = document.createElement("button");
+        b.className = filter === name ? "rchip on" : "rchip";
+        const n = name === null ? sessions.length : sessions.filter((x) => x.project === name).length;
+        b.textContent = `${name ?? "전체"} ${n}`;
+        b.addEventListener("click", () => {
+          filter = name;
+          drawChips();
+          drawList();
+        });
+        chips.appendChild(b);
+      }
+    }
+    function drawList() {
+      list.innerHTML = "";
+      for (const x of sessions.filter((x) => filter === null || x.project === filter)) {
+        const b = document.createElement("button");
+        b.className = "ritem";
+        b.disabled = !x.canResume;
+        b.innerHTML = '<span class="chip"></span><span><div class="rt"></div><div class="rs"></div></span>';
+        b.querySelector(".chip").textContent = x.project;
+        b.querySelector(".rt").textContent = x.title;
+        b.querySelector(".rs").textContent =
+          `${ago(x.mtime)}` + (x.lastPrompt && x.lastPrompt !== x.title ? ` · 마지막 요청: ${x.lastPrompt}` : "") +
+          (x.canResume ? "" : " · Orca 프로젝트 밖이라 열 수 없음");
+        b.title = x.cwd;
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          msg.className = "msg";
+          msg.textContent = `「${x.title}」 여는 중…`;
+          try {
+            await api("/api/resume", { sessionId: x.sessionId });
+            plog("resume_clicked", { session: x.sessionId.slice(0, 8), title: x.title, project: x.project });
+            closePanel();
+            flash(`「${x.title}」을 이어 열었습니다 — Orca 에 뜨면 목록에 나옵니다`);
+          } catch (e) {
+            msg.className = "msg bad";
+            msg.textContent = `열지 못함: ${e.message}`;
+            b.disabled = false;
+          }
+        });
+        list.appendChild(b);
+      }
+    }
+    drawChips();
+    drawList();
+  }),
+);
+
+
+// ── 이미지 첨부 ───────────────────────────────────────────────
+// 붙여넣기·끌어다 놓기·📎 버튼으로 넣은 이미지를 서버에 올려(/api/upload) 경로를 받아 둔다. 보낼 때 그 경로를
+// 같이 보내면 서버가 터미널에 첨부로 넣는다. 세션마다 따로 들고 있고(attachments), 보내면 비운다.
+const attachments = new Map();
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+async function addImages(front, files, frontEl) {
+  const list = [...files].filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.type));
+  if (!list.length) return false;
+  for (const f of list) {
+    try {
+      setStatus("이미지 올리는 중…");
+      const data = await readAsDataUrl(f);
+      const { path } = await api("/api/upload", { data });
+      const arr = attachments.get(front.id) || [];
+      arr.push({ path, thumb: data, name: f.name || "붙여넣은 이미지" });
+      attachments.set(front.id, arr);
+      setStatus("");
+      plog("attach", { id: front.id.slice(0, 8), name: f.name || "paste", bytes: f.size });
+    } catch (e) {
+      setStatus(`이미지를 못 올림: ${e.message}`);
+    }
+  }
+  renderAttachments(frontEl, front);
+  return true;
+}
+function renderAttachments(frontEl, front) {
+  const box = frontEl.querySelector(".atts");
+  if (!box) return;
+  box.innerHTML = "";
+  for (const [i, a] of (attachments.get(front.id) || []).entries()) {
+    const chip = document.createElement("span");
+    chip.className = "att";
+    chip.title = a.name;
+    chip.innerHTML = '<img alt=""><button type="button" aria-label="첨부 빼기">×</button>';
+    chip.querySelector("img").src = a.thumb;
+    chip.querySelector("button").addEventListener("click", () => {
+      attachments.get(front.id)?.splice(i, 1);
+      renderAttachments(frontEl, front);
+    });
+    box.appendChild(chip);
+  }
+}
+function wireAttachments(frontEl, front, ta) {
+  renderAttachments(frontEl, front);
+  const input = frontEl.querySelector(".attach-btn input");
+  const canSend = !ta.disabled && front.state !== "waiting";
+  frontEl.querySelector(".attach-btn").hidden = !canSend;
+  if (!canSend) return;
+  input.addEventListener("change", () => {
+    void addImages(front, input.files, frontEl);
+    input.value = "";
+  });
+  ta.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.some((f) => f.type.startsWith("image/"))) {
+      e.preventDefault();
+      void addImages(front, files, frontEl);
+    }
+  });
+}
+
+// 끌어다 놓기 — #front 상자는 카드를 다시 그려도 남으므로 리스너를 한 번만 단다(카드마다 달면 겹쳐 여러 번 올라간다).
+// 놓은 순간 카드에 떠 있는 세션(frontItem)에 붙이고, 그 카드가 보낼 수 없는 상태면 받지 않는다.
+{
+  const box = document.getElementById("front");
+  const canAttach = () => {
+    const ta = box.querySelector("textarea");
+    return !!frontItem && !!ta && !ta.disabled && frontItem.state !== "waiting" && box.dataset.id === frontItem.id;
+  };
+  box.addEventListener("dragover", (e) => {
+    if (canAttach() && [...(e.dataTransfer?.items || [])].some((it) => it.kind === "file")) e.preventDefault();
+  });
+  box.addEventListener("drop", (e) => {
+    const files = [...(e.dataTransfer?.files || [])];
+    if (!files.length || !canAttach()) return;
+    e.preventDefault();
+    void addImages(frontItem, files, box);
+  });
+}
+
+plog("page_load", { url: location.pathname });
+poll();
+</script>
+</body>
+</html>

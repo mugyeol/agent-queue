@@ -10,16 +10,19 @@
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
     --accent: #2f6fed; --done: #d4620f; --waiting: #c98a12; --blocked: #d0453b; --code: #f0eee9;
+    --shortly: #1e7d36;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
       --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
+      --shortly: #5cc97a;
     }
   }
   :root[data-theme="dark"] {
     --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
     --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
+    --shortly: #5cc97a;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
@@ -135,6 +138,9 @@
   .hist-nav button:disabled { opacity: .4; cursor: default; }
   .hist-body.mine { margin-top: 6px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg);
     border-radius: 6px; white-space: pre-wrap; }
+  /* shortly 모드가 만든 답 요약 — 답 바로 아래 초록 줄(터미널의 shortly 행과 같은 글). */
+  .shortly { margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--shortly); background: var(--bg);
+    color: var(--shortly); border-radius: 6px; white-space: pre-wrap; }
   /* 보내기·닫기 뒤 전환 — 카드를 흐리게 하고 「보내는 중」을 띄운 뒤(LEAVE_MS), 다음 카드를 서서히 띄운다. */
   .card.leaving > :not(.leave-overlay) { opacity: .3; transition: opacity .25s; }
   .leave-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -343,6 +349,15 @@ function cardKey(it) {
   return `${it.id}\n${it.state}\n${it.message ?? ""}\n${it.request ?? ""}\n${choiceSig}`;
 }
 
+// 카드에 보이는 답의 shortly 요약 — 요약은 답보다 몇 초 늦게 오니, 카드를 다시 그리지 않고 그 자리만 채운다.
+// 입력 중이라 카드가 옛 답에 멈춰 있으면(목록의 답과 다르면) 그대로 둔다.
+function fillShortly(frontEl, front) {
+  const el = frontEl.querySelector(".latest .shortly");
+  if (!el || frontEl.dataset.id !== front.id || front.message !== frontItem?.message) return;
+  el.hidden = !front.summary;
+  el.textContent = front.summary ? `shortly: ${front.summary}` : "";
+}
+
 // 목록에서 세션을 골라 가운데로 — 줄 클릭과 Ctrl+1–9 가 같이 쓴다. 쓰던 답은 세션별로 남는다(drafts).
 // 일시 정지한 세션은 정지를 풀고 연다.
 let rowOrder = [];
@@ -478,7 +493,7 @@ function render() {
           <button class="x" title="세션 종료(터미널 닫기)" aria-label="세션 종료">×</button>
         </div>
       </div>
-      <div class="body"><div class="latest">${choiceHtml}${html}</div><div class="hist" hidden></div></div>
+      <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
       <div class="reply">
         <div class="atts"></div>
         <textarea placeholder="${
@@ -520,6 +535,8 @@ function render() {
   } else {
     setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — Esc 로 넘기세요");
   }
+
+  if (!leaving && front) fillShortly(frontEl, front);
 
   const nextEl = document.getElementById("next");
   nextEl.innerHTML = "";
@@ -705,7 +722,15 @@ function renderHist() {
   if (e.role === "user") {
     body.classList.add("mine");
     body.textContent = e.text;
-  } else body.innerHTML = DOMPurify.sanitize(marked.parse(e.text), PURIFY);
+  } else {
+    body.innerHTML = DOMPurify.sanitize(marked.parse(e.text), PURIFY);
+    if (e.summary) {
+      const sum = document.createElement("div");
+      sum.className = "shortly";
+      sum.textContent = `shortly: ${e.summary}`;
+      body.after(sum);
+    }
+  }
   const prev = box.querySelector(".hp");
   prev.disabled = hist.pos >= hist.list.length;
   prev.addEventListener("click", () => histStep(hist.front, 1));

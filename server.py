@@ -14,6 +14,7 @@ Orca CLI 를 그대로 부른다.
 - 새 세션 orca agent launch --agent claude(launch) · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
 - 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
+- 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
 (다른 사이트가 보낸 요청은 그 헤더를 못 붙인다). Host 헤더도 이 주소만 받는다.
@@ -264,23 +265,66 @@ def _alive(pid) -> bool:
         return False
 
 
-def transcript_path(title: str, cwd: str) -> Path | None:
-    """Orca 세션(제목·작업 폴더) → 대화 파일. 떠 있는 세션 등록 파일 중 name 이 제목과 같은 것 하나를 고른다."""
-    found = []
+def live_registrations() -> list[tuple[Path, dict]]:
+    """떠 있는 Claude 세션의 등록 파일(설정 폴더, 내용) 목록."""
+    out = []
     for home in CLAUDE_HOMES:
         for f in (home / "sessions").glob("*.json"):
             try:
                 reg = json.loads(f.read_text())
             except (OSError, ValueError):
                 continue
-            if reg.get("name") == title and _alive(reg.get("pid")):
-                found.append((home, reg))
+            if _alive(reg.get("pid")):
+                out.append((home, reg))
+    return out
+
+
+def registration(title: str, cwd: str, regs: list[tuple[Path, dict]] | None = None) -> tuple[Path, dict] | None:
+    """Orca 세션(제목·작업 폴더) → Claude 세션 등록 파일. name 이 제목과 같은 것 하나를 고른다.
+    같은 제목이 여럿이면 작업 폴더로 거르고, 그래도 하나가 아니면 None."""
+    found = [(h, r) for h, r in (live_registrations() if regs is None else regs) if r.get("name") == title]
     if len(found) > 1:
         found = [(h, r) for h, r in found if r.get("cwd") == cwd]
-    if len(found) != 1:
+    return found[0] if len(found) == 1 else None
+
+
+def transcript_path(title: str, cwd: str) -> Path | None:
+    """Orca 세션(제목·작업 폴더) → 대화 파일."""
+    found = registration(title, cwd)
+    if found is None:
         return None
-    home, reg = found[0]
+    home, reg = found
     return next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+
+
+# ── shortly 요약 ──────────────────────────────────────────
+# shortly 모드(~/.claude/mods/shortly)는 답마다 만든 요약을 Claude 세션 id 별 파일에 모은다:
+#   ~/.cache/shortly/<세션 id>.json = {"sessionId", "summaries": [{"turnId", "summary", "answerHead"}, ...]}
+# answerHead 는 요약한 답의 앞 SHORTLY_HEAD 글자(앞뒤 공백 뗀 뒤)다. 답 글의 앞부분과 맞대어 어느 답의 요약인지 찾는다.
+# 모드가 파일을 다 쓰기 전에 읽으면 JSON 이 깨져 있다 — 그 폴링에서만 요약을 빼고 다음 폴링에 다시 읽는다.
+SHORTLY_DIR = Path.home() / ".cache" / "shortly"
+SHORTLY_HEAD = 120
+
+
+def shortly_by_head(claude_session_id: str | None) -> dict[str, str]:
+    """그 세션의 요약을 「답의 앞부분 → 요약」으로. 파일이 없거나 깨졌으면 빈 dict."""
+    if not claude_session_id or not _SESSION_ID.match(claude_session_id):
+        return {}
+    try:
+        data = json.loads((SHORTLY_DIR / f"{claude_session_id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    listed = data.get("summaries") if isinstance(data, dict) else None
+    out = {}
+    for k in listed if isinstance(listed, list) else []:
+        if isinstance(k, dict) and isinstance(k.get("answerHead"), str) and isinstance(k.get("summary"), str):
+            out[k["answerHead"]] = k["summary"]
+    return out
+
+
+def summary_of(text: str | None, by_head: dict[str, str]) -> str | None:
+    """답 글에 붙일 shortly 요약. 그 답의 요약이 없으면 None."""
+    return by_head.get((text or "").strip()[:SHORTLY_HEAD]) if text and by_head else None
 
 
 def _texts(content) -> str:
@@ -335,7 +379,14 @@ def history(session_id: str) -> dict:
     cwd = (place.get("worktreeId") or "").split("::", 1)[-1]
     path = transcript_path(place.get("title") or "", cwd)
     if path:
-        return {"entries": history_from_transcript(path), "source": "transcript"}
+        # Claude 답마다 그 답의 shortly 요약을 붙인다(없으면 summary 칸 없음).
+        by_head = shortly_by_head(path.stem)
+        entries = history_from_transcript(path)
+        for e in entries:
+            summary = summary_of(e["text"], by_head) if e["role"] == "assistant" else None
+            if summary:
+                e["summary"] = summary
+        return {"entries": entries, "source": "transcript"}
     entries = orca("agent", "read", "--id", session_id, "--limit", HISTORY_LIMIT_ORCA).get("entries") or []
     out = []
     for e in entries:
@@ -608,6 +659,7 @@ def queue() -> dict:
     terminals = orca("terminal", "list").get("terminals") or []
     handle_of = {f"{t.get('tabId')}:{t.get('leafId')}": t.get("handle") for t in terminals}
     workers = worker_marks()
+    regs = live_registrations()
     items = []
     # 워크스페이스마다 작업 중인 세션 수 — 페이지의 워크스페이스 체크박스가 이 이름들로 서고,
     # 큐에 든 세션이 없는 워크스페이스도 빠지지 않는다.
@@ -633,6 +685,9 @@ def queue() -> dict:
             continue  # 다른 세션이 띄운 작업용 터미널(worker_marks)
         # waiting — 선택지 질문 창. 화면에서 읽은 질문·선택지(waiting_choice), 못 읽으면 None.
         choice = waiting_choice(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle) if a.get("state") == "waiting" else None
+        # 마지막 답의 shortly 요약 — 같은 제목의 Claude 세션을 찾아 그 세션 파일에서 이 답의 요약을 고른다.
+        reg = registration(a.get("title") or "", (a.get("worktreeId") or "").split("::", 1)[-1], regs) if message else None
+        summary = summary_of(message, shortly_by_head(reg[1].get("sessionId"))) if reg else None
         items.append(
             {
                 "id": a.get("orcaSessionId"),
@@ -643,6 +698,8 @@ def queue() -> dict:
                 "workspace": ws,
                 # working 이면 working_info — 답을 남겼으면 그 글, 정말 일하는 중이면 None.
                 "message": message,
+                # message 의 shortly 요약(summary_of). 아직 없거나 못 찾으면 None.
+                "summary": summary,
                 # working 세션에 마지막으로 보낸 요청(working_info). 다른 상태는 None.
                 "request": request,
                 # 대화 기록이 없는 세션(working_info) — 페이지가 보내기를 막고 맨 앞 카드로 저절로 고르지 않는다.

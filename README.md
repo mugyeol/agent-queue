@@ -62,3 +62,4 @@ lsof -nP -iTCP:8765 -sTCP:LISTEN
 - `.token` 은 요청 토큰입니다. 처음 켤 때 만들고 다시 켜도 그대로 씁니다. 지우면 다음에 켤 때 새로 만들어지고, 열어 둔 페이지는 새로고침해야 다시 동작합니다. git 에 올리지 않습니다.
 - `logs/queueing-YYYY-MM-DD.jsonl` 은 서버와 페이지에서 일어난 일을 한 줄에 하나씩 적은 기록입니다. git 에 올리지 않습니다.
 - 페이지에서 붙인 이미지는 `~/.cache/queueing/uploads/` 에 저장됩니다.
+- shortly 모드(`~/.claude/mods/shortly`)가 쓰는 `~/.cache/shortly/<Claude 세션 id>.json` 을 읽어, 카드와 이전 메시지의 답 아래에 그 답의 요약을 초록 줄로 띄웁니다. 클큐는 이 파일을 읽기만 합니다. 파일이 없으면 요약 줄 없이 그대로 보입니다.

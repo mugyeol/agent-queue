@@ -349,13 +349,31 @@ function cardKey(it) {
   return `${it.id}\n${it.state}\n${it.message ?? ""}\n${it.request ?? ""}\n${choiceSig}`;
 }
 
+// 본문이 맨 아래에서 이만큼(px) 안쪽이면 맨 아래에 붙어 있다고 본다.
+const AT_END_PX = 24;
+
+// 카드 본문을 맨 아래로 — 터미널처럼 마지막 줄(shortly 요약이 있으면 그 요약)부터 보이게 한다.
+function scrollBodyToEnd(frontEl) {
+  const body = frontEl.querySelector(".body");
+  if (body) body.scrollTop = body.scrollHeight;
+}
+
 // 카드에 보이는 답의 shortly 요약 — 요약은 답보다 몇 초 늦게 오니, 카드를 다시 그리지 않고 그 자리만 채운다.
 // 입력 중이라 카드가 옛 답에 멈춰 있으면(목록의 답과 다르면) 그대로 둔다.
-function fillShortly(frontEl, front) {
+// fresh(카드를 막 그렸다)면 본문을 맨 아래로 내린다. 요약이 나중에 붙을 때는 본문이 맨 아래에 있었을 때만 따라 내린다 —
+// 위로 올려 읽는 중이면 끌어내리지 않는다.
+function fillShortly(frontEl, front, fresh) {
+  const body = frontEl.querySelector(".body");
   const el = frontEl.querySelector(".latest .shortly");
-  if (!el || frontEl.dataset.id !== front.id || front.message !== frontItem?.message) return;
-  el.hidden = !front.summary;
-  el.textContent = front.summary ? `shortly: ${front.summary}` : "";
+  const wasAtEnd = !!body && body.scrollHeight - body.scrollTop - body.clientHeight < AT_END_PX;
+  let grew = false;
+  if (el && frontEl.dataset.id === front.id && front.message === frontItem?.message) {
+    const text = front.summary ? `shortly: ${front.summary}` : "";
+    grew = !!text && text !== el.textContent;
+    el.hidden = !text;
+    el.textContent = text;
+  }
+  if (fresh || (grew && wasAtEnd)) scrollBodyToEnd(frontEl);
 }
 
 // 목록에서 세션을 골라 가운데로 — 줄 클릭과 Ctrl+1–9 가 같이 쓴다. 쓰던 답은 세션별로 남는다(drafts).
@@ -433,6 +451,8 @@ function render() {
   document.title = q.length ? `(${q.length}) 클큐` : "클큐";
 
   const frontEl = document.getElementById("front");
+  // 이번에 카드를 새로 그렸는가 — 그렸으면 본문을 맨 아래로 내린다(fillShortly).
+  let fresh = false;
   if (leaving) {
     // 보내기·닫기 전환 중 — 흐려 둔 카드를 그대로 둔다(끝나면 moveOn 이 다음 카드를 그린다).
   } else if (!front) {
@@ -460,6 +480,7 @@ function render() {
       : "",
     );
   } else if (frontKey !== cardKey(front)) {
+    fresh = true;
     frontKey = cardKey(front);
     frontItem = front;
     hist = null;
@@ -536,7 +557,7 @@ function render() {
     setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — Esc 로 넘기세요");
   }
 
-  if (!leaving && front) fillShortly(frontEl, front);
+  if (!leaving && front) fillShortly(frontEl, front, fresh);
 
   const nextEl = document.getElementById("next");
   nextEl.innerHTML = "";
@@ -705,6 +726,8 @@ function renderHist() {
   if (hist.pos === 0) {
     latest.hidden = false;
     box.hidden = true;
+    // 「최신으로」 돌아오면 카드를 처음 띄울 때처럼 맨 아래부터 보인다.
+    scrollBodyToEnd(frontEl);
     return;
   }
   const e = hist.list[hist.pos - 1];

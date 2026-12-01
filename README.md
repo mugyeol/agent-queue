@@ -4,8 +4,8 @@ Orca 에서 도는 Claude Code 세션 가운데 답을 기다리는 것을 큐�
 
 ## 주소와 포트
 
-- 주소는 http://127.0.0.1:8765 입니다. http://localhost:8765 로도 열립니다.
-- 기본 포트는 **8765** 입니다. 실행할 때 첫 인자로 다른 포트를 주면 그 포트로 엽니다.
+- 주소는 http://127.0.0.1:8766 입니다. http://localhost:8766 로도 열립니다.
+- 기본 포트는 **8766** 입니다. 실행할 때 첫 인자로 다른 포트를 주면 그 포트로 엽니다.
 - 서버는 127.0.0.1 에만 열립니다. 다른 기기에서는 접속할 수 없습니다.
 
 ## 실행
@@ -28,7 +28,7 @@ python3 -I -u ~/git-repos/claude-queue/server.py
 
 ### 다른 포트로 켜기
 
-8765 가 이미 쓰이고 있으면 첫 인자로 포트를 줍니다. 페이지도 그 포트 주소로 엽니다.
+8766 가 이미 쓰이고 있으면 첫 인자로 포트를 줍니다. 페이지도 그 포트 주소로 엽니다.
 
 ```bash
 python3 -I -u ~/git-repos/claude-queue/server.py 8766
@@ -36,18 +36,18 @@ python3 -I -u ~/git-repos/claude-queue/server.py 8766
 
 ### 끄기
 
-8765 포트에서 듣고 있는 프로세스를 끕니다.
+8766 포트에서 듣고 있는 프로세스를 끕니다.
 
 ```bash
-kill $(lsof -ti tcp:8765 -sTCP:LISTEN)
+kill $(lsof -ti tcp:8766 -sTCP:LISTEN)
 ```
 
 ### 켜져 있는지 보기
 
-출력에 `127.0.0.1:8765 (LISTEN)` 줄이 있으면 켜져 있습니다.
+출력에 `127.0.0.1:8766 (LISTEN)` 줄이 있으면 켜져 있습니다.
 
 ```bash
-lsof -nP -iTCP:8765 -sTCP:LISTEN
+lsof -nP -iTCP:8766 -sTCP:LISTEN
 ```
 
 ## 필요한 것

@@ -1,7 +1,7 @@
 """클큐(Claude Code 세션 큐) — 답을 기다리는 Orca 의 Claude 세션을 마지막 답이 최근인 순서로 보여 주고,
 답을 보내거나(터미널에 입력 + Enter) 세션을 닫는다(터미널 닫기).
 
-실행:  python3 -I ~/git-repos/claude-queue/server.py   →  http://127.0.0.1:8765  (README.md)
+실행:  python3 -I ~/git-repos/claude-queue/server.py   →  http://127.0.0.1:8766  (README.md)
 
 Orca CLI 를 그대로 부른다.
 - 목록  orca agent list --json      (state · lastAssistantMessage · updatedAt · paneKey)
@@ -38,7 +38,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 ORCA = "/Applications/Orca.app/Contents/Resources/bin/orca"
 HOST = "127.0.0.1"
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8766
 # 요청 토큰 — 한 번 만들어 파일(.token, 본인만 읽기)에 두고 다시 켤 때도 그대로 쓴다.
 # 켤 때마다 바꾸면 열어 둔 페이지의 요청이 모두 403 이 되어 답이 안 나간다.
 TOKEN_FILE = Path(__file__).with_name(".token")

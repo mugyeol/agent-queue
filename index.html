@@ -106,7 +106,11 @@
   /* 이전 메시지를 보는 동안 답 칸 전체를 덮는다 — 누르면 최신 메시지로 돌아간다(renderHist). */
   .hist-back { position: absolute; inset: 0; z-index: 2; border: 0; border-radius: 0 0 14px 14px; cursor: pointer;
     background: color-mix(in oklab, var(--panel) 85%, transparent); color: var(--accent); font: inherit; font-weight: 700; }
-  .hist-back:hover { text-decoration: underline; }
+  .hist-back:hover .hb-label { text-decoration: underline; }
+  .hist-back { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .hist-back[hidden] { display: none; }
+  .hist-back .hb-note { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+  .hist-back .hb-note:empty { display: none; }
   textarea { width: 100%; min-height: 86px; max-height: 40vh; resize: vertical; border: 1px solid var(--line); border-radius: 10px;
     background: var(--bg); color: var(--ink); padding: 10px 12px; font: inherit; outline: none; }
   textarea:focus { border-color: var(--accent); }
@@ -558,7 +562,7 @@ function render() {
       </div>
       <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
       <div class="reply">
-        <button class="hist-back" type="button" hidden>최신 메시지로 돌아가기</button>
+        <button class="hist-back" type="button" hidden><span class="hb-label">최신 메시지로 돌아가기</span><span class="hb-note"></span></button>
         <div class="atts"></div>
         <textarea placeholder="${
           !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
@@ -825,6 +829,9 @@ function renderHist() {
 function setNotice(text) {
   const el = document.querySelector("#front .notice");
   if (el) el.textContent = text;
+  // 이전 메시지를 보는 동안에는 답 칸이 버튼에 덮여 알림 줄이 안 보이므로, 같은 글을 버튼에도 쓴다.
+  const note = document.querySelector("#front .hist-back .hb-note");
+  if (note) note.textContent = text;
 }
 
 function setStatus(text) {

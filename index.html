@@ -83,7 +83,8 @@
     display: flex; flex-direction: column; overflow: hidden; }
   .card-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
   .card-head .t { font-weight: 700; font-size: 16px; }
-  .card-head .s { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .card-head .t-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .card-head .where { flex: none; color: var(--muted); font-size: 12.5px; }
   .badge { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: #fff; margin-right: 6px; }
   .badge.done { background: var(--done); } .badge.waiting { background: var(--waiting); } .badge.blocked { background: var(--blocked); }
   .badge.working { background: transparent; color: var(--muted); border: 1px solid var(--line); }
@@ -569,10 +570,7 @@ function render() {
     const choiceHtml = front.state === "waiting" ? '<div class="choice"><div class="choice-head"></div><div class="choice-q"></div><div class="choice-opts"></div><div class="choice-note"></div></div>' : "";
     frontEl.innerHTML = `
       <div class="card-head">
-        <div>
-          <div class="t"></div>
-          <div class="s"><span class="ws-tag"></span><span class="badge ${front.state}">${front.state}</span><span class="where"></span></div>
-        </div>
+        <div class="t-row"><span class="t"></span><span class="where"></span></div>
         <div class="acts">
           <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(Esc). 새 답이 오면 앞으로 앞지릅니다">dequeue ⎋</button>
           <button class="hist-open" title="이전 메시지 보기(⌘←) — 누를 때마다 한 칸씩 거슬러 올라갑니다(내 메시지·Claude 답 모두). ⌘→ 는 한 칸 앞으로, ⌘Enter 는 최신 메시지로">◀ 이전 메시지</button>
@@ -595,8 +593,7 @@ function render() {
     frontEl.querySelector(".t").textContent = front.title;
     const reqBody = frontEl.querySelector(".req-body");
     if (reqBody) reqBody.textContent = front.request;
-    frontEl.querySelector(".ws-tag").textContent = front.workspace;
-    frontEl.querySelector(".where").textContent = `${front.repo ? `${front.repo} · ` : ""}${ago(front.updatedAt)}`;
+    frontEl.querySelector(".where").textContent = ago(front.updatedAt);
     const ta = frontEl.querySelector("textarea");
     // blocked 는 권한 확인 창이 떠 있는 상태라, Enter 가 그 창의 선택지를 누를 수 있어 막는다.
     // 대화 기록이 없는 세션은 /resume 화면 같은 곳일 수 있어, 글과 Enter 가 다른 세션을 열 수 있다.
@@ -652,7 +649,7 @@ function render() {
       row.style.setProperty("--ws", wsColor(it.workspace));
       const tag = row.querySelector(".ws-tag");
       tag.textContent = it.workspace;
-      tag.title = `워크스페이스 ${it.workspace}${it.repo ? ` · 레포 ${it.repo}` : ""}`;
+      tag.title = `워크스페이스 ${it.workspace}`;
       const dot = document.createElement("span");
       dot.className = `st-dot ${it.state}`;
       dot.title = it.state;

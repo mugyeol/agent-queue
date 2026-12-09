@@ -110,7 +110,16 @@
   .hist-back { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
   .hist-back[hidden] { display: none; }
   .hist-back .hb-note { color: var(--muted); font-size: 12.5px; font-weight: 400; }
-  .hist-back .hb-note:empty { display: none; }
+  /* 카드 알림 — 화면 가운데 위에서 내려온다(showToast). 둘째 줄은 새로 온 내용의 앞 두 줄이다. */
+  #toast { position: fixed; top: 16px; left: 50%; z-index: 50; transform: translateX(-50%); width: max-content; max-width: min(560px, 90vw);
+    padding: 10px 14px; border: 1px solid color-mix(in oklab, var(--waiting) 55%, var(--line)); border-radius: 12px;
+    background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); cursor: pointer; animation: toast-in .28s ease-out; }
+  #toast[hidden] { display: none; }
+  #toast .tt { color: var(--waiting); font-weight: 700; font-size: 13.5px; }
+  #toast .tp { margin-top: 4px; color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #toast .tp:empty { display: none; }
+  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -24px); } to { opacity: 1; transform: translate(-50%, 0); } }
   textarea { width: 100%; min-height: 86px; max-height: 40vh; resize: vertical; border: 1px solid var(--line); border-radius: 10px;
     background: var(--bg); color: var(--ink); padding: 10px 12px; font: inherit; outline: none; }
   textarea:focus { border-color: var(--accent); }
@@ -122,7 +131,6 @@
   .hint kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); padding: 0 5px; min-width: 18px;
     text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--panel); }
   .hint kbd:last-of-type { margin-right: 3px; }
-  .hint .notice { color: var(--waiting); }
   .atts { display: flex; flex-wrap: wrap; gap: 6px; }
   .atts:empty { display: none; }
   .att { position: relative; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -225,6 +233,7 @@
 </style>
 </head>
 <body>
+<div id="toast" hidden role="status"><div class="tt"></div><div class="tp"></div></div>
 <div class="page">
   <div class="spacer"></div>
   <div class="center">
@@ -510,6 +519,7 @@ function render() {
     frontEl.dataset.id = "";
     frontKey = "";
     frontEl.textContent = "답을 기다리는 세션이 없습니다.";
+    setNotice("");
   } else if ((typing || browsing) && frontItem?.id === front.id) {
     // 입력 중 — 다시 그리지 않고, 그사이 바뀐 것이 있으면 알리기만 한다.
     const key = cardKey(front);
@@ -526,13 +536,15 @@ function render() {
     }
     setNotice(
       !live ? "이 세션이 목록에서 빠졌습니다 — 보내면 실패할 수 있습니다"
-      : key !== frontKey ? (browsing ? "새 내용이 왔습니다 — 최신 메시지로 돌아가면 갱신됩니다" : "새 내용이 왔습니다 — 보내거나 입력을 비우면 갱신됩니다")
+      : key !== frontKey ? (browsing ? "새 내용이 왔습니다 — 최신 메시지로 돌아가면(⌘Enter) 갱신됩니다" : "새 내용이 왔습니다 — 보내거나 입력을 비우면 갱신됩니다")
       : "",
+      live && key !== frontKey ? previewOf(live) : "",
     );
   } else if (frontKey !== cardKey(front)) {
     fresh = true;
     frontKey = cardKey(front);
     frontItem = front;
+    setNotice("");
     hist = null;
     const prevText = frontEl.querySelector("textarea")?.value;
     if (frontEl.dataset.id && prevText !== undefined) drafts.set(frontEl.dataset.id, prevText);
@@ -556,13 +568,13 @@ function render() {
         </div>
         <div class="acts">
           <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(Esc). 새 답이 오면 앞으로 앞지릅니다">dequeue ⎋</button>
-          <button class="hist-open" title="이전 메시지 보기 — 누를 때마다 한 칸씩 거슬러 올라갑니다(내 메시지·Claude 답 모두)">◀ 이전 메시지</button>
+          <button class="hist-open" title="이전 메시지 보기(⌘←) — 누를 때마다 한 칸씩 거슬러 올라갑니다(내 메시지·Claude 답 모두). ⌘→ 는 한 칸 앞으로, ⌘Enter 는 최신 메시지로">◀ 이전 메시지</button>
           <button class="x" title="세션 종료(터미널 닫기) — ⌘Esc" aria-label="세션 종료">×</button>
         </div>
       </div>
       <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
       <div class="reply">
-        <button class="hist-back" type="button" hidden><span class="hb-label">최신 메시지로 돌아가기</span><span class="hb-note"></span></button>
+        <button class="hist-back" type="button" hidden><span class="hb-label">최신 메시지로 돌아가기</span><span class="hb-note">⌘Enter</span></button>
         <div class="atts"></div>
         <textarea placeholder="${
           !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
@@ -571,7 +583,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌘</kbd><kbd>Esc</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span></span><span class="notice"></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌘</kbd><kbd>Esc</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span></span><span class="status"></span></div>
       </div>`;
     frontEl.querySelector(".t").textContent = front.title;
     const reqBody = frontEl.querySelector(".req-body");
@@ -826,12 +838,44 @@ function renderHist() {
   frontEl.querySelector(".body").scrollTop = 0;
 }
 
-function setNotice(text) {
-  const el = document.querySelector("#front .notice");
-  if (el) el.textContent = text;
-  // 이전 메시지를 보는 동안에는 답 칸이 버튼에 덮여 알림 줄이 안 보이므로, 같은 글을 버튼에도 쓴다.
-  const note = document.querySelector("#front .hist-back .hb-note");
-  if (note) note.textContent = text;
+// 카드 알림은 토스트로 띄운다. render 가 폴링마다 같은 글로 부르므로, 글이나 미리보기가 바뀔 때만 다시 띄운다.
+// 빈 글이면 내린다. 띄운 토스트는 TOAST_MS 뒤에 저절로 내려가고, 누르면 바로 내려간다.
+const TOAST_MS = 6000;
+let toastSig = "";
+let toastTimer = null;
+function setNotice(text, preview = "") {
+  const el = document.getElementById("toast");
+  const sig = text ? `${text}\n${preview}` : "";
+  if (sig === toastSig) return;
+  toastSig = sig;
+  clearTimeout(toastTimer);
+  if (!text) { el.hidden = true; return; }
+  el.querySelector(".tt").textContent = text;
+  el.querySelector(".tp").textContent = preview;
+  // 같은 요소를 다시 보일 때도 내려오는 움직임이 나오게 애니메이션을 새로 건다.
+  el.hidden = true;
+  void el.offsetWidth;
+  el.hidden = false;
+  toastTimer = setTimeout(() => { el.hidden = true; }, TOAST_MS);
+}
+document.getElementById("toast").addEventListener("click", (e) => {
+  clearTimeout(toastTimer);
+  e.currentTarget.hidden = true;
+});
+
+// 토스트 둘째 줄 — 새로 온 내용의 앞부분. 답이면 마크다운 기호를 걷어 낸 글, 답이 없으면 요청이나 상태.
+function previewOf(it) {
+  if (it.message) {
+    return it.message
+      .split("\n")
+      .filter((l) => !/^\s*```/.test(l))
+      .map((l) => l.replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/, "").replace(/[*`]/g, "").trim())
+      .filter(Boolean)
+      .slice(0, 2)
+      .join("\n");
+  }
+  if (it.request) return `내 요청: ${it.request}`;
+  return `상태가 ${it.state} 로 바뀌었습니다`;
 }
 
 function setStatus(text) {
@@ -891,6 +935,27 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (leaving || !frontItem || frontItem.id !== currentId) return;
   void act("close", frontItem);
+});
+
+// ⌘← 이전 메시지, ⌘→ 다음 메시지, ⌘Enter 최신 메시지로 — 카드의 「이전 메시지」와 기록 바 버튼과 같다.
+// 입력칸에 글이 있으면 ⌘←·⌘→ 는 줄 처음·끝으로 가는 커서 이동으로 남겨 둔다.
+document.addEventListener("keydown", (e) => {
+  if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || panelOpen()) return;
+  if (!["ArrowLeft", "ArrowRight", "Enter"].includes(e.key)) return;
+  if (leaving || !frontItem || frontItem.id !== currentId || document.getElementById("front").dataset.id !== frontItem.id) return;
+  const browsingNow = !!hist && hist.id === frontItem.id && hist.pos > 0;
+  if (e.key === "Enter") {
+    if (!browsingNow) return;
+    e.preventDefault();
+    void histStep(hist.front, -hist.pos);
+    return;
+  }
+  const t = e.target;
+  if (t instanceof HTMLTextAreaElement && !t.disabled && t.value) return;
+  if (e.key === "ArrowRight" && !browsingNow) return;
+  e.preventDefault();
+  histStep(browsingNow ? hist.front : frontItem, e.key === "ArrowLeft" ? 1 : -1)
+    .catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`));
 });
 
 // Esc — dequeue. 한글 조합 중에 누른 Esc 는 조합을 끝내는 키라 넘기지 않는다.

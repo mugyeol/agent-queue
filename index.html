@@ -601,13 +601,14 @@ function render() {
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
-    // done 일 때만 이름을 바꾼다 — /rename 을 터미널 입력줄에 치므로, 일하는 중이거나 질문·권한 창이 떠 있으면
-    // 그 글이 답이나 선택으로 들어갈 수 있다.
-    if (front.state === "done" && front.handle && !front.noTranscript) {
-      tEl.classList.add("can-rename");
-      tEl.title = "눌러서 세션 이름 바꾸기(/rename)";
-      tEl.addEventListener("click", () => startRename(front));
-    } else tEl.title = "세션 이름은 done 일 때만 바꿀 수 있습니다";
+    markRenamable(tEl, front);
+    // 누른 순간의 최신 상태로 판단한다 — 입력 중이라 카드가 멈춰 있어도 그사이 done 이 됐으면 바로 고칠 수 있다.
+    tEl.addEventListener("click", () => {
+      const now = items.find((x) => x.id === front.id) ?? front;
+      const why = renameBlock(now);
+      if (why) setStatus(why);
+      else startRename(now);
+    });
     const reqBody = frontEl.querySelector(".req-body");
     if (reqBody) reqBody.textContent = front.request;
     frontEl.querySelector(".where").textContent = ago(front.updatedAt);
@@ -645,6 +646,8 @@ function render() {
   if (!leaving && front && !renamingNow && frontEl.dataset.id === front.id) {
     const tEl = frontEl.querySelector(".card-head .t");
     if (tEl && tEl.textContent !== titleOf(front)) tEl.textContent = titleOf(front);
+    // 카드가 멈춰 있어도 제목의 「눌러서 고치기」 표시는 지금 상태를 따른다.
+    if (tEl) markRenamable(tEl, items.find((x) => x.id === front.id) ?? front);
   }
 
   const nextEl = document.getElementById("next");
@@ -869,6 +872,20 @@ function renderHist() {
 
 // 세션 이름 바꾸기 — 카드 제목을 누르면 그 자리가 입력칸이 된다. Enter 로 보내고(서버 /api/rename → /rename), Esc 로 그만둔다.
 let renaming = null;
+// 이름을 못 바꾸는 이유 — 없으면 "". done 일 때만 바꾼다: /rename 을 터미널 입력줄에 치므로, 일하는 중이면
+// 진행 중인 턴에 메시지로, 질문·권한 창이 떠 있으면 답이나 선택으로 들어갈 수 있다.
+function renameBlock(it) {
+  if (!it.handle) return "터미널을 찾지 못해 이름을 바꿀 수 없습니다";
+  if (it.noTranscript) return "대화 기록이 없는 세션이라 이름을 바꿀 수 없습니다";
+  if (it.state === "working") return "일하는 중이라 이름을 바꿀 수 없습니다 — 답이 끝나면(done) 바꾸세요";
+  if (it.state !== "done") return `${it.state} 상태라 이름을 바꿀 수 없습니다 — 터미널의 창을 먼저 닫으세요`;
+  return "";
+}
+function markRenamable(tEl, it) {
+  const why = renameBlock(it);
+  tEl.classList.toggle("can-rename", !why);
+  tEl.title = why || "눌러서 세션 이름 바꾸기(/rename)";
+}
 // 보낸 새 이름 — Orca 목록의 제목이 따라올 때까지(몇 초) 카드·목록에 이 이름을 보인다. titleOf 가 읽는다.
 const renamed = new Map();
 function titleOf(it) {

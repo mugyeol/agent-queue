@@ -83,6 +83,10 @@
     display: flex; flex-direction: column; overflow: hidden; }
   .card-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
   .card-head .t { font-weight: 700; font-size: 16px; }
+  .card-head .t.can-rename { cursor: text; border-radius: 4px; }
+  .card-head .t.can-rename:hover { box-shadow: 0 0 0 1px var(--line); }
+  .card-head .t-input { font: inherit; font-weight: 700; font-size: 16px; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--accent); border-radius: 6px; padding: 1px 6px; min-width: 24ch; outline: none; }
   .card-head .t-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .card-head .where { flex: none; color: var(--muted); font-size: 12.5px; }
   .badge { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: #fff; margin-right: 6px; }
@@ -483,6 +487,8 @@ function render() {
   const q = all.filter((it) => QUEUE_STATES.has(it.state));
   // 입력칸에 글이 있으면 카드를 바꾸지 않는다 — 다른 세션으로 넘어가지도, 새 내용으로 다시 그리지도 않는다.
   const typing = !!currentId && (!!(drafts.get(currentId) || "").trim() || !!attachments.get(currentId)?.length);
+  // 제목을 고치는 중 — 카드를 다시 그리면 입력칸이 사라지니 입력 중일 때처럼 멈춘다.
+  const renamingNow = !!renaming && renaming === currentId;
   // 지금 카드는 내가 넘기기 전까지 그대로 둔다(dequeue·보내기·닫기·목록 클릭만 바꾼다). 목록에서 빠져도
   // 그린 그대로(frontItem) 둔다. 카드가 비었을 때만 다음 세션을 고른다.
   if (currentId && !all.some((it) => it.id === currentId) && frontItem?.id !== currentId) currentId = null;
@@ -528,7 +534,7 @@ function render() {
     frontKey = "";
     frontEl.textContent = "답을 기다리는 세션이 없습니다.";
     setNotice("");
-  } else if ((typing || browsing) && frontItem?.id === front.id) {
+  } else if ((typing || browsing || renamingNow) && frontItem?.id === front.id) {
     // 입력 중 — 다시 그리지 않고, 그사이 바뀐 것이 있으면 알리기만 한다.
     const key = cardKey(front);
     // 입력칸에 글이 남아 카드가 멈춘 채 새 내용이 왔다 — 같은 내용으로는 한 번만 남긴다.
@@ -590,7 +596,15 @@ function render() {
           : "답을 쓰고 Enter (줄바꿈은 Shift+Enter)"}"></textarea>
         <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌘</kbd><kbd>Esc</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span></span><span class="status"></span></div>
       </div>`;
-    frontEl.querySelector(".t").textContent = front.title;
+    const tEl = frontEl.querySelector(".t");
+    tEl.textContent = titleOf(front);
+    // done 일 때만 이름을 바꾼다 — /rename 을 터미널 입력줄에 치므로, 일하는 중이거나 질문·권한 창이 떠 있으면
+    // 그 글이 답이나 선택으로 들어갈 수 있다.
+    if (front.state === "done" && front.handle && !front.noTranscript) {
+      tEl.classList.add("can-rename");
+      tEl.title = "눌러서 세션 이름 바꾸기(/rename)";
+      tEl.addEventListener("click", () => startRename(front));
+    } else tEl.title = "세션 이름은 done 일 때만 바꿀 수 있습니다";
     const reqBody = frontEl.querySelector(".req-body");
     if (reqBody) reqBody.textContent = front.request;
     frontEl.querySelector(".where").textContent = ago(front.updatedAt);
@@ -624,6 +638,11 @@ function render() {
   }
 
   if (!leaving && front) fillShortly(frontEl, front, fresh);
+  // 카드를 다시 그리지 않아도 목록의 새 제목(rename 결과)은 머리말에 바로 반영한다.
+  if (!leaving && front && !renamingNow && frontEl.dataset.id === front.id) {
+    const tEl = frontEl.querySelector(".card-head .t");
+    if (tEl && tEl.textContent !== titleOf(front)) tEl.textContent = titleOf(front);
+  }
 
   const nextEl = document.getElementById("next");
   nextEl.innerHTML = "";
@@ -653,8 +672,8 @@ function render() {
       const dot = document.createElement("span");
       dot.className = `st-dot ${it.state}`;
       dot.title = it.state;
-      row.querySelector(".nt").append(dot, it.title);
-      row.querySelector(".nt").title = `${it.workspace} · ${it.title}`;
+      row.querySelector(".nt").append(dot, titleOf(it));
+      row.querySelector(".nt").title = `${it.workspace} · ${titleOf(it)}`;
       const replied =
         (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
         (hasNewReply(it) ? " · 새 답" : "");
@@ -845,6 +864,60 @@ function renderHist() {
   frontEl.querySelector(".body").scrollTop = 0;
 }
 
+// 세션 이름 바꾸기 — 카드 제목을 누르면 그 자리가 입력칸이 된다. Enter 로 보내고(서버 /api/rename → /rename), Esc 로 그만둔다.
+let renaming = null;
+// 보낸 새 이름 — Orca 목록의 제목이 따라올 때까지(몇 초) 카드·목록에 이 이름을 보인다. titleOf 가 읽는다.
+const renamed = new Map();
+function titleOf(it) {
+  const name = renamed.get(it.id);
+  if (name && name === it.title) renamed.delete(it.id);
+  return renamed.get(it.id) ?? it.title;
+}
+function startRename(front) {
+  const frontEl = document.getElementById("front");
+  const tEl = frontEl.querySelector(".card-head .t");
+  if (renaming || leaving || !tEl || frontEl.dataset.id !== front.id) return;
+  renaming = front.id;
+  const input = document.createElement("input");
+  input.className = "t-input";
+  input.maxLength = 80;
+  input.value = titleOf(front);
+  tEl.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (name) => {
+    if (done) return;
+    done = true;
+    renaming = null;
+    tEl.textContent = name ?? titleOf(front);
+    if (input.isConnected) input.replaceWith(tEl);
+    frontEl.querySelector(".reply textarea:not(:disabled)")?.focus();
+    render();
+  };
+  input.addEventListener("keydown", (e) => {
+    // 카드 단축키(Esc dequeue·⌘←/→ 등)로 번지지 않게 여기서 멈춘다.
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); finish(null); return; }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name || name === titleOf(front)) { finish(null); return; }
+    plog("rename_clicked", { id: front.id.slice(0, 8), from: front.title, to: name });
+    api("/api/rename", { handle: front.handle, id: front.id, title: front.title, name })
+      .then(() => setStatus("이름을 바꿨습니다"))
+      .catch((err) => {
+        renamed.delete(front.id);
+        setStatus(`이름을 못 바꿈: ${err.message}`);
+        render();
+      });
+    renamed.set(front.id, name);
+    finish(name);
+  });
+  input.addEventListener("blur", () => finish(null));
+}
+
 // 카드 알림은 토스트로 띄운다. render 가 폴링마다 같은 글로 부르므로, 글이나 미리보기가 바뀔 때만 다시 띄운다.
 // 빈 글이면 내린다. 띄운 토스트는 TOAST_MS 뒤에 저절로 내려가고, 누르면 바로 내려간다.
 const TOAST_MS = 6000;
@@ -958,6 +1031,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const t = e.target;
+  if (t instanceof HTMLInputElement) return;
   if (t instanceof HTMLTextAreaElement && !t.disabled && t.value) return;
   if (e.key === "ArrowRight" && !browsingNow) return;
   e.preventDefault();

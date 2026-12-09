@@ -250,6 +250,8 @@ def choose(handle: str, n: int, expect_question: str, text: str) -> dict:
 # Orca 의 agent read 는 Claude 가 일하는 중에 보낸 메시지(대화 파일의 attachment · queued_command)를 돌려주지
 # 않아, Claude Code 대화 파일(.jsonl)을 직접 읽는다. 파일을 못 찾으면 agent read 로 대신한다(source "orca").
 HISTORY_LIMIT = 200
+# 세션 이름(/rename) 최대 길이 — 목록 한 줄에 들어갈 만큼.
+RENAME_MAX = 80
 HISTORY_LIMIT_ORCA = "100"
 _SESSION_ID = re.compile(r"^[0-9a-f-]{36}$")
 # Claude Code 설정 폴더 — 기본(~/.claude)과 Orca 가 계정마다 만든 폴더. 각 폴더의 sessions/<pid>.json 이
@@ -838,6 +840,16 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     out = orca("terminal", "send", "--terminal", handle, "--text", KEY_ENTER)
                 log("send", **who, text=snip(text), images=len(images), ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            if self.path == "/api/rename":
+                # 세션 이름 바꾸기 — Claude Code 의 /rename 명령을 터미널에 친다. Orca 목록의 제목이 이 이름을 따른다.
+                name = str(body.get("name") or "").strip()
+                if not name:
+                    return self._json(400, {"error": "빈 이름"})
+                if "\n" in name or "\r" in name or len(name) > RENAME_MAX:
+                    return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
+                out = orca("terminal", "send", "--terminal", handle, "--text", f"/rename {name}", "--enter")
+                log("rename", **who, name=snip(name), ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/close":
                 out = orca("terminal", "close", "--terminal", handle)

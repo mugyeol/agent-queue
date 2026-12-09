@@ -199,9 +199,9 @@
   .choice .opt-d { font-size: 12.5px; color: var(--muted); }
   .choice-note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
   .choice-note:empty { display: none; }
-  /* 프로젝트 칩 — Orca 가 주는 repo(레포 이름). */
-  .next .row .chip { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; margin-right: 6px;
-    border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--bg); }
+  /* 목록 줄 맨 앞의 워크스페이스 칩 — 상태 배지 자리에 둔다. 상태는 급한 waiting·blocked 만 둘째 줄에 배지로 보인다. */
+  .next .row .ws-tag { flex: none; margin: 2px 0 0; }
+  .next .row .sub .badge { font-size: 10.5px; padding: 0 6px; margin-right: 6px; }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
   /* 워크스페이스 토글 — 누를 때마다 큐에 넣고 뺀다. 색 점은 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -228,8 +228,6 @@
   .card .reply { border-top-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
   .ws-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; line-height: 18px;
     padding: 0 8px; border-radius: 99px; margin-right: 6px; background: var(--ws, var(--muted)); color: #fff; }
-  .next .row .ws-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ws, var(--muted));
-    margin-right: 6px; vertical-align: 1px; }
 </style>
 </head>
 <body>
@@ -641,24 +639,24 @@ function render() {
     for (const it of list) {
       const row = document.createElement("div");
       row.className = it.id === currentId ? "row current" : "row";
-      row.innerHTML = `<span class="badge ${it.state}">${it.state}</span><div class="txt"><div class="nt"></div><div class="sub"></div></div>`;
+      row.innerHTML = `<span class="ws-tag"></span><div class="txt"><div class="nt"></div><div class="sub"></div></div>`;
       row.style.setProperty("--ws", wsColor(it.workspace));
-      const dot = document.createElement("span");
-      dot.className = "ws-dot";
-      dot.title = `워크스페이스 ${it.workspace}`;
-      row.querySelector(".nt").append(dot, it.title);
+      const tag = row.querySelector(".ws-tag");
+      tag.textContent = it.workspace;
+      tag.title = `워크스페이스 ${it.workspace}${it.repo ? ` · 레포 ${it.repo}` : ""}`;
+      row.querySelector(".nt").textContent = it.title;
       row.querySelector(".nt").title = `${it.workspace} · ${it.title}`;
       const replied =
         (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
         (hasNewReply(it) ? " · 새 답" : "");
       const sub = row.querySelector(".sub");
       sub.textContent = `${ago(it.updatedAt)}${replied}`;
-      if (it.repo) {
-        const chip = document.createElement("span");
-        chip.className = "chip";
-        chip.textContent = it.repo;
-        chip.title = "프로젝트(레포)";
-        sub.prepend(chip);
+      // done·working 은 보이지 않는다. 내가 터미널에서 답해야 하는 waiting·blocked 만 배지로 남긴다.
+      if (it.state === "waiting" || it.state === "blocked") {
+        const badge = document.createElement("span");
+        badge.className = `badge ${it.state}`;
+        badge.textContent = it.state;
+        sub.prepend(badge);
       }
       // 가운데 카드에 띄운 세션 — 내가 지금 답하고 있는 세션이라는 표시. 칩·시각 줄과 섞여 줄이 깨지지 않게 따로 한 줄.
       if (it.id === currentId) {

@@ -102,7 +102,11 @@
   .req { margin-top: 14px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 6px; }
   .req-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
   .req-body { white-space: pre-wrap; }
-  .reply { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .reply { position: relative; border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  /* 이전 메시지를 보는 동안 답 칸 전체를 덮는다 — 누르면 최신 메시지로 돌아간다(renderHist). */
+  .hist-back { position: absolute; inset: 0; z-index: 2; border: 0; border-radius: 0 0 14px 14px; cursor: pointer;
+    background: color-mix(in oklab, var(--panel) 85%, transparent); color: var(--accent); font: inherit; font-weight: 700; }
+  .hist-back:hover { text-decoration: underline; }
   textarea { width: 100%; min-height: 86px; max-height: 40vh; resize: vertical; border: 1px solid var(--line); border-radius: 10px;
     background: var(--bg); color: var(--ink); padding: 10px 12px; font: inherit; outline: none; }
   textarea:focus { border-color: var(--accent); }
@@ -468,6 +472,8 @@ function render() {
   }
   const live = all.find((it) => it.id === currentId);
   const front = live ?? (frontItem?.id === currentId ? frontItem : null);
+  // 이전 메시지를 보는 중 — 입력 중일 때처럼 카드를 다시 그리지 않는다. 최신으로 돌아오면(renderHist) 갱신한다.
+  const browsing = !!hist && hist.pos > 0 && hist.id === currentId;
   if ((front?.id ?? null) !== loggedFront) {
     plog("front_change", {
       id: front?.id?.slice(0, 8) ?? null,
@@ -500,7 +506,7 @@ function render() {
     frontEl.dataset.id = "";
     frontKey = "";
     frontEl.textContent = "답을 기다리는 세션이 없습니다.";
-  } else if (typing && frontItem?.id === front.id) {
+  } else if ((typing || browsing) && frontItem?.id === front.id) {
     // 입력 중 — 다시 그리지 않고, 그사이 바뀐 것이 있으면 알리기만 한다.
     const key = cardKey(front);
     // 입력칸에 글이 남아 카드가 멈춘 채 새 내용이 왔다 — 같은 내용으로는 한 번만 남긴다.
@@ -510,12 +516,13 @@ function render() {
         title: front.title,
         draftLen: (drafts.get(front.id) || "").length,
         live: !!live,
+        browsing,
       });
       frozenKey = key;
     }
     setNotice(
       !live ? "이 세션이 목록에서 빠졌습니다 — 보내면 실패할 수 있습니다"
-      : key !== frontKey ? "새 내용이 왔습니다 — 보내거나 입력을 비우면 갱신됩니다"
+      : key !== frontKey ? (browsing ? "새 내용이 왔습니다 — 최신 메시지로 돌아가면 갱신됩니다" : "새 내용이 왔습니다 — 보내거나 입력을 비우면 갱신됩니다")
       : "",
     );
   } else if (frontKey !== cardKey(front)) {
@@ -551,6 +558,7 @@ function render() {
       </div>
       <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
       <div class="reply">
+        <button class="hist-back" type="button" hidden>최신 메시지로 돌아가기</button>
         <div class="atts"></div>
         <textarea placeholder="${
           !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
@@ -585,6 +593,9 @@ function render() {
     });
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
     frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
+    frontEl.querySelector(".hist-back").addEventListener("click", () => {
+      if (hist) histStep(hist.front, -hist.pos);
+    });
     frontEl.querySelector(".hist-open").addEventListener("click", () =>
       histStep(front, 1).catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`)));
     ta.focus();
@@ -761,13 +772,24 @@ function renderHist() {
   const latest = frontEl.querySelector(".latest");
   const box = frontEl.querySelector(".hist");
   if (!latest || !box || !hist) return;
+  // 이전 메시지를 보는 동안 답 칸을 막는다 — 옛 답을 보며 쓴 글이 최신 턴으로 가지 않게 한다.
+  const ta = frontEl.querySelector(".reply textarea");
+  const back = frontEl.querySelector(".hist-back");
+  if (ta && ta.dataset.histLock === undefined) ta.dataset.histLock = ta.disabled ? "1" : "0";
   if (hist.pos === 0) {
     latest.hidden = false;
     box.hidden = true;
+    if (back) back.hidden = true;
+    if (ta) { ta.disabled = ta.dataset.histLock === "1"; delete ta.dataset.histLock; }
     // 「최신으로」 돌아오면 카드를 처음 띄울 때처럼 맨 아래부터 보인다.
     scrollBodyToEnd(frontEl);
+    // 보는 동안 멈춰 둔 새 내용이 있으면 지금 다시 그린다.
+    render();
+    if (ta && !ta.disabled && document.body.contains(ta)) ta.focus();
     return;
   }
+  if (back) back.hidden = false;
+  if (ta) ta.disabled = true;
   const e = hist.list[hist.pos - 1];
   latest.hidden = true;
   box.hidden = false;

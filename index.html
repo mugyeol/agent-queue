@@ -583,7 +583,7 @@ function render() {
         <div class="acts">
           <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(Esc). 새 답이 오면 앞으로 앞지릅니다">dequeue ⎋</button>
           <button class="hist-open" title="이전 메시지 보기(⌘←) — 누를 때마다 한 칸씩 거슬러 올라갑니다(내 메시지·Claude 답 모두). ⌘→ 는 한 칸 앞으로, ⌘Enter 는 최신 메시지로">◀ 이전 메시지</button>
-          <button class="x" title="세션 종료(터미널 닫기) — ⌘Esc" aria-label="세션 종료">×</button>
+          <button class="x" title="세션 종료(터미널 닫기) — ⌃Q" aria-label="세션 종료">×</button>
         </div>
       </div>
       <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
@@ -597,7 +597,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌘</kbd><kbd>Esc</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -1036,9 +1036,10 @@ function dequeue() {
   leave("dequeue");
 }
 
-// ⌘Esc — 지금 카드의 세션을 종료한다(× 버튼과 같다). 새 세션·resume 창이 열려 있으면 하지 않는다.
+// ⌃Q — 지금 카드의 세션을 종료한다(× 버튼과 같다). 새 세션·resume 창이 열려 있으면 하지 않는다.
+// 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || panelOpen()) return;
+  if (e.code !== "KeyQ" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   if (leaving || !frontItem || frontItem.id !== currentId) return;
   void act("close", frontItem);

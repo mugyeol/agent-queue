@@ -86,7 +86,10 @@
   .card-head .t.can-rename { cursor: text; border-radius: 4px; }
   .card-head .t.can-rename:hover { box-shadow: 0 0 0 1px var(--line); }
   .card-head .t-input { font: inherit; font-weight: 700; font-size: 16px; color: var(--ink); background: var(--bg);
-    border: 1px solid var(--accent); border-radius: 6px; padding: 1px 6px; min-width: 24ch; outline: none; }
+    border: 1px solid var(--accent); border-radius: 6px; padding: 1px 6px; width: min(44ch, 50vw); outline: none; }
+  .card-head .t-edit { display: inline-flex; align-items: center; gap: 6px; }
+  .card-head .t-save { font: inherit; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: #fff; }
   .card-head .t-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .card-head .where { flex: none; color: var(--muted); font-size: 12.5px; }
   .badge { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: #fff; margin-right: 6px; }
@@ -878,11 +881,13 @@ function startRename(front) {
   const tEl = frontEl.querySelector(".card-head .t");
   if (renaming || leaving || !tEl || frontEl.dataset.id !== front.id) return;
   renaming = front.id;
-  const input = document.createElement("input");
-  input.className = "t-input";
-  input.maxLength = 80;
+  const box = document.createElement("span");
+  box.className = "t-edit";
+  box.innerHTML = '<input class="t-input" maxlength="80"><button type="button" class="t-save">저장</button>';
+  const input = box.querySelector("input");
+  const save = box.querySelector("button");
   input.value = titleOf(front);
-  tEl.replaceWith(input);
+  tEl.replaceWith(box);
   input.focus();
   input.select();
   let done = false;
@@ -891,17 +896,11 @@ function startRename(front) {
     done = true;
     renaming = null;
     tEl.textContent = name ?? titleOf(front);
-    if (input.isConnected) input.replaceWith(tEl);
+    if (box.isConnected) box.replaceWith(tEl);
     frontEl.querySelector(".reply textarea:not(:disabled)")?.focus();
     render();
   };
-  input.addEventListener("keydown", (e) => {
-    // 카드 단축키(Esc dequeue·⌘←/→ 등)로 번지지 않게 여기서 멈춘다.
-    e.stopPropagation();
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape") { e.preventDefault(); finish(null); return; }
-    if (e.key !== "Enter") return;
-    e.preventDefault();
+  const submit = () => {
     const name = input.value.trim();
     if (!name || name === titleOf(front)) { finish(null); return; }
     plog("rename_clicked", { id: front.id.slice(0, 8), from: front.title, to: name });
@@ -914,7 +913,18 @@ function startRename(front) {
       });
     renamed.set(front.id, name);
     finish(name);
+  };
+  input.addEventListener("keydown", (e) => {
+    // 카드 단축키(Esc dequeue·⌘←/→ 등)로 번지지 않게 여기서 멈춘다.
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); finish(null); return; }
+    if (e.key === "Enter") { e.preventDefault(); submit(); }
   });
+  // 저장 버튼을 눌러도 입력칸이 포커스를 잃지 않게 한다 — 잃으면 아래 blur 가 먼저 그만두게 한다.
+  save.addEventListener("mousedown", (e) => e.preventDefault());
+  save.addEventListener("click", submit);
+  // 입력칸 밖을 누르면 바꾸지 않고 그만둔다.
   input.addEventListener("blur", () => finish(null));
 }
 

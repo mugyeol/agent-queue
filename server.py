@@ -661,7 +661,7 @@ def queue() -> dict:
     workers = worker_marks()
     regs = live_registrations()
     items = []
-    # 워크스페이스마다 작업 중인 세션 수 — 페이지의 워크스페이스 체크박스가 이 이름들로 서고,
+    # 워크스페이스마다 작업 중인 세션 수 — 페이지의 워크스페이스 토글이 이 이름들로 서고,
     # 큐에 든 세션이 없는 워크스페이스도 빠지지 않는다.
     working: dict[str, int] = {}
     for a in agents:

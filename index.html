@@ -27,7 +27,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
-  /* 세 열 — 왼쪽은 빈 칸, 가운데는 작업대(머리줄·체크박스·카드), 오른쪽 끝은 세션 목록.
+  /* 세 열 — 왼쪽은 빈 칸, 가운데는 작업대(머리줄·워크스페이스 토글·카드), 오른쪽 끝은 세션 목록.
      왼쪽과 오른쪽 열 폭을 같게 두어 작업대가 화면 한가운데 온다. */
   .page { height: 100vh; display: grid; gap: 20px; padding: 20px 16px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
@@ -111,6 +111,12 @@
   textarea:focus { border-color: var(--accent); }
   .hint { color: var(--muted); font-size: 12px; display: flex; gap: 12px; }
   .hint .status { margin-left: auto; }
+  /* 단축키 안내 — 키는 키캡(kbd)으로, 하는 일은 그 옆 글로 나눠 보인다. */
+  .hint .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+  .hint .keys > span { display: inline-flex; align-items: center; gap: 3px; }
+  .hint kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); padding: 0 5px; min-width: 18px;
+    text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--panel); }
+  .hint kbd:last-of-type { margin-right: 3px; }
   .hint .notice { color: var(--waiting); }
   .atts { display: flex; flex-wrap: wrap; gap: 6px; }
   .atts:empty { display: none; }
@@ -184,10 +190,35 @@
   .next .row .chip { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; margin-right: 6px;
     border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--bg); }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
-  .filters label { display: flex; gap: 5px; align-items: center; cursor: pointer; user-select: none; }
-  .filters input { accent-color: #3b82f6; margin: 0; }
-  .filters .n { font-variant-numeric: tabular-nums; }
+  /* 워크스페이스 토글 — 누를 때마다 큐에 넣고 뺀다. 색 점은 그 워크스페이스의 고유 색(wsColor)이다. */
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ws-pill { --ws: var(--muted); display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 6px 0 10px;
+    border: 1px solid color-mix(in oklab, var(--ws) 45%, var(--line)); border-radius: 99px;
+    background: color-mix(in oklab, var(--ws) 14%, var(--panel)); color: var(--ink);
+    font: inherit; font-size: 13px; cursor: pointer; user-select: none; transition: background .15s, border-color .15s, opacity .15s; }
+  .ws-pill:hover { border-color: var(--ws); }
+  .ws-pill:focus-visible { outline: 2px solid var(--ws); outline-offset: 2px; }
+  .ws-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ws); flex: none; }
+  .ws-pill .nm { font-weight: 600; }
+  .ws-pill .cnt { display: inline-flex; gap: 3px; }
+  .ws-pill .cnt span { font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 99px; font-variant-numeric: tabular-nums;
+    background: color-mix(in oklab, var(--ws) 22%, var(--panel)); color: var(--muted); }
+  .ws-pill .cnt .q.has { background: var(--ws); color: #fff; font-weight: 700; }
+  .ws-pill[aria-pressed="false"] { background: transparent; border-color: var(--line); border-style: dashed; opacity: .55; }
+  .ws-pill[aria-pressed="false"] .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ws); }
+  .ws-pill[aria-pressed="false"] .nm { text-decoration: line-through; font-weight: 400; }
+  .ws-pill[aria-pressed="false"] .cnt span { background: transparent; }
+  /* 카드에 워크스페이스 색을 입힌다 — 배경은 옅게, 위 띠·테두리는 진하게. --ws 는 render 가 카드마다 넣는다. */
+  .card { --card-bg: color-mix(in oklab, var(--ws, var(--panel)) 16%, var(--panel));
+    background: var(--card-bg); border-color: color-mix(in oklab, var(--ws, var(--line)) 50%, var(--line));
+    box-shadow: inset 0 4px 0 var(--ws, transparent); }
+  .card-head { border-bottom-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
+  .hist-bar { background: var(--card-bg); }
+  .card .reply { border-top-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
+  .ws-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; line-height: 18px;
+    padding: 0 8px; border-radius: 99px; margin-right: 6px; background: var(--ws, var(--muted)); color: #fff; }
+  .next .row .ws-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ws, var(--muted));
+    margin-right: 6px; vertical-align: 1px; }
 </style>
 </head>
 <body>
@@ -213,7 +244,7 @@
 const TOKEN = "__QUEUE_TOKEN__";
 const POLL_MS = 2000;
 let items = [];
-// 워크스페이스 목록 — [{name, working}]. 체크박스 이름으로만 쓰고, 수는 items 에서 센다.
+// 워크스페이스 목록 — [{name, working}]. 토글 이름으로만 쓰고, 수는 items 에서 센다.
 let workspaces = [];
 // 끈 워크스페이스 — 이 브라우저에만 남는다. 새로 생긴 워크스페이스는 켜진 채로 나온다.
 const EXCLUDED_KEY = "claude-queue:excluded-workspaces";
@@ -223,6 +254,29 @@ function loadExcluded() {
 }
 function saveExcluded() {
   try { localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...excluded])); } catch {}
+}
+// 워크스페이스 고유 색 — 이름 해시로 팔레트 칸을 고르고, 지금 보이는 워크스페이스끼리 겹치면 다음 빈 칸으로 민다.
+// 같은 이름은 늘 같은 색이 나오도록 이름 순으로 배정한다(새 워크스페이스가 생겨도 겹치지 않는 한 기존 색은 그대로다).
+const WS_PALETTE = ["#3b82f6", "#e5683a", "#16a37a", "#a855f7", "#d9a514", "#e0457b", "#0ea5c6", "#65a30d"];
+let wsColors = new Map();
+function hashName(s) {
+  let h = 2166136261;
+  for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+  return h >>> 0;
+}
+function assignWsColors(names) {
+  const used = new Set();
+  const next = new Map();
+  for (const n of [...new Set(names)].sort()) {
+    let i = hashName(n) % WS_PALETTE.length;
+    for (let k = 0; k < WS_PALETTE.length && used.has(i); k++) i = (i + 1) % WS_PALETTE.length;
+    used.add(i);
+    next.set(n, WS_PALETTE[i]);
+  }
+  wsColors = next;
+}
+function wsColor(name) {
+  return wsColors.get(name) || WS_PALETTE[hashName(name || "") % WS_PALETTE.length];
 }
 // file: 링크를 남긴다 — DOMPurify 기본값은 file: 주소를 지운다. 누르면 서버가 연다(/api/open).
 const PURIFY = { ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i };
@@ -452,6 +506,8 @@ function render() {
   document.title = q.length ? `(${q.length}) 클큐` : "클큐";
 
   const frontEl = document.getElementById("front");
+  if (front) frontEl.style.setProperty("--ws", wsColor(front.workspace));
+  else frontEl.style.removeProperty("--ws");
   // 이번에 카드를 새로 그렸는가 — 그렸으면 본문을 맨 아래로 내린다(fillShortly).
   let fresh = false;
   if (leaving) {
@@ -490,7 +546,6 @@ function render() {
     frontEl.className = enterNext ? "card entering" : "card";
     enterNext = false;
     frontEl.dataset.id = front.id;
-    const where = [front.repo, front.workspace].filter(Boolean).join(" · ");
     const html = front.message
       ? DOMPurify.sanitize(marked.parse(front.message), PURIFY)
       : `${front.state === "working" && front.request ? '<div class="req"><div class="req-label">내 요청</div><div class="req-body"></div></div>' : ""}<p class="empty-msg">${
@@ -504,7 +559,7 @@ function render() {
       <div class="card-head">
         <div>
           <div class="t"></div>
-          <div class="s"><span class="badge ${front.state}">${front.state}</span><span class="where"></span></div>
+          <div class="s"><span class="ws-tag"></span><span class="badge ${front.state}">${front.state}</span><span class="where"></span></div>
         </div>
         <div class="acts">
           <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(Esc). 새 답이 오면 앞으로 앞지릅니다">dequeue ⎋</button>
@@ -512,7 +567,7 @@ function render() {
           <button class="pause" title="일시 정지 — 큐에서 빼 둡니다(오른쪽 「일시 정지」에서 누르면 돌아옵니다)" aria-label="일시 정지">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></svg>
           </button>
-          <button class="x" title="세션 종료(터미널 닫기)" aria-label="세션 종료">×</button>
+          <button class="x" title="세션 종료(터미널 닫기) — ⌘Esc" aria-label="세션 종료">×</button>
         </div>
       </div>
       <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
@@ -525,12 +580,13 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span>Enter 보내기 · Shift+Enter 줄바꿈 · Esc dequeue · ⏸ 일시 정지 · × 세션 종료</span><span class="notice"></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌘</kbd><kbd>Esc</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span></span><span class="notice"></span><span class="status"></span></div>
       </div>`;
     frontEl.querySelector(".t").textContent = front.title;
     const reqBody = frontEl.querySelector(".req-body");
     if (reqBody) reqBody.textContent = front.request;
-    frontEl.querySelector(".where").textContent = `${where} · ${ago(front.updatedAt)}`;
+    frontEl.querySelector(".ws-tag").textContent = front.workspace;
+    frontEl.querySelector(".where").textContent = `${front.repo ? `${front.repo} · ` : ""}${ago(front.updatedAt)}`;
     const ta = frontEl.querySelector("textarea");
     // blocked 는 권한 확인 창이 떠 있는 상태라, Enter 가 그 창의 선택지를 누를 수 있어 막는다.
     // 대화 기록이 없는 세션은 /resume 화면 같은 곳일 수 있어, 글과 Enter 가 다른 세션을 열 수 있다.
@@ -586,8 +642,12 @@ function render() {
       const isPaused = paused.has(it.id);
       const badge = isPaused ? "pause" : it.state;
       row.innerHTML = `<span class="badge ${isPaused ? "badge-pause" : it.state}">${badge}</span><div class="txt"><div class="nt"></div><div class="sub"></div></div>`;
-      row.querySelector(".nt").textContent = it.title;
-      row.querySelector(".nt").title = it.title;
+      row.style.setProperty("--ws", wsColor(it.workspace));
+      const dot = document.createElement("span");
+      dot.className = "ws-dot";
+      dot.title = `워크스페이스 ${it.workspace}`;
+      row.querySelector(".nt").append(dot, it.title);
+      row.querySelector(".nt").title = `${it.workspace} · ${it.title}`;
       const replied =
         (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
         (hasNewReply(it) ? " · 새 답" : "");
@@ -670,23 +730,27 @@ function renderFilters() {
   const el = document.getElementById("filters");
   el.innerHTML = "";
   for (const w of workspaces) {
-    const label = document.createElement("label");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = !excluded.has(w.name);
-    box.addEventListener("change", () => {
-      if (box.checked) excluded.delete(w.name);
-      else excluded.add(w.name);
+    const on = !excluded.has(w.name);
+    const q = waiting.get(w.name) || 0;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ws-pill";
+    btn.style.setProperty("--ws", wsColor(w.name));
+    btn.setAttribute("aria-pressed", String(on));
+    btn.title = on ? `${w.name} — 큐에 넣는 중입니다. 누르면 이 워크스페이스 세션을 큐에서 뺍니다` : `${w.name} — 큐에서 빼 둔 상태입니다. 누르면 다시 넣습니다`;
+    btn.innerHTML = '<span class="dot"></span><span class="nm"></span><span class="cnt"><span class="q"></span><span class="w"></span></span>';
+    btn.querySelector(".nm").textContent = w.name;
+    const qEl = btn.querySelector(".q");
+    qEl.textContent = `큐 ${q}`;
+    if (q && on) qEl.classList.add("has");
+    btn.querySelector(".w").textContent = `작업 중 ${working.get(w.name) || 0}`;
+    btn.addEventListener("click", () => {
+      if (on) excluded.add(w.name);
+      else excluded.delete(w.name);
       saveExcluded();
       render();
     });
-    const name = document.createElement("span");
-    name.textContent = w.name;
-    const n = document.createElement("span");
-    n.className = "n";
-    n.textContent = `큐 ${waiting.get(w.name) || 0} · working ${working.get(w.name) || 0}`;
-    label.append(box, name, n);
-    el.appendChild(label);
+    el.appendChild(btn);
   }
 }
 
@@ -819,6 +883,14 @@ function dequeue() {
   leave("dequeue");
 }
 
+// ⌘Esc — 지금 카드의 세션을 종료한다(× 버튼과 같다). 새 세션·resume 창이 열려 있으면 하지 않는다.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || panelOpen()) return;
+  e.preventDefault();
+  if (leaving || !frontItem || frontItem.id !== currentId) return;
+  void act("close", frontItem);
+});
+
 // Esc — dequeue. 한글 조합 중에 누른 Esc 는 조합을 끝내는 키라 넘기지 않는다.
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -887,6 +959,7 @@ async function poll() {
     const data = await api("/api/queue");
     items = data.items;
     workspaces = data.workspaces || [];
+    assignWsColors([...workspaces.map((w) => w.name), ...items.map((it) => it.workspace)]);
     syncOrder(items);
     document.getElementById("err").textContent = "";
     if (lastPollErr) plog("poll_recovered", { after: lastPollErr });

@@ -202,6 +202,15 @@
   /* 목록 줄 맨 앞의 워크스페이스 칩 — 상태 배지 자리에 둔다. 상태는 급한 waiting·blocked 만 둘째 줄에 배지로 보인다. */
   .next .row .ws-tag { flex: none; margin: 2px 0 0; }
   .next .row .sub .badge { font-size: 10.5px; padding: 0 6px; margin-right: 6px; }
+  /* 제목 앞 상태 점 — done 은 주황, waiting·blocked 는 배지 색, working 은 초록으로 깜빡인다. */
+  .next .row .st-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px;
+    background: var(--muted); }
+  .next .row .st-dot.done { background: var(--done); }
+  .next .row .st-dot.waiting { background: var(--waiting); }
+  .next .row .st-dot.blocked { background: var(--blocked); }
+  .next .row .st-dot.working { background: var(--shortly); animation: st-blink 1.2s ease-in-out infinite; }
+  @keyframes st-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) { .next .row .st-dot.working { animation: none; } }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
   /* 워크스페이스 토글 — 누를 때마다 큐에 넣고 뺀다. 색 점은 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -644,14 +653,17 @@ function render() {
       const tag = row.querySelector(".ws-tag");
       tag.textContent = it.workspace;
       tag.title = `워크스페이스 ${it.workspace}${it.repo ? ` · 레포 ${it.repo}` : ""}`;
-      row.querySelector(".nt").textContent = it.title;
+      const dot = document.createElement("span");
+      dot.className = `st-dot ${it.state}`;
+      dot.title = it.state;
+      row.querySelector(".nt").append(dot, it.title);
       row.querySelector(".nt").title = `${it.workspace} · ${it.title}`;
       const replied =
         (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
         (hasNewReply(it) ? " · 새 답" : "");
       const sub = row.querySelector(".sub");
       sub.textContent = `${ago(it.updatedAt)}${replied}`;
-      // done·working 은 보이지 않는다. 내가 터미널에서 답해야 하는 waiting·blocked 만 배지로 남긴다.
+      // done·working 은 제목 앞 점(st-dot)으로만 보인다. 내가 터미널에서 답해야 하는 waiting·blocked 는 배지로도 남긴다.
       if (it.state === "waiting" || it.state === "blocked") {
         const badge = document.createElement("span");
         badge.className = `badge ${it.state}`;

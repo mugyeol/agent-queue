@@ -1060,10 +1060,12 @@ class Handler(BaseHTTPRequestHandler):
         """
         with sh.cond:
             pos = min(max(pos, sh.start), sh.end)
+            end = sh.end  # 페이지는 여기까지를 다시 그리는 출력으로 보고, 그동안 xterm 의 자동 답을 셸로 보내지 않는다
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Term-From", str(pos))
+        self.send_header("X-Term-End", str(end))
         self.end_headers()
         try:
             while True:

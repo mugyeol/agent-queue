@@ -1544,13 +1544,15 @@ function addShell(info) {
   tab.type = "button";
   tab.className = "tab";
   tab.innerHTML = '<span class="dot"></span><span class="lbl"></span><span class="close">×</span>';
-  const sh = { ...info, el, xterm, fit, tab, pos: 0, outbox: "", sending: false };
+  const sh = { ...info, el, xterm, fit, tab, pos: 0, outbox: "", sending: false, replaying: false };
   labelTab(sh);
   tab.addEventListener("click", (e) => {
     if (e.target.closest(".close")) void closeShell(sh);
     else showShell(sh, true);
   });
-  xterm.onData((d) => sendInput(sh, d));
+  // 다시 그리는 중에는 xterm 이 내는 입력을 셸로 보내지 않는다. 남은 출력에 든 질의(색·모드·장치 속성 묻기)에
+  // xterm 이 답을 내는데, 그 질의를 낸 프로그램은 이미 끝나 답이 프롬프트에 글자로 찍히기 때문이다.
+  xterm.onData((d) => { if (!sh.replaying) sendInput(sh, d); });
   xterm.onResize(({ cols, rows }) => {
     if (sh.alive) api("/api/term/resize", { id: sh.id, cols, rows }).catch(() => {});
     if (sh === activeShell) updateTermSize();
@@ -1604,13 +1606,22 @@ async function streamShell(sh) {
       const res = await fetch(`/api/term/stream?id=${sh.id}&from=${sh.pos}`, { headers: { "X-Queue-Token": TOKEN } });
       if (res.ok) {
         sh.pos = Number(res.headers.get("X-Term-From") ?? sh.pos);
+        // 연결한 순간 서버에 이미 쌓여 있던 출력(X-Term-End 까지)은 다시 그리는 것이다 — 다 해석할 때까지 답을 막는다.
+        const replayEnd = Number(res.headers.get("X-Term-End") ?? sh.pos);
+        let parsed = sh.pos;
+        sh.replaying = parsed < replayEnd;
         const reader = res.body.getReader();
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
           sh.pos += value.length;
-          sh.xterm.write(value);
+          const upto = sh.pos;
+          sh.xterm.write(value, () => {
+            parsed = upto;
+            if (parsed >= replayEnd) sh.replaying = false;
+          });
         }
+        sh.replaying = false;
       }
     } catch {}
     if (!shells.has(sh.id)) return;

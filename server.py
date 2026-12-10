@@ -779,6 +779,7 @@ class Shell:
         self.start = 0  # buf[0] 이 셸 출력 전체에서 몇 번째 바이트인지
         self.alive = True
         self.exit_code: int | None = None
+        self.cols, self.rows = cols, rows  # 마지막으로 맞춘 창 크기 — 새로고침한 페이지가 이 폭으로 출력을 다시 그린다
         self.stream_gen = 0  # 새 스트림이 열리면 늘린다 — 앞서 열린 스트림은 이 값이 바뀐 것을 보고 끝난다
         self.cond = threading.Condition()
         shell = os.environ.get("SHELL") or "/bin/zsh"
@@ -835,6 +836,7 @@ class Shell:
 
     def resize(self, cols: int, rows: int) -> None:
         if self.alive:
+            self.cols, self.rows = cols, rows
             fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def kill(self) -> None:
@@ -845,7 +847,8 @@ class Shell:
                 pass
 
     def info(self) -> dict:
-        return {"id": self.id, "cwd": self.cwd, "alive": self.alive, "exitCode": self.exit_code}
+        return {"id": self.id, "cwd": self.cwd, "alive": self.alive, "exitCode": self.exit_code,
+                "cols": self.cols, "rows": self.rows}
 
 
 _shells: dict[str, Shell] = {}

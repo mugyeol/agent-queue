@@ -1534,6 +1534,8 @@ function addShell(info) {
   const xterm = new Terminal({
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13, lineHeight: 1.15,
     cursorBlink: true, scrollback: 5000, theme: TERM_THEME,
+    // 셸이 출력을 낸 폭으로 만든다. 폭이 다르면 남은 출력을 다시 그릴 때 zsh 가 줄 끝을 표시하려고 찍은 반전 % 가 윗줄에 남는다
+    ...(info.cols && info.rows ? { cols: info.cols, rows: info.rows } : {}),
   });
   const fit = new FitAddon.FitAddon();
   xterm.loadAddon(fit);

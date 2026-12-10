@@ -656,6 +656,28 @@ def worker_marks() -> set[str]:
     return marks
 
 
+# 프로젝트(repo) 순서 — orca repo list 가 돌려주는 순서가 Orca 사이드바의 프로젝트 순서다. 워크스페이스 칩을 이 순서로 놓는다.
+REPO_ORDER_TTL_S = 10
+_repo_order_cache: tuple[float, dict[str, int]] = (0.0, {})
+
+
+def repo_order() -> dict[str, int]:
+    """repo id → 사이드바 순번. 못 읽으면 지난 값을 그대로 쓴다."""
+    global _repo_order_cache
+    now = time.monotonic()
+    if now - _repo_order_cache[0] < REPO_ORDER_TTL_S:
+        return _repo_order_cache[1]
+    order = _repo_order_cache[1]
+    try:
+        data = orca("repo", "list")
+        rows = data.get("repos") if isinstance(data, dict) else data
+        order = {r.get("id"): i for i, r in enumerate(rows or []) if r.get("id")}
+    except Exception:  # noqa: BLE001
+        pass
+    _repo_order_cache = (now, order)
+    return order
+
+
 def queue() -> dict:
     agents = orca("agent", "list").get("agents") or []
     terminals = orca("terminal", "list").get("terminals") or []
@@ -666,11 +688,16 @@ def queue() -> dict:
     # 워크스페이스마다 작업 중인 세션 수 — 페이지의 워크스페이스 토글이 이 이름들로 서고,
     # 큐에 든 세션이 없는 워크스페이스도 빠지지 않는다.
     working: dict[str, int] = {}
+    # 워크스페이스 → 그 워크스페이스의 프로젝트 사이드바 순번(repo_order). worktreeId 는 「repo id::경로…」 꼴이다.
+    order = repo_order()
+    ws_rank: dict[str, int] = {}
     for a in agents:
         if a.get("agent") != "claude" or a.get("kind") != "terminal":
             continue
         ws = a.get("workspace") or "(워크스페이스 없음)"
         working.setdefault(ws, 0)
+        rank = order.get((a.get("worktreeId") or "").split("::", 1)[0], len(order))
+        ws_rank[ws] = min(ws_rank.get(ws, rank), rank)
         if a.get("state") == "working":
             working[ws] += 1
         if a.get("state") not in LISTED_STATES:
@@ -712,7 +739,8 @@ def queue() -> dict:
         )
     items.sort(key=lambda x: x["updatedAt"], reverse=True)
     log_list_changes(items)
-    workspaces = [{"name": ws, "working": n} for ws, n in sorted(working.items())]
+    # 사이드바 프로젝트 순서, 같은 프로젝트 안에서는 이름 순.
+    workspaces = [{"name": ws, "working": n} for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))]
     return {"items": items, "workspaces": workspaces}
 
 

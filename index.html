@@ -597,8 +597,8 @@ function render() {
           : front.state === "blocked" ? "권한 확인을 기다리는 중입니다 — 터미널에서 답하세요"
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
-          : "답을 쓰고 Enter (줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span></span><span class="status"></span></div>
+          : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -625,9 +625,11 @@ function render() {
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
+        // ⌥Enter — 보내고 다음 세션으로 넘어가지 않고 이 카드에서 답을 기다린다.
+        const opts = { stay: e.altKey };
         if (front.state === "waiting") {
-          if (typeOpt) void act("choose", front, ta.value, typeOpt.n);
-        } else void act("send", front, ta.value);
+          if (typeOpt) void act("choose", front, ta.value, typeOpt.n, opts);
+        } else void act("send", front, ta.value, undefined, opts);
       }
     });
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
@@ -1078,8 +1080,9 @@ document.addEventListener("keydown", (e) => {
 });
 
 // 보내기·닫기 — 서버 응답을 기다리지 않고 다음 세션으로 넘어간다(넘어가기 전 전환은 leave). 실패하면 머리줄에 알리고,
-// 그 세션을 큐로 되돌린다(보내기는 쓴 답도 되살린다).
-async function act(kind, it, text, n) {
+// 그 세션을 큐로 되돌린다(보내기는 쓴 답도 되살린다). stay(⌥Enter)면 넘어가지 않고 이 카드를 working 으로 다시 그려
+// 그 자리에서 답을 기다린다 — 줄 순서는 보낸 것과 같게 맨 뒤로 보내 두므로, 다른 세션으로 옮기면 이 세션은 뒤에 선다.
+async function act(kind, it, text, n, { stay = false } = {}) {
   if (pending.has(it.id) || !it.handle) return;
   const images = kind === "send" ? (attachments.get(it.id) || []).map((a) => a.path) : [];
   if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
@@ -1092,8 +1095,16 @@ async function act(kind, it, text, n) {
   drafts.delete(it.id);
   const savedAtts = attachments.get(it.id) || [];
   if (kind === "send") attachments.delete(it.id);
-  selectReason = `after_${kind}`;
-  leave(kind);
+  if (stay && kind !== "close") {
+    plog(`${kind}_stay`, { id: it.id.slice(0, 8), title: it.title });
+    // 이미 working 인 세션은 카드 내용이 안 바뀌어 다시 그리지 않으니, 입력칸·첨부를 비우려고 강제로 다시 그린다.
+    frontKey = "";
+    render();
+    setStatus("보냈습니다 — 이 카드에서 답을 기다립니다 (Esc 로 넘기기)");
+  } else {
+    selectReason = `after_${kind}`;
+    leave(kind);
+  }
   try {
     const path = { send: "/api/send", close: "/api/close", choose: "/api/choose" }[kind];
     await api(path, { handle: it.handle, text, n, question: it.choice?.question, id: it.id, title: it.title, images });

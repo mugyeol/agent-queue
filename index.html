@@ -1688,11 +1688,14 @@ function setTermOpen(open, { fresh = false } = {}) {
 
 // ⌃` 패널 열기·닫기, ⌃⇧` 새 셸 — 키 위치(e.code)로 봐 한글 입력 상태(₩)에서도 된다.
 // 캡처 단계에서 받아 터미널에 포커스가 있어도 셸보다 먼저 받는다.
+// ⌘D 도 ⌃` 처럼 패널을 열고 닫는다 — 안내 줄·README 에는 싣지 않는 손에 익은 키다(브라우저의 북마크 추가 대신).
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Backquote" || !e.ctrlKey || e.metaKey || e.altKey) return;
+  const cmdD = e.code === "KeyD" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+  if (!cmdD && (e.code !== "Backquote" || !e.ctrlKey || e.metaKey || e.altKey)) return;
   e.preventDefault();
   e.stopPropagation();
-  if (e.shiftKey) setTermOpen(true, { fresh: termOpenNow() || shells.size === 0 });
+  if (cmdD) setTermOpen(!termOpenNow());
+  else if (e.shiftKey) setTermOpen(true, { fresh: termOpenNow() || shells.size === 0 });
   else setTermOpen(!termOpenNow());
 }, true);
 // 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃1–9·Esc·⌘←/→·⌃/)로 넘기지 않는다.

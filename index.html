@@ -146,7 +146,9 @@
   .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
-  .attach-btn { cursor: pointer; color: var(--accent); }
+  .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
+  /* ⌃/ 로 단축키 안내를 숨기면 ⌃/ 안내 하나만 남긴다(keys-hidden 은 <html> 에 붙고 브라우저에 기억한다). */
+  .keys-hidden .hint .keys > span:not(.keys-toggle) { display: none; }
   .attach-btn[hidden] { display: none; }
   .hist-open { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--muted);
     border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
@@ -598,7 +600,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -1046,6 +1048,15 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (leaving || !frontItem || frontItem.id !== currentId) return;
   void act("close", frontItem);
+});
+
+// ⌃/ — 단축키 안내 줄을 보이거나 숨긴다. 고른 상태는 브라우저에 기억한다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+const KEYS_HIDDEN_KEY = "claude-queue:keys-hidden";
+document.documentElement.classList.toggle("keys-hidden", loadJson(KEYS_HIDDEN_KEY, false) === true);
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Slash" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  e.preventDefault();
+  saveJson(KEYS_HIDDEN_KEY, document.documentElement.classList.toggle("keys-hidden"));
 });
 
 // ⌘← 이전 메시지, ⌘→ 다음 메시지, ⌘Enter 최신 메시지로 — 카드의 「이전 메시지」와 기록 바 버튼과 같다.

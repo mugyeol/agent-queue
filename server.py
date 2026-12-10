@@ -14,6 +14,8 @@ Orca CLI 를 그대로 부른다.
 - 새 세션 orca agent launch --agent claude(launch) · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
 - 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
+- 터미널 페이지 아래 터미널 패널은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 흘려보내고, 키 입력·창 크기는
+        /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
@@ -23,11 +25,16 @@ Orca CLI 를 그대로 부른다.
 from __future__ import annotations
 
 import base64
+import fcntl
 import json
 import os
+import pty
 import re
 import secrets
 import shlex
+import signal
+import struct
+import termios
 import threading
 import time
 import subprocess
@@ -724,6 +731,8 @@ def queue() -> dict:
                 "state": a.get("state"),
                 "title": a.get("title") or "(제목 없음)",
                 "repo": a.get("repo"),
+                # 세션의 작업 폴더 — 터미널 패널의 「새 셸」이 이 폴더에서 연다.
+                "cwd": (a.get("worktreeId") or "").split("::", 1)[-1] or None,
                 "workspace": ws,
                 # working 이면 working_info — 답을 남겼으면 그 글, 정말 일하는 중이면 None.
                 "message": message,
@@ -742,6 +751,131 @@ def queue() -> dict:
     # 사이드바 프로젝트 순서, 같은 프로젝트 안에서는 이름 순.
     workspaces = [{"name": ws, "working": n} for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))]
     return {"items": items, "workspaces": workspaces}
+
+
+# ── 터미널 ─────────────────────────────────────────────────────
+# 페이지 아래 터미널 패널의 셸. pty 로 띄운 셸 하나가 Shell 하나다. 읽는 스레드가 출력을 buf 에 쌓고,
+# /api/term/stream 이 그 출력을 페이지로 흘려보낸다. 페이지를 새로고침해도 셸은 살아 있고, 페이지는
+# /api/term/list 로 셸들을 다시 찾아 buf 에 남은 출력부터 다시 그린다.
+# 서버가 꺼지면 pty 의 서버 쪽 끝이 닫혀 셸이 SIGHUP 을 받고 끝난다.
+TERM_BUFFER_BYTES = 512 * 1024  # 셸마다 남겨 두는 최근 출력 — 새로고침 뒤 다시 그릴 분량
+TERM_MAX_SHELLS = 8
+TERM_STREAM_WAIT_S = 15  # 출력이 없을 때 스트림이 한 번씩 깨어나는 주기
+VENDOR_DIR = Path(__file__).with_name("vendor")
+VENDOR_TYPES = {
+    "marked.min.js": "text/javascript; charset=utf-8",
+    "purify.min.js": "text/javascript; charset=utf-8",
+    "xterm.js": "text/javascript; charset=utf-8",
+    "addon-fit.js": "text/javascript; charset=utf-8",
+    "xterm.css": "text/css; charset=utf-8",
+}
+
+
+class Shell:
+    def __init__(self, cwd: str, cols: int, rows: int):
+        self.id = secrets.token_hex(6)
+        self.cwd = cwd
+        self.buf = bytearray()
+        self.start = 0  # buf[0] 이 셸 출력 전체에서 몇 번째 바이트인지
+        self.alive = True
+        self.exit_code: int | None = None
+        self.stream_gen = 0  # 새 스트림이 열리면 늘린다 — 앞서 열린 스트림은 이 값이 바뀐 것을 보고 끝난다
+        self.cond = threading.Condition()
+        shell = os.environ.get("SHELL") or "/bin/zsh"
+        env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor")
+        env.setdefault("LANG", "en_US.UTF-8")
+        env.pop("PYTHONSAFEPATH", None)
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:  # 자식 — 폴더를 옮기고 로그인 셸로 바뀐다
+            try:
+                os.chdir(cwd)
+                os.execvpe(shell, [shell, "-l"], env)
+            finally:
+                os._exit(127)
+        self.resize(cols, rows)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    @property
+    def end(self) -> int:
+        return self.start + len(self.buf)
+
+    def _read(self) -> None:
+        while True:
+            try:
+                data = os.read(self.fd, 65536)
+            except OSError:
+                data = b""
+            with self.cond:
+                if not data:
+                    break
+                self.buf += data
+                if len(self.buf) > TERM_BUFFER_BYTES:
+                    cut = len(self.buf) - TERM_BUFFER_BYTES
+                    del self.buf[:cut]
+                    self.start += cut
+                self.cond.notify_all()
+        try:
+            _, status = os.waitpid(self.pid, 0)
+            code = os.waitstatus_to_exitcode(status)
+        except ChildProcessError:
+            code = None
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+        with self.cond:
+            self.alive = False
+            self.exit_code = code
+            self.cond.notify_all()
+        log("term_exit", term=self.id, code=code)
+
+    def write(self, data: str) -> None:
+        if self.alive:
+            os.write(self.fd, data.encode())
+
+    def resize(self, cols: int, rows: int) -> None:
+        if self.alive:
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    def kill(self) -> None:
+        if self.alive:
+            try:
+                os.killpg(self.pid, signal.SIGHUP)
+            except ProcessLookupError:
+                pass
+
+    def info(self) -> dict:
+        return {"id": self.id, "cwd": self.cwd, "alive": self.alive, "exitCode": self.exit_code}
+
+
+_shells: dict[str, Shell] = {}
+_shells_lock = threading.Lock()
+
+
+def term_size(body: dict) -> tuple[int, int]:
+    cols, rows = int(body.get("cols") or 80), int(body.get("rows") or 24)
+    if not (2 <= cols <= 1000 and 2 <= rows <= 500):
+        raise ValueError("창 크기가 이상합니다")
+    return cols, rows
+
+
+def term_open(cwd: str, cols: int, rows: int) -> Shell:
+    path = Path(cwd).expanduser() if cwd else Path.home()
+    if not path.is_absolute() or not path.is_dir():
+        path = Path.home()
+    with _shells_lock:
+        if sum(sh.alive for sh in _shells.values()) >= TERM_MAX_SHELLS:
+            raise ValueError(f"셸은 {TERM_MAX_SHELLS}개까지 엽니다 — 안 쓰는 셸의 탭을 닫으세요")
+        sh = Shell(str(path), cols, rows)
+        _shells[sh.id] = sh
+    return sh
+
+
+def term_get(term_id: str) -> Shell:
+    sh = _shells.get(term_id)
+    if not sh:
+        raise LookupError("없는 셸입니다")
+    return sh
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -771,6 +905,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             html = INDEX.read_text(encoding="utf-8").replace("__QUEUE_TOKEN__", TOKEN)
             return self._send(200, html.encode(), "text/html; charset=utf-8")
+        if self.path.startswith("/vendor/"):
+            # 페이지가 쓰는 라이브러리 — 레포 안 vendor/ 에 받아 둔 파일만 내준다(밖에서 받은 스크립트가 토큰을 읽지 못하게).
+            name = self.path.removeprefix("/vendor/")
+            if name not in VENDOR_TYPES:
+                return self._json(404, {"error": "not found"})
+            return self._send(200, (VENDOR_DIR / name).read_bytes(), VENDOR_TYPES[name])
+        if self.path == "/api/term/list" or self.path.startswith("/api/term/stream?"):
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            if self.path == "/api/term/list":
+                return self._json(200, {"shells": [sh.info() for sh in list(_shells.values())]})
+            q = parse_qs(urlsplit(self.path).query)
+            sh = _shells.get((q.get("id") or [""])[0])
+            if not sh:
+                return self._json(404, {"error": "없는 셸입니다"})
+            return self._term_stream(sh, int((q.get("from") or ["0"])[0] or 0))
         if self.path.startswith("/api/history?"):
             if not self._authed():
                 return self._json(403, {"error": "token"})
@@ -830,6 +980,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": str(e)})
             log("upload", path=path)
             return self._json(200, {"path": path})
+        if self.path.startswith("/api/term/"):
+            return self._term_post(self.path.removeprefix("/api/term/"), body)
         if self.path in ("/api/launch", "/api/resume"):
             started = time.monotonic()
             try:
@@ -896,6 +1048,69 @@ class Handler(BaseHTTPRequestHandler):
             log(f"{action}_error", **who, error=snip(e))
             return self._json(502, {"error": str(e)})
         self._json(404, {"error": "not found"})
+
+    def _term_stream(self, sh: Shell, pos: int) -> None:
+        """셸 출력을 pos 번째 바이트부터 끊지 않고 흘려보낸다. 셸이 끝나면 응답을 닫는다.
+
+        pos 가 이미 buf 에서 밀려난 자리면 남은 첫 바이트부터 보내고, 실제로 시작한 자리를 X-Term-From 에 적는다.
+        페이지는 받은 바이트 수를 세어 두었다가 끊기면 그 자리(from)부터 다시 연다.
+        """
+        with sh.cond:
+            pos = min(max(pos, sh.start), sh.end)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Term-From", str(pos))
+        self.end_headers()
+        try:
+            while True:
+                with sh.cond:
+                    while pos >= sh.end and sh.alive:
+                        sh.cond.wait(TERM_STREAM_WAIT_S)
+                    pos = max(pos, sh.start)
+                    chunk = bytes(sh.buf[pos - sh.start:])
+                    pos = sh.end
+                    alive = sh.alive
+                if chunk:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                if not alive:
+                    return
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    def _term_post(self, action: str, body: dict) -> None:
+        """터미널 패널의 요청 — open(셸 열기) · input(키 입력) · resize(창 크기) · close(셸 끝내기·지우기)."""
+        try:
+            if action == "open":
+                cols, rows = term_size(body)
+                sh = term_open(str(body.get("cwd") or ""), cols, rows)
+                log("term_open", term=sh.id, cwd=sh.cwd, pid=sh.pid)
+                return self._json(200, sh.info())
+            sh = term_get(str(body.get("id") or ""))
+            if action == "input":
+                # 키 입력은 로그에 남기지 않는다 — 비밀번호를 칠 수 있다.
+                sh.write(str(body.get("data") or ""))
+                return self._json(200, {"ok": True})
+            if action == "resize":
+                sh.resize(*term_size(body))
+                return self._json(200, {"ok": True})
+            if action == "close":
+                # 살아 있으면 끝내고, 목록에서 지운다. 끝난 셸이면 목록에서만 지운다.
+                was_alive = sh.alive
+                sh.kill()
+                with _shells_lock:
+                    _shells.pop(sh.id, None)
+                log("term_close", term=sh.id, alive=was_alive)
+                return self._json(200, {"ok": True})
+        except LookupError as e:
+            return self._json(404, {"error": str(e)})
+        except ValueError as e:
+            return self._json(409, {"error": str(e)})
+        except OSError as e:
+            log(f"term_{action}_error", error=snip(e))
+            return self._json(502, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
 
     def _open(self, url: str) -> None:
         """답 속 file:// 링크를 macOS open 으로 연다 — 브라우저는 http 페이지에서 file:// 로 넘어가지 않는다.

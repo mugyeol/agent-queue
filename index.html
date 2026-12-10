@@ -5,8 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>클큐</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23d97757' d='M8 10h48a4 4 0 0 1 4 4v10a8 8 0 0 0 0 16v10a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V40a8 8 0 0 0 0-16V14a4 4 0 0 1 4-4z'/%3E%3Cpath stroke='%23fff' stroke-width='2' stroke-dasharray='4 3' d='M44 14v36'/%3E%3Ctext x='25' y='43' font-family='Arial,sans-serif' font-weight='900' font-size='30' fill='%23fff' text-anchor='middle'%3EQ%3C/text%3E%3C/svg%3E">
-<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/purify.min.js"></script>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<link rel="stylesheet" href="/vendor/xterm.css">
 <style>
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
@@ -26,11 +29,12 @@
     --shortly: #5cc97a;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
+  /* 화면 = 작업대(.page) 위, 터미널 패널(#term) 아래. 패널을 열면 작업대가 그만큼 줄어든다. */
+  body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column;
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
   /* 세 열 — 왼쪽은 빈 칸, 가운데는 작업대(머리줄·워크스페이스 토글·카드), 오른쪽 끝은 세션 목록.
      왼쪽과 오른쪽 열 폭을 같게 두어 작업대가 화면 한가운데 온다. */
-  .page { height: 100vh; display: grid; gap: 20px; padding: 20px 16px;
+  .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
   .center { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .center > #front { flex: 1; min-height: 0; }
@@ -40,7 +44,8 @@
     .page > .spacer { display: none; }
   }
   @media (max-width: 760px) {
-    .page { height: auto; min-height: 100vh; grid-template-columns: 1fr; }
+    body { height: auto; }
+    .page { min-height: 100vh; grid-template-columns: 1fr; }
     .center > #front { min-height: 70vh; }
     aside.next { max-width: none; }
   }
@@ -146,6 +151,53 @@
   .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
+  /* ── 터미널 패널 ── 화면 아래 전체 폭. 위 가장자리를 끌어 높이를 바꾼다. 터미널은 테마와 상관없이 어둡게 그린다. */
+  .term-btn { display: inline-flex; align-items: center; gap: 6px; align-self: center; }
+  .term-btn .live { font-size: 11.5px; line-height: 16px; padding: 0 7px; border-radius: 99px; color: var(--shortly);
+    background: color-mix(in oklab, var(--shortly) 16%, var(--panel)); }
+  .term-btn .live[hidden] { display: none; }
+  .term-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .term-btn kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); padding: 0 3px; min-width: 16px;
+    text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; }
+  #term { --term-bg: #0f0f0e; flex: none; height: var(--term-h, clamp(200px, 36vh, 380px)); display: flex; flex-direction: column;
+    background: var(--term-bg); border-top: 1px solid var(--line); position: relative; }
+  #term[hidden] { display: none; }
+  #term.focused { border-top-color: var(--accent); }
+  #term .grip { position: absolute; top: -5px; left: 0; right: 0; height: 9px; cursor: ns-resize; z-index: 3; touch-action: none; }
+  #term .grip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px;
+    border-radius: 99px; background: var(--line); }
+  #term .grip:hover::after, #term .grip.dragging::after { background: var(--accent); }
+  #term .tbar { flex: none; display: flex; align-items: stretch; height: 36px; padding: 0 8px; background: var(--panel);
+    border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  #term .tabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #term .tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 6px 0 10px; max-width: 240px; min-width: 0; flex: none;
+    border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+  #term .tab:hover { color: var(--ink); }
+  #term .tab.on { color: var(--ink); background: var(--term-bg); box-shadow: inset 0 2px 0 var(--accent); }
+  #term .tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--shortly); flex: none; }
+  #term .tab .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #term .tab .lbl small { color: var(--muted); font-size: 11.5px; margin-left: 4px; }
+  #term .tab.ended { opacity: .55; }
+  #term .tab.ended .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+  #term .tab .close { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; color: var(--muted);
+    font-size: 14px; line-height: 1; flex: none; }
+  #term .tab .close:hover { background: var(--line); color: var(--blocked); }
+  #term .newtab { align-self: center; flex: none; height: 24px; padding: 0 9px; margin-left: 4px; border: 1px dashed var(--line);
+    border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  #term .newtab:hover { border-color: var(--accent); color: var(--accent); border-style: solid; }
+  #term .tright { margin-left: auto; display: flex; align-items: center; gap: 14px; flex: none; color: var(--muted); font-size: 12px; padding-left: 12px; }
+  #term .tright > span { white-space: nowrap; }
+  #term .tright .note { color: var(--blocked); }
+  #term .tright .size { font-variant-numeric: tabular-nums; }
+  #term .tright .hide { height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent;
+    color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  #term .tright .hide:hover { color: var(--accent); border-color: var(--accent); }
+  @media (max-width: 1180px) { #term .tright .route { display: none; } }
+  #term .screens { flex: 1; min-height: 0; position: relative; }
+  #term .tscreen { position: absolute; inset: 6px 4px 4px 12px; }
+  #term .tscreen[hidden] { display: none; }
+  #term .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+  #term .empty[hidden] { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
   /* ⌃/ 로 단축키 안내를 숨기면 ⌃/ 안내 하나만 남긴다(keys-hidden 은 <html> 에 붙고 브라우저에 기억한다). */
   .keys-hidden .hint .keys > span:not(.keys-toggle) { display: none; }
@@ -260,6 +312,8 @@
       <span class="meta" id="meta"></span>
       <button class="hbtn" id="newBtn" title="Orca 프로젝트에서 새 Claude 세션을 엽니다">+ 새 세션</button>
       <button class="hbtn" id="resumeBtn" title="지난 세션을 이어 엽니다(claude --resume)">↺ resume</button>
+      <button class="hbtn term-btn" id="termBtn" aria-pressed="false"
+        title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다">터미널 <span class="live" id="termLive" hidden></span><kbd>⌃</kbd><kbd>`</kbd></button>
       <span class="flash" id="flash"></span>
       <span class="err" id="err"></span>
       <span class="err" id="sendErr" title="누르면 지웁니다"></span>
@@ -270,6 +324,20 @@
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <aside class="next" id="next"></aside>
 </div>
+<section id="term" hidden aria-label="터미널 패널">
+  <div class="grip" id="termGrip" title="끌어서 터미널 높이를 바꿉니다"></div>
+  <div class="tbar">
+    <div class="tabs" id="termTabs"></div>
+    <button class="newtab" type="button" id="termNew" title="지금 카드 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 카드가 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
+    <div class="tright">
+      <span class="note" id="termNote"></span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃Q·⌃1–9·⌃/ 도 셸로 갑니다. 클큐가 받는 키는 ⌃` 와 ⌃⇧` 둘뿐입니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
+      <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
+    </div>
+  </div>
+  <div class="screens" id="termScreens"><div class="empty" id="termEmpty">열린 셸이 없습니다 — 「+ 새 셸」이나 ⌃⇧` 로 엽니다</div></div>
+</section>
 <script>
 const TOKEN = "__QUEUE_TOKEN__";
 const POLL_MS = 2000;
@@ -609,7 +677,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -651,7 +719,7 @@ function render() {
     });
     frontEl.querySelector(".hist-open").addEventListener("click", () =>
       histStep(front, 1).catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`)));
-    ta.focus();
+    if (!termHasFocus()) ta.focus();
   } else {
     setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — Esc 로 넘기세요");
   }
@@ -1411,6 +1479,268 @@ function wireAttachments(frontEl, front, ta) {
 
 plog("page_load", { url: location.pathname });
 poll();
+
+// ── 터미널 패널 ───────────────────────────────────────────────
+// 화면 아래 패널에 서버가 띄운 셸(server.py 의 Shell)을 xterm.js 로 그린다. 패널을 내려도 셸은 계속 돌고,
+// 셸을 끝내는 것은 탭의 × 뿐이다. 새로고침하면 서버에 남은 셸을 다시 찾아 남은 출력부터 다시 그린다.
+// 터미널에 포커스가 있으면 키 입력은 모두 셸로 가고, 클큐는 ⌃`(패널 열기·닫기)와 ⌃⇧`(새 셸)만 받는다.
+const TERM_OPEN_KEY = "claude-queue:term-open";
+const TERM_HEIGHT_KEY = "claude-queue:term-height";
+const TERM_MIN_H = 140;
+const TERM_KEEP_ABOVE = 260;  // 패널 위 작업대에 남기는 최소 높이
+const TERM_THEME = {
+  background: "#0f0f0e", foreground: "#dcdad3", cursor: "#dcdad3", cursorAccent: "#0f0f0e",
+  selectionBackground: "#3a4a6b", black: "#1e1e1c", brightBlack: "#6b6963",
+};
+const termEl = document.getElementById("term");
+const termTabs = document.getElementById("termTabs");
+const termScreens = document.getElementById("termScreens");
+const termBtn = document.getElementById("termBtn");
+const shells = new Map();  // 셸 id → { id, cwd, alive, exitCode, el, xterm, fit, tab, pos, outbox, sending }
+let activeShell = null;
+
+function termHasFocus() {
+  return termEl.contains(document.activeElement);
+}
+function termNote(text) {
+  document.getElementById("termNote").textContent = text;
+}
+function termOpenNow() {
+  return !termEl.hidden;
+}
+function updateTermButton() {
+  const n = [...shells.values()].filter((sh) => sh.alive).length;
+  const live = document.getElementById("termLive");
+  live.hidden = n === 0;
+  live.textContent = `셸 ${n}개 실행 중`;
+  termBtn.setAttribute("aria-pressed", String(termOpenNow()));
+  document.getElementById("termEmpty").hidden = shells.size > 0;
+}
+function updateTermSize() {
+  const x = activeShell?.xterm;
+  document.getElementById("termSize").textContent = x ? `${x.cols}열 × ${x.rows}줄` : "";
+}
+function fitActive() {
+  if (!termOpenNow() || !activeShell) return;
+  try { activeShell.fit.fit(); } catch {}
+  updateTermSize();
+}
+
+function addShell(info) {
+  const el = document.createElement("div");
+  el.className = "tscreen";
+  el.hidden = true;
+  termScreens.append(el);
+  const xterm = new Terminal({
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13, lineHeight: 1.15,
+    cursorBlink: true, scrollback: 5000, theme: TERM_THEME,
+  });
+  const fit = new FitAddon.FitAddon();
+  xterm.loadAddon(fit);
+  xterm.open(el);
+  const tab = document.createElement("button");
+  tab.type = "button";
+  tab.className = "tab";
+  tab.innerHTML = '<span class="dot"></span><span class="lbl"></span><span class="close">×</span>';
+  const sh = { ...info, el, xterm, fit, tab, pos: 0, outbox: "", sending: false };
+  labelTab(sh);
+  tab.addEventListener("click", (e) => {
+    if (e.target.closest(".close")) void closeShell(sh);
+    else showShell(sh, true);
+  });
+  xterm.onData((d) => sendInput(sh, d));
+  xterm.onResize(({ cols, rows }) => {
+    if (sh.alive) api("/api/term/resize", { id: sh.id, cols, rows }).catch(() => {});
+    if (sh === activeShell) updateTermSize();
+  });
+  xterm.textarea?.addEventListener("focus", () => termEl.classList.add("focused"));
+  xterm.textarea?.addEventListener("blur", () => termEl.classList.remove("focused"));
+  shells.set(sh.id, sh);
+  termTabs.append(tab);
+  updateTermButton();
+  void streamShell(sh);
+  return sh;
+}
+function labelTab(sh) {
+  const name = (sh.cwd || "").replace(/\/+$/, "").split("/").pop() || "~";
+  const lbl = sh.tab.querySelector(".lbl");
+  lbl.textContent = "zsh";
+  const small = document.createElement("small");
+  small.textContent = sh.alive ? name : `${name} · 끝남`;
+  lbl.append(small);
+  sh.tab.classList.toggle("ended", !sh.alive);
+  sh.tab.title = sh.alive ? sh.cwd : `${sh.cwd} — 끝난 셸`;
+  sh.tab.querySelector(".close").title = sh.alive
+    ? "이 셸을 끝냅니다. 돌고 있는 명령도 같이 끝납니다" : "끝난 셸의 탭을 닫습니다";
+}
+
+// 키 입력 — 보내는 중에 친 키는 모아 두었다가 다음 요청에 한꺼번에 보낸다(순서가 바뀌지 않게 한 번에 하나씩).
+function sendInput(sh, data) {
+  if (!sh.alive) return;
+  sh.outbox += data;
+  if (sh.sending) return;
+  sh.sending = true;
+  (async () => {
+    while (sh.outbox && sh.alive) {
+      const d = sh.outbox;
+      sh.outbox = "";
+      try {
+        await api("/api/term/input", { id: sh.id, data: d });
+        termNote("");
+      } catch (e) {
+        termNote(`키 입력을 못 보냄: ${e.message}`);
+      }
+    }
+    sh.sending = false;
+  })();
+}
+
+// 출력 — 받은 바이트 수(pos)를 세어 두었다가 끊기면 그 자리부터 다시 연다. 셸이 끝나면 서버가 응답을 닫는다.
+async function streamShell(sh) {
+  while (sh.alive && shells.has(sh.id)) {
+    try {
+      const res = await fetch(`/api/term/stream?id=${sh.id}&from=${sh.pos}`, { headers: { "X-Queue-Token": TOKEN } });
+      if (res.ok) {
+        sh.pos = Number(res.headers.get("X-Term-From") ?? sh.pos);
+        const reader = res.body.getReader();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          sh.pos += value.length;
+          sh.xterm.write(value);
+        }
+      }
+    } catch {}
+    if (!shells.has(sh.id)) return;
+    try {
+      const cur = (await api("/api/term/list")).shells.find((x) => x.id === sh.id);
+      if (!cur) return markEnded(sh, null, "서버에 이 셸이 없습니다 — 서버가 다시 켜졌을 수 있습니다");
+      if (!cur.alive) return markEnded(sh, cur.exitCode);
+    } catch {}
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+function markEnded(sh, code, why) {
+  if (!sh.alive) return;
+  sh.alive = false;
+  const tail = why || `셸이 끝났습니다${code == null ? "" : ` (exit ${code})`}`;
+  sh.xterm.write(`\r\n\x1b[2m[${tail} — 탭의 × 로 닫습니다]\x1b[0m\r\n`);
+  labelTab(sh);
+  updateTermButton();
+}
+
+function showShell(sh, focus) {
+  activeShell = sh;
+  for (const x of shells.values()) {
+    x.el.hidden = x !== sh;
+    x.tab.classList.toggle("on", x === sh);
+  }
+  sh.tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+  requestAnimationFrame(() => {
+    fitActive();
+    if (focus) sh.xterm.focus();
+  });
+}
+
+async function newShell() {
+  const x = activeShell?.xterm;
+  const cwd = frontItem?.cwd || "";
+  try {
+    const info = await api("/api/term/open", { cwd, cols: x?.cols || 100, rows: x?.rows || 24 });
+    termNote("");
+    showShell(addShell(info), true);
+  } catch (e) {
+    termNote(`셸을 못 엶: ${e.message}`);
+  }
+}
+
+async function closeShell(sh) {
+  shells.delete(sh.id);
+  sh.alive = false;
+  api("/api/term/close", { id: sh.id }).catch(() => {});
+  const order = [...termTabs.children];
+  const i = order.indexOf(sh.tab);
+  sh.tab.remove();
+  sh.el.remove();
+  sh.xterm.dispose();
+  if (activeShell === sh) {
+    activeShell = null;
+    const next = order[i + 1] || order[i - 1];
+    const nextSh = [...shells.values()].find((x) => x.tab === next);
+    if (nextSh) showShell(nextSh, true);
+  }
+  updateTermButton();
+  updateTermSize();
+}
+
+function setTermOpen(open, { fresh = false } = {}) {
+  termEl.hidden = !open;
+  saveJson(TERM_OPEN_KEY, open);
+  updateTermButton();
+  if (open) {
+    if (fresh || shells.size === 0) void newShell();
+    else showShell(activeShell || [...shells.values()][0], true);
+  } else {
+    termEl.classList.remove("focused");
+    document.querySelector("#front textarea:not(:disabled)")?.focus();
+  }
+}
+
+// ⌃` 패널 열기·닫기, ⌃⇧` 새 셸 — 키 위치(e.code)로 봐 한글 입력 상태(₩)에서도 된다.
+// 캡처 단계에서 받아 터미널에 포커스가 있어도 셸보다 먼저 받는다.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Backquote" || !e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.shiftKey) setTermOpen(true, { fresh: termOpenNow() || shells.size === 0 });
+  else setTermOpen(!termOpenNow());
+}, true);
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃1–9·Esc·⌘←/→·⌃/)로 넘기지 않는다.
+termEl.addEventListener("keydown", (e) => e.stopPropagation());
+termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
+document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
+document.getElementById("termNew").addEventListener("click", () => void newShell());
+window.addEventListener("resize", fitActive);
+
+// 높이 — 위 가장자리를 끌어 바꾸고 브라우저에 기억한다.
+function setTermHeight(h) {
+  const max = Math.max(TERM_MIN_H, window.innerHeight - TERM_KEEP_ABOVE);
+  const v = Math.round(Math.min(max, Math.max(TERM_MIN_H, h)));
+  document.documentElement.style.setProperty("--term-h", `${v}px`);
+  return v;
+}
+{
+  const saved = loadJson(TERM_HEIGHT_KEY, null);
+  if (typeof saved === "number") setTermHeight(saved);
+  const grip = document.getElementById("termGrip");
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("dragging");
+    let h = termEl.offsetHeight;
+    const move = (ev) => { h = setTermHeight(window.innerHeight - ev.clientY); fitActive(); };
+    const up = () => {
+      grip.classList.remove("dragging");
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      saveJson(TERM_HEIGHT_KEY, h);
+      fitActive();
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+  });
+}
+
+// 처음 열 때 — 서버에 남은 셸을 다시 붙이고, 지난번에 패널을 열어 두었으면 다시 연다.
+(async () => {
+  try {
+    const { shells: list } = await api("/api/term/list");
+    for (const info of list) addShell(info);
+  } catch (e) {
+    termNote(`셸 목록을 못 읽음: ${e.message}`);
+  }
+  if (loadJson(TERM_OPEN_KEY, false) === true) setTermOpen(true);
+})();
 </script>
 </body>
 </html>

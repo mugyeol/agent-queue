@@ -518,9 +518,15 @@ def resumable() -> dict:
     return {"sessions": out, "home": str(home)}
 
 
-def launch(repo_path: str, prompt: str) -> dict:
+def launch(repo_path: str, prompt: str, images: list[str]) -> dict:
+    """새 세션을 연다. 이미지는 첫 요청 끝에 파일 경로로 붙인다 — 시작 인자로 받은 글은 첨부로 바뀌지 않으니
+    Claude 가 그 경로를 Read 로 읽는다."""
     if repo_path not in {r["path"] for r in repos()}:
         raise ValueError("Orca 에 등록된 프로젝트가 아닙니다")
+    for p in images:
+        check_upload(p)
+    if images:
+        prompt = "\n\n".join(x for x in [prompt, "첨부 이미지:\n" + "\n".join(images)] if x)
     args = ["agent", "launch", "--agent", "claude", "--surface", "terminal", "--worktree", f"path:{repo_path}"]
     if prompt:
         args += ["--prompt", prompt]
@@ -572,11 +578,16 @@ def save_upload(data_url: str) -> str:
     return str(path)
 
 
+def check_upload(p: str) -> Path:
+    path = Path(p)
+    if not str(path).startswith(str(UPLOAD_DIR) + "/") or ".." in path.parts or not path.is_file() or " " in str(path):
+        raise ValueError(f"올린 이미지가 아닙니다: {p}")
+    return path
+
+
 def attach_images(handle: str, paths: list[str]) -> None:
     for p in paths:
-        path = Path(p)
-        if not str(path).startswith(str(UPLOAD_DIR) + "/") or not path.is_file() or " " in str(path):
-            raise ValueError(f"올린 이미지가 아닙니다: {p}")
+        path = check_upload(p)
         orca("terminal", "send", "--terminal", handle, "--text", f"{PASTE_START}{path}{PASTE_END}")
         time.sleep(ATTACH_WAIT_S)
 
@@ -991,8 +1002,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/launch":
                     repo_path = str(body.get("repoPath") or "")
                     prompt = str(body.get("prompt") or "").strip()
-                    out = launch(repo_path, prompt)
-                    log("launch", repo=repo_path, prompt=snip(prompt), ms=round((time.monotonic() - started) * 1000))
+                    images = [str(x) for x in (body.get("images") or [])][:10]
+                    out = launch(repo_path, prompt, images)
+                    log("launch", repo=repo_path, prompt=snip(prompt), images=len(images), ms=round((time.monotonic() - started) * 1000))
                 else:
                     sid = str(body.get("sessionId") or "")
                     out = resume(sid)

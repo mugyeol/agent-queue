@@ -1271,8 +1271,9 @@ document.getElementById("newBtn").addEventListener("click", () =>
     panel.innerHTML = `
       <h2>새 세션</h2>
       <div class="row2"><span>프로젝트</span><select></select></div>
-      <textarea placeholder="첫 요청 — 비우면 빈 세션을 엽니다 (⌘/Ctrl+Enter 로 열기)"></textarea>
-      <div class="row2"><button class="go">열기</button><span class="msg"></span></div>`;
+      <textarea placeholder="첫 요청 — 비우면 빈 세션을 엽니다 (⌘/Ctrl+Enter 로 열기 · 이미지는 붙여넣기·끌어다 놓기도 됩니다)"></textarea>
+      <div class="atts"></div>
+      <div class="row2"><button class="go">열기</button><label class="attach-btn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg"></span></div>`;
     const select = panel.querySelector("select");
     const ta = panel.querySelector("textarea");
     const go = panel.querySelector(".go");
@@ -1293,15 +1294,64 @@ document.getElementById("newBtn").addEventListener("click", () =>
       msg.className = "msg bad";
     }
     ta.focus();
+    // 첫 요청에 붙일 이미지 — 올린 경로를 모아 두었다가 열 때 같이 보낸다(서버가 첫 요청 끝에 경로를 붙인다).
+    const imgs = [];
+    const box = panel.querySelector(".atts");
+    function renderImgs() {
+      box.innerHTML = "";
+      for (const [i, a] of imgs.entries()) {
+        const chip = document.createElement("span");
+        chip.className = "att";
+        chip.title = a.name;
+        chip.innerHTML = '<img alt=""><button type="button" aria-label="첨부 빼기">×</button>';
+        chip.querySelector("img").src = a.thumb;
+        chip.querySelector("button").addEventListener("click", () => { imgs.splice(i, 1); renderImgs(); });
+        box.appendChild(chip);
+      }
+    }
+    async function addImgs(files) {
+      const list = [...files].filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.type));
+      for (const f of list) {
+        msg.className = "msg";
+        msg.textContent = "이미지 올리는 중…";
+        try {
+          const data = await readAsDataUrl(f);
+          const { path } = await api("/api/upload", { data });
+          imgs.push({ path, thumb: data, name: f.name || "붙여넣은 이미지" });
+          msg.textContent = "";
+        } catch (e) {
+          msg.className = "msg bad";
+          msg.textContent = `이미지를 못 올림: ${e.message}`;
+        }
+      }
+      renderImgs();
+      return list.length > 0;
+    }
+    const fileInput = panel.querySelector(".attach-btn input");
+    fileInput.addEventListener("change", () => { void addImgs(fileInput.files); fileInput.value = ""; });
+    ta.addEventListener("paste", (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addImgs(files); }
+    });
+    panel.addEventListener("dragover", (e) => {
+      if ([...(e.dataTransfer?.items || [])].some((it) => it.kind === "file")) e.preventDefault();
+    });
+    panel.addEventListener("drop", (e) => {
+      const files = [...(e.dataTransfer?.files || [])];
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void addImgs(files);
+    });
     async function submit() {
       if (go.disabled || !select.value) return;
       go.disabled = true;
       msg.className = "msg";
       msg.textContent = "여는 중…";
       try {
-        await api("/api/launch", { repoPath: select.value, prompt: ta.value });
+        await api("/api/launch", { repoPath: select.value, prompt: ta.value, images: imgs.map((a) => a.path) });
         try { localStorage.setItem(LAST_REPO_KEY, select.value); } catch {}
-        plog("launch_clicked", { repo: select.options[select.selectedIndex].textContent });
+        plog("launch_clicked", { repo: select.options[select.selectedIndex].textContent, images: imgs.length });
         closePanel();
         flash("새 세션을 열었습니다 — Orca 에 뜨면 목록에 나옵니다");
       } catch (e) {

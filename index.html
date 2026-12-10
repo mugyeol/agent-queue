@@ -810,7 +810,7 @@ function fillChoice(frontEl, front, ch) {
   }
   box.querySelector(".choice-head").textContent = ch.header;
   box.querySelector(".choice-q").textContent = ch.question;
-  if (!ch.answerable) note.textContent = "질문이 여러 개이거나 여러 개를 고르는 창이라 클큐에서 답할 수 없습니다 — 터미널에서 답하세요.";
+  if (!ch.answerable) note.textContent = "질문이 여러 개이거나, 여러 개를 고르는 창이거나, 선택지를 확실히 읽지 못한 창이라 클큐에서 답할 수 없습니다 — 터미널에서 답하세요.";
   const opts = box.querySelector(".choice-opts");
   for (const o of ch.options) {
     const b = document.createElement("button");

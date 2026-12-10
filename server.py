@@ -168,26 +168,60 @@ def screen_lines(handle: str) -> list[str]:
     return [line.rstrip() for line in term.get("tail") or []]
 
 
+def _head_line(line: str) -> str | None:
+    """질문 창 머리 줄이면 헤더 글, 아니면 None. 새 판은 「Ask · 헤더」, 옛 판은 탭 표시로 시작하는 줄(← ☐ 헤더 →).
+
+    탭 표시(☐·☒·✔)가 줄 가운데 있는 것만으로는 머리 줄로 보지 않는다 — 선택지 설명 글에도 그 글자가 나올 수 있다.
+    """
+    ask = _ASK_HEAD.match(line)
+    if ask:
+        return ask.group(1)
+    body = line.strip().lstrip("←").strip()
+    if body[:1] and _TAB_MARK.match(body):
+        return _TAB_MARK.sub("", body).replace("→", "").strip()
+    return None
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _is_head(lines: list[str], i: int, footer: int) -> bool:
+    """lines[i] 가 질문 창 머리 줄인가. 옛 판 머리 줄(탭 표시로 시작)은 그 아래 첫 선택지보다 깊이 들여 쓰지 않는다 —
+    더 깊이 들여 쓴 줄은 선택지 설명 글이다(예: 「✔ 표시된 항목만」으로 시작하는 설명)."""
+    if _head_line(lines[i]) is None:
+        return False
+    if _ASK_HEAD.match(lines[i]):
+        return True
+    below = next((line for line in lines[i + 1 : footer] if _OPTION.match(line)), None)
+    return below is None or _indent(lines[i]) <= _indent(below)
+
+
 def parse_choice(lines: list[str]) -> dict | None:
     """터미널 화면 → {header, question, options:[{n, label, description, current}], answerable}. 질문 창이 아니면 None.
 
     answerable 이 False 인 창: 질문이 여러 개인 창(탭·Submit)과 여러 개를 고르는 창 — 화살표·Enter 만으로 답이 안 끝난다.
+    선택지를 제대로 읽었는지 믿을 수 없는 창(지금 고른 선택지 ❯ 가 하나가 아니거나, 번호가 1부터 차례로 이어지지 않는 창)도
+    False 다 — 그대로 ↑/↓ 를 세어 보내면 다른 선택지가 골라진다.
     """
     footer = max((i for i, line in enumerate(lines) if CHOICE_FOOTER in line.lower()), default=None)
     if footer is None:
         return None
-    head = next((i for i in range(footer - 1, -1, -1) if _TAB_MARK.search(lines[i]) or _ASK_HEAD.match(lines[i])), None)
+    head = next((i for i in range(footer - 1, -1, -1) if _is_head(lines, i, footer)), None)
     if head is None:
         return None
     tab_line = lines[head]
-    multi_question = len(_TAB_MARK.findall(tab_line)) > 1 or "Submit" in tab_line
-    ask = _ASK_HEAD.match(tab_line)
-    header = ask.group(1) if ask else _TAB_MARK.sub("", tab_line).replace("←", "").replace("→", "").strip()
+    header = _head_line(tab_line) or ""
+    multi_question = not _ASK_HEAD.match(tab_line) and (len(_TAB_MARK.findall(tab_line)) > 1 or "Submit" in tab_line)
     question: list[str] = []
     options: list[dict] = []
+    # 선택지 번호가 놓이는 열 — 첫 선택지에서 정한다. 설명 글은 더 깊이 들여 쓰므로, 줄바꿈된 설명이
+    # 「2. 단계」처럼 숫자로 시작해도 이 열과 다르면 선택지로 읽지 않는다.
+    num_col = None
     for line in lines[head + 1 : footer]:
         m = _OPTION.match(line)
-        if m:
+        if m and (num_col is None or m.start(2) == num_col):
+            num_col = m.start(2)
             options.append({"n": int(m.group(2)), "label": m.group(3), "description": "", "current": bool(m.group(1))})
         elif not options and line.lstrip().startswith("│"):
             question.append(line.lstrip()[1:].strip())
@@ -196,26 +230,43 @@ def parse_choice(lines: list[str]) -> dict | None:
     if not options:
         return None
     multi_select = any(o["label"].startswith(("[ ]", "[✔]", "[x]", "[X]", "☐", "☒", "◯", "◉")) for o in options)
+    trusted = sum(o["current"] for o in options) == 1 and [o["n"] for o in options] == list(range(1, len(options) + 1))
     return {
         "header": header,
         "question": " ".join(q for q in question if q),
         "options": options,
-        "answerable": not (multi_question or multi_select),
+        "answerable": trusted and not (multi_question or multi_select),
     }
 
 
+# 질문 창을 못 읽은 세션 — (세션, updatedAt) 마다 로그를 한 번만 남긴다.
+_unparsed_logged: set[tuple[str, int]] = set()
+UNPARSED_TAIL = 25
+
+
 def waiting_choice(session_id: str, updated_at: int, handle: str | None) -> dict | None:
-    """waiting 세션의 질문 창(parse_choice) — updatedAt 이 그대로면 INFO_TTL_S 동안 다시 읽지 않는다."""
+    """waiting 세션의 질문 창(parse_choice) — updatedAt 이 그대로면 INFO_TTL_S 동안 다시 읽지 않는다.
+
+    못 읽으면 choice_unparsed 로그에 화면 끝부분을 남긴다 — Claude Code 가 질문 창 모양을 바꿨는지 나중에 알 수 있게.
+    """
     if not handle:
         return None
     now = time.monotonic()
     cached = _choice_cache.get(session_id)
     if cached and cached[0] == updated_at and now - cached[1] < INFO_TTL_S:
         return cached[2]
+    lines: list[str] = []
     try:
-        choice = parse_choice(screen_lines(handle))
+        lines = screen_lines(handle)
+        choice = parse_choice(lines)
     except Exception:  # noqa: BLE001 — 화면을 못 읽으면 질문 창 없음으로 본다
         choice = None
+    if choice is None and (session_id, updated_at) not in _unparsed_logged:
+        _unparsed_logged.add((session_id, updated_at))
+        log("choice_unparsed", id=(session_id or "")[:8], screen=lines[-UNPARSED_TAIL:])
+    elif choice is not None and not choice["answerable"] and (session_id, updated_at) not in _unparsed_logged:
+        _unparsed_logged.add((session_id, updated_at))
+        log("choice_unanswerable", id=(session_id or "")[:8], screen=lines[-UNPARSED_TAIL:])
     _choice_cache[session_id] = (updated_at, now, choice)
     return choice
 
@@ -234,7 +285,7 @@ def choose(handle: str, n: int, expect_question: str, text: str) -> dict:
     if not choice:
         raise ValueError("질문 창이 닫혔습니다 — 이미 답했거나 다른 화면입니다")
     if not choice["answerable"]:
-        raise ValueError("여러 질문·여러 선택 창은 클큐에서 답할 수 없습니다 — 터미널에서 답하세요")
+        raise ValueError("클큐에서 답할 수 없는 질문 창입니다 — 터미널에서 답하세요")
     if choice["question"] != expect_question:
         raise ValueError("질문이 바뀌었습니다 — 새로 읽은 질문을 보고 다시 고르세요")
     options = choice["options"]
@@ -244,7 +295,7 @@ def choose(handle: str, n: int, expect_question: str, text: str) -> dict:
     typed = options[target]["label"].startswith(TYPE_SOMETHING)
     if typed and not text:
         raise ValueError("「Type something.」에는 보낼 글이 있어야 합니다")
-    current = next((i for i, o in enumerate(options) if o["current"]), 0)
+    current = next(i for i, o in enumerate(options) if o["current"])  # answerable 이면 ❯ 가 꼭 하나 있다
     key = KEY_DOWN if target > current else KEY_UP
     for _ in range(abs(target - current)):
         send_key(handle, key)

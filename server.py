@@ -150,11 +150,13 @@ def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | No
 
 # ── 선택지 질문 창(Orca state waiting) ─────────────────────────
 # Orca 는 질문·선택지를 데이터로 주지 않는다(agent read 는 도구 이름만). 그래서 터미널 화면(orca terminal read)을
-# 읽어 고른다. 화면 맨 아래에 「Enter to select」가 있을 때만 질문 창으로 본다.
-CHOICE_FOOTER = "Enter to select"
+# 읽어 고른다. 화면 맨 아래에 「Enter to select」(새 판은 「enter to select」)가 있을 때만 질문 창으로 본다.
+CHOICE_FOOTER = "enter to select"
+# 질문 창 머리 줄 — 옛 판은 탭 표시(☐ 헤더 →), 새 판은 「Ask · 헤더」.
+_ASK_HEAD = re.compile(r"^\s*Ask\s*·\s*(.*?)\s*$")
 _OPTION = re.compile(r"^\s*(❯)?\s*(\d+)\.\s+(.*?)\s*$")
 _TAB_MARK = re.compile(r"[☐☒✔]")
-KEY_DOWN, KEY_UP, KEY_ENTER = "\x1b[B", "\x1b[A", "\r"
+KEY_DOWN, KEY_UP, KEY_ENTER, KEY_ESC = "\x1b[B", "\x1b[A", "\r", "\x1b"
 # 키 사이 간격 — 한 번에 몰아 쓰면 화면 프로그램이 키 여럿을 한 입력으로 읽을 수 있다.
 KEY_GAP_S = 0.08
 TYPE_SOMETHING = "Type something"
@@ -171,15 +173,16 @@ def parse_choice(lines: list[str]) -> dict | None:
 
     answerable 이 False 인 창: 질문이 여러 개인 창(탭·Submit)과 여러 개를 고르는 창 — 화살표·Enter 만으로 답이 안 끝난다.
     """
-    footer = max((i for i, line in enumerate(lines) if CHOICE_FOOTER in line), default=None)
+    footer = max((i for i, line in enumerate(lines) if CHOICE_FOOTER in line.lower()), default=None)
     if footer is None:
         return None
-    head = next((i for i in range(footer - 1, -1, -1) if _TAB_MARK.search(lines[i])), None)
+    head = next((i for i in range(footer - 1, -1, -1) if _TAB_MARK.search(lines[i]) or _ASK_HEAD.match(lines[i])), None)
     if head is None:
         return None
     tab_line = lines[head]
     multi_question = len(_TAB_MARK.findall(tab_line)) > 1 or "Submit" in tab_line
-    header = _TAB_MARK.sub("", tab_line).replace("←", "").replace("→", "").strip()
+    ask = _ASK_HEAD.match(tab_line)
+    header = ask.group(1) if ask else _TAB_MARK.sub("", tab_line).replace("←", "").replace("→", "").strip()
     question: list[str] = []
     options: list[dict] = []
     for line in lines[head + 1 : footer]:
@@ -1045,6 +1048,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
                 out = orca("terminal", "send", "--terminal", handle, "--text", f"/rename {name}", "--enter")
                 log("rename", **who, name=snip(name), ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            if self.path == "/api/interrupt":
+                # 답 멈추기 — 터미널에 Esc 하나를 보낸다. Claude Code 가 만들던 답을 멈춘다.
+                out = orca("terminal", "send", "--terminal", handle, "--text", KEY_ESC)
+                log("interrupt", **who, ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/close":
                 out = orca("terminal", "close", "--terminal", handle)

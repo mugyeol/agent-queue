@@ -331,7 +331,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 카드 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 카드가 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃Q·⌃1–9·⌃/ 도 셸로 갑니다. 클큐가 받는 키는 ⌃` 와 ⌃⇧` 둘뿐입니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃1–9·⌃/ 도 셸로 갑니다. 클큐가 받는 키는 ⌃` 와 ⌃⇧` 둘뿐입니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -661,7 +661,7 @@ function render() {
       <div class="card-head">
         <div class="t-row"><span class="t"></span><span class="where"></span></div>
         <div class="acts">
-          <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(Esc). 새 답이 오면 앞으로 앞지릅니다">dequeue ⎋</button>
+          <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃S). 새 답이 오면 앞으로 앞지릅니다">dequeue ⌃S</button>
           <button class="hist-open" title="이전 메시지 보기(⌘←) — 누를 때마다 한 칸씩 거슬러 올라갑니다(내 메시지·Claude 답 모두). ⌘→ 는 한 칸 앞으로, ⌘Enter 는 최신 메시지로">◀ 이전 메시지</button>
           <button class="x" title="세션 종료(터미널 닫기) — ⌃Q" aria-label="세션 종료">×</button>
         </div>
@@ -677,7 +677,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -721,7 +721,7 @@ function render() {
       histStep(front, 1).catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`)));
     if (!termHasFocus()) ta.focus();
   } else {
-    setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — Esc 로 넘기세요");
+    setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — ⌃S 로 넘기세요");
   }
 
   if (!leaving && front) fillShortly(frontEl, front, fresh);
@@ -1015,7 +1015,7 @@ function startRename(front) {
     finish(name);
   };
   input.addEventListener("keydown", (e) => {
-    // 카드 단축키(Esc dequeue·⌘←/→ 등)로 번지지 않게 여기서 멈춘다.
+    // 카드 단축키(Esc 답 멈추기·⌘←/→ 등)로 번지지 않게 여기서 멈춘다.
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); finish(null); return; }
@@ -1106,7 +1106,7 @@ function leave(kind) {
   }, kind === "dequeue" ? DEQUEUE_MS : LEAVE_MS);
 }
 
-// dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·Esc). 쓰던 답은 남는다(drafts).
+// dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·⌃S). 쓰던 답은 남는다(drafts).
 const DEQUEUE_MS = 300;
 function dequeue() {
   const it = frontItem;
@@ -1159,14 +1159,46 @@ document.addEventListener("keydown", (e) => {
     .catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`));
 });
 
-// Esc — dequeue. 한글 조합 중에 누른 Esc 는 조합을 끝내는 키라 넘기지 않는다.
+// Esc — 지금 카드 세션이 만들던 답을 멈춘다(터미널에서 Esc 를 누른 것과 같다). 한글 조합 중에 누른 Esc 는
+// 조합을 끝내는 키라 넘기지 않는다.
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
   // 새 세션·resume 창이 열려 있으면 Esc 는 그 창을 닫는다.
   if (panelOpen()) closePanel();
-  else dequeue();
+  else void interrupt();
 });
+
+// ⌃S — dequeue. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyS" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  dequeue();
+});
+
+// 답 멈추기 — working 세션의 터미널에 Esc 하나를 보낸다(서버 /api/interrupt). done 세션에는 보내지 않는다.
+// Claude Code 는 쉬는 중에 Esc 를 두 번 받으면 되감기 창을 열기 때문이다. 같은 이유로 한 세션에 INTERRUPT_GAP_MS 안에
+// 다시 누른 Esc 는 보내지 않는다.
+const INTERRUPT_GAP_MS = 1500;
+const lastInterrupt = new Map();
+async function interrupt() {
+  const it = frontItem;
+  if (!it || leaving || !it.handle || document.getElementById("front").dataset.id !== it.id) return;
+  if (it.state !== "working") {
+    setStatus("답을 만드는 중(working)인 세션만 Esc 로 멈춥니다 — 넘기기는 ⌃S");
+    return;
+  }
+  const now = Date.now();
+  if (now - (lastInterrupt.get(it.id) || 0) < INTERRUPT_GAP_MS) return;
+  lastInterrupt.set(it.id, now);
+  plog("interrupt", { id: it.id.slice(0, 8), title: it.title });
+  try {
+    await api("/api/interrupt", { handle: it.handle, id: it.id, title: it.title });
+    setStatus("멈춤 키(Esc)를 보냈습니다");
+  } catch (e) {
+    setStatus(`멈추지 못함: ${e.message}`);
+  }
+}
 
 // 보내기·닫기 — 서버 응답을 기다리지 않고 다음 세션으로 넘어간다(넘어가기 전 전환은 leave). 실패하면 머리줄에 알리고,
 // 그 세션을 큐로 되돌린다(보내기는 쓴 답도 되살린다). stay(⌥Enter)면 넘어가지 않고 이 카드를 working 으로 다시 그려
@@ -1192,7 +1224,7 @@ async function act(kind, it, text, n, { stay = false } = {}) {
     // 이미 working 인 세션은 카드 내용이 안 바뀌어 다시 그리지 않으니, 입력칸·첨부를 비우려고 강제로 다시 그린다.
     frontKey = "";
     render();
-    setStatus("보냈습니다 — 이 카드에서 답을 기다립니다 (Esc 로 넘기기)");
+    setStatus("보냈습니다 — 이 카드에서 답을 기다립니다 (⌃S 로 넘기기 · Esc 로 답 멈추기)");
   } else {
     selectReason = `after_${kind}`;
     leave(kind);
@@ -1761,7 +1793,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.shiftKey) setTermOpen(true, { fresh: termOpenNow() || shells.size === 0 });
   else setTermOpen(!termOpenNow());
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃1–9·Esc·⌘←/→·⌃/)로 넘기지 않는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃1–9·Esc·⌘←/→·⌃/)로 넘기지 않는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));

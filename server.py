@@ -105,11 +105,14 @@ NOT_MINE_PREFIXES = (
     "[Image: source:", "<local-command-caveat>", "<local-command-stdout>", "[Request interrupted",
 )
 _TAG = re.compile(r"<(command-name|command-args)>(.*?)</\1>", re.S)
+# 붙여 넣은 글을 감싼 태그(<pasted_content id="…"> … </pasted_content id="…">). 대화 파일(.jsonl)에는 남고
+# Orca 기록(agent read)에는 없어, 태그만 지우고 안의 글은 둔다 — 두 출처의 같은 요청이 같은 글이 되게 한다.
+_PASTED_TAG = re.compile(r"</?pasted_content\b[^>]*>")
 
 
 def my_request(text: str) -> str | None:
     """user 기록 → 내가 쓴 요청 글. 슬래시 명령은 「/명령 인자」로 바꾸고, 내 글이 아니면 None."""
-    text = text.strip()
+    text = _PASTED_TAG.sub("", text).strip()
     if not text or text.startswith(NOT_MINE_PREFIXES):
         return None
     if "<command-name>" in text:

@@ -953,12 +953,14 @@ function keepPlace(body, change) {
 }
 
 // 기록에서 .latest 가 이미 보이는 것을 뺀다 — 마지막 답, 답이 없는 working 이면 내 요청.
+// 내 요청은 출처(대화 파일 · Orca 기록 · 방금 보낸 글)마다 줄 끝 공백·빈 줄이 다를 수 있어, 공백을 한 칸으로 줄여 맞댄다.
+const sameText = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 function convOf(entries, front) {
   const list = entries.slice();
   const last = list.at(-1);
   if (front.message && last?.role === "assistant" && last.text === front.message.trim()) list.pop();
   else if (!front.message && front.state === "working" && front.request && last?.role === "user"
-    && last.text.trim() === front.request.trim()) list.pop();
+    && sameText(last.text, front.request)) list.pop();
   return list;
 }
 

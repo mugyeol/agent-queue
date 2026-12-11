@@ -2014,8 +2014,12 @@ sideInput.addEventListener("keydown", (e) => {
     }
   }
 });
-// 사이드챗 안에서 친 키는 카드 쪽 단축키(Esc·⌃S·⌃Q·⌃N·⌃R·⌃1–9·⌘←/→·⌃/)로 넘기지 않는다. ⌃' 는 아래 캡처에서 먼저 받는다.
-sideEl.addEventListener("keydown", (e) => e.stopPropagation());
+// 사이드챗 안에서 친 Esc·⌘←/→ 는 카드 쪽 단축키(답 멈추기·이전 메시지)로 넘기지 않는다 — 사이드챗의 답 멈추기와
+// 입력칸 커서 이동으로 쓴다. Ctrl 조합(⌃1–9·⌃S·⌃Q·⌃N·⌃R·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
+sideEl.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && !e.metaKey && !e.altKey) return;
+  e.stopPropagation();
+});
 document.getElementById("sideHead").addEventListener("click", (e) => {
   if (e.target.closest(".s-x") || !sideEl.classList.contains("min")) return;
   sideExpanded = true;

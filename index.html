@@ -152,12 +152,12 @@
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
   /* ── 터미널 패널 ── 화면 아래 전체 폭. 위 가장자리를 끌어 높이를 바꾼다. 터미널은 테마와 상관없이 어둡게 그린다. */
-  .term-btn { display: inline-flex; align-items: center; gap: 6px; align-self: center; }
+  .kbd-btn { display: inline-flex; align-items: center; gap: 6px; align-self: center; }
   .term-btn .live { font-size: 11.5px; line-height: 16px; padding: 0 7px; border-radius: 99px; color: var(--shortly);
     background: color-mix(in oklab, var(--shortly) 16%, var(--panel)); }
   .term-btn .live[hidden] { display: none; }
   .term-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-  .term-btn kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); padding: 0 3px; min-width: 16px;
+  .kbd-btn kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); padding: 0 3px; min-width: 16px;
     text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; }
   #term { --term-bg: #0f0f0e; flex: none; height: var(--term-h, clamp(200px, 36vh, 380px)); display: flex; flex-direction: column;
     background: var(--term-bg); border-top: 1px solid var(--line); position: relative; }
@@ -310,9 +310,9 @@
     <header>
       <h1>클큐</h1>
       <span class="meta" id="meta"></span>
-      <button class="hbtn" id="newBtn" title="Orca 프로젝트에서 새 Claude 세션을 엽니다">+ 새 세션</button>
-      <button class="hbtn" id="resumeBtn" title="지난 세션을 이어 엽니다(claude --resume)">↺ resume</button>
-      <button class="hbtn term-btn" id="termBtn" aria-pressed="false"
+      <button class="hbtn kbd-btn" id="newBtn" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N)">+ 새 세션 <kbd>⌃</kbd><kbd>N</kbd></button>
+      <button class="hbtn kbd-btn" id="resumeBtn" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume <kbd>⌃</kbd><kbd>R</kbd></button>
+      <button class="hbtn kbd-btn term-btn" id="termBtn" aria-pressed="false"
         title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다">터미널 <span class="live" id="termLive" hidden></span><kbd>⌃</kbd><kbd>`</kbd></button>
       <span class="flash" id="flash"></span>
       <span class="err" id="err"></span>
@@ -331,7 +331,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 카드 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 카드가 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃1–9·⌃/ 도 셸로 갑니다. 클큐가 받는 키는 ⌃` 와 ⌃⇧` 둘뿐입니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃1–9·⌃/ 도 셸로 갑니다. 클큐가 받는 키는 ⌃` 와 ⌃⇧` 둘뿐입니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -677,7 +677,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -1167,6 +1167,17 @@ document.addEventListener("keydown", (e) => {
   // 새 세션·resume 창이 열려 있으면 Esc 는 그 창을 닫는다.
   if (panelOpen()) closePanel();
   else void interrupt();
+});
+
+// ⌃N 새 세션 창, ⌃R resume 창 — 머리줄 버튼과 같다. 창이 이미 열려 있으면 하지 않는다.
+// 키 위치(e.code)로 봐 한글 입력 상태에서도 된다. 입력칸의 ⌃N(macOS 의 다음 줄로 커서 이동)은 이 키에 내준다.
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  const id = { KeyN: "newBtn", KeyR: "resumeBtn" }[e.code];
+  if (!id) return;
+  e.preventDefault();
+  plog("shortcut_panel", { key: e.code });
+  document.getElementById(id).click();
 });
 
 // ⌃S — dequeue. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
@@ -1793,7 +1804,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.shiftKey) setTermOpen(true, { fresh: termOpenNow() || shells.size === 0 });
   else setTermOpen(!termOpenNow());
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃1–9·Esc·⌘←/→·⌃/)로 넘기지 않는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·⌃1–9·Esc·⌘←/→·⌃/)로 넘기지 않는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));

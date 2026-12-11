@@ -347,7 +347,7 @@
       <button class="hbtn kbd-btn term-btn" id="termBtn" aria-pressed="false"
         title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다">터미널 <span class="live" id="termLive" hidden></span><kbd>⌃</kbd><kbd>`</kbd></button>
       <button class="hbtn kbd-btn" id="sideBtn" aria-pressed="false"
-        title="오른쪽 목록 아래에 Codex 사이드챗을 열고 닫습니다(⌃J). Orca 의 sidechat 워크스페이스에 띄운 Codex 와 대화합니다">Codex <kbd>⌃</kbd><kbd>J</kbd></button>
+        title="오른쪽 목록 아래에 Codex 사이드챗을 열고 닫습니다(⌃'). Orca 의 sidechat 워크스페이스에 띄운 Codex 와 대화합니다">Codex <kbd>⌃</kbd><kbd>'</kbd></button>
       <span class="flash" id="flash"></span>
       <span class="err" id="err"></span>
       <span class="err" id="sendErr" title="누르면 지웁니다"></span>
@@ -359,7 +359,7 @@
   <div class="rcol">
     <aside class="next" id="next"></aside>
     <section id="side" hidden aria-label="Codex 사이드챗">
-      <div class="s-head" id="sideHead"><span class="s-name">Codex</span><span class="s-state" id="sideState"></span><span class="s-peek" id="sidePeek"></span><button class="s-x" type="button" id="sideClose" title="사이드챗 닫기(⌃J). Codex 세션은 끝나지 않습니다" aria-label="사이드챗 닫기">×</button></div>
+      <div class="s-head" id="sideHead"><span class="s-name">Codex</span><span class="s-state" id="sideState"></span><span class="s-peek" id="sidePeek"></span><button class="s-x" type="button" id="sideClose" title="사이드챗 닫기(⌃'). Codex 세션은 끝나지 않습니다" aria-label="사이드챗 닫기">×</button></div>
       <div class="s-msgs" id="sideMsgs"></div>
       <div class="s-in"><textarea id="sideInput" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
     </section>
@@ -372,7 +372,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 카드 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 카드가 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃J 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -719,7 +719,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기(터미널이 열려 있으면 셸 탭)</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span><kbd>⌃</kbd><kbd>J</kbd>Codex 사이드챗</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기(터미널이 열려 있으면 셸 탭)</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span><kbd>⌃</kbd><kbd>'</kbd>Codex 사이드챗</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -1883,7 +1883,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·Esc·⌘←/→·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃J 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·Esc·⌘←/→·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
@@ -2014,7 +2014,7 @@ sideInput.addEventListener("keydown", (e) => {
     }
   }
 });
-// 사이드챗 안에서 친 키는 카드 쪽 단축키(Esc·⌃S·⌃Q·⌃N·⌃R·⌃1–9·⌘←/→·⌃/)로 넘기지 않는다. ⌃J 는 아래 캡처에서 먼저 받는다.
+// 사이드챗 안에서 친 키는 카드 쪽 단축키(Esc·⌃S·⌃Q·⌃N·⌃R·⌃1–9·⌘←/→·⌃/)로 넘기지 않는다. ⌃' 는 아래 캡처에서 먼저 받는다.
 sideEl.addEventListener("keydown", (e) => e.stopPropagation());
 document.getElementById("sideHead").addEventListener("click", (e) => {
   if (e.target.closest(".s-x") || !sideEl.classList.contains("min")) return;
@@ -2024,10 +2024,11 @@ document.getElementById("sideHead").addEventListener("click", (e) => {
 });
 document.getElementById("sideClose").addEventListener("click", () => setSideOpen(false));
 document.getElementById("sideBtn").addEventListener("click", () => setSideOpen(!sideOpenNow()));
-// ⌃J — 닫혀 있으면 열고, 접혀 있으면 펴고, 펴져 있으면 닫는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// ⌃' — Karabiner 가 ⌃H·⌃J·⌃K·⌃L 을 화살표로 바꿔 페이지에 오지 않아, ⌃` 옆 자리인 ⌃' 를 쓴다.
+// 닫혀 있으면 열고, 접혀 있으면 펴고, 펴져 있으면 닫는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 // 캡처 단계에서 받아 터미널·사이드챗에 포커스가 있어도 먼저 받는다.
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "KeyJ" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  if (e.code !== "Quote" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   e.stopPropagation();
   if (!sideOpenNow()) setSideOpen(true);
@@ -2085,3 +2086,4 @@ function setTermHeight(h) {
 </script>
 </body>
 </html>
+

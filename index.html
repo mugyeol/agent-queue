@@ -121,13 +121,6 @@
   .req-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
   .req-body { white-space: pre-wrap; }
   .reply { position: relative; border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-  /* 이전 메시지를 보는 동안 답 칸 전체를 덮는다 — 누르면 최신 메시지로 돌아간다(renderHist). */
-  .hist-back { position: absolute; inset: 0; z-index: 2; border: 0; border-radius: 0 0 14px 14px; cursor: pointer;
-    background: color-mix(in oklab, var(--panel) 85%, transparent); color: var(--accent); font: inherit; font-weight: 700; }
-  .hist-back:hover .hb-label { text-decoration: underline; }
-  .hist-back { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
-  .hist-back[hidden] { display: none; }
-  .hist-back .hb-note { color: var(--muted); font-size: 12.5px; font-weight: 400; }
   /* 카드 알림 — 화면 가운데 위에서 내려온다(showToast). 둘째 줄은 새로 온 내용의 앞 두 줄이다. */
   #toast { position: fixed; top: 16px; left: 50%; z-index: 50; transform: translateX(-50%); width: max-content; max-width: min(560px, 90vw);
     padding: 10px 14px; border: 1px solid color-mix(in oklab, var(--waiting) 55%, var(--line)); border-radius: 12px;
@@ -719,7 +712,6 @@ function render() {
       </div>
       <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
       <div class="reply">
-        <button class="hist-back" type="button" hidden><span class="hb-label">최신 메시지로 돌아가기</span><span class="hb-note">⌘Enter</span></button>
         <div class="atts"></div>
         <div class="ta-wrap"><textarea placeholder="${
           !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
@@ -765,9 +757,6 @@ function render() {
     });
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
     frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
-    frontEl.querySelector(".hist-back").addEventListener("click", () => {
-      if (hist) histStep(hist.front, -hist.pos);
-    });
     frontEl.querySelector(".hist-open").addEventListener("click", () =>
       histStep(front, 1).catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`)));
     if (!termHasFocus()) ta.focus();
@@ -944,15 +933,11 @@ function renderHist() {
   const latest = frontEl.querySelector(".latest");
   const box = frontEl.querySelector(".hist");
   if (!latest || !box || !hist) return;
-  // 이전 메시지를 보는 동안 답 칸을 막는다 — 옛 답을 보며 쓴 글이 최신 턴으로 가지 않게 한다.
+  // 이전 메시지를 보는 동안에도 답 칸은 열어 둔다 — 보내면 최신 메시지에서 보낸 것과 같다(act 가 기록 보기를 닫는다).
   const ta = frontEl.querySelector(".reply textarea");
-  const back = frontEl.querySelector(".hist-back");
-  if (ta && ta.dataset.histLock === undefined) ta.dataset.histLock = ta.disabled ? "1" : "0";
   if (hist.pos === 0) {
     latest.hidden = false;
     box.hidden = true;
-    if (back) back.hidden = true;
-    if (ta) { ta.disabled = ta.dataset.histLock === "1"; delete ta.dataset.histLock; }
     // 「최신으로」 돌아오면 카드를 처음 띄울 때처럼 맨 아래부터 보인다.
     scrollBodyToEnd(frontEl);
     // 보는 동안 멈춰 둔 새 내용이 있으면 지금 다시 그린다.
@@ -960,8 +945,6 @@ function renderHist() {
     if (ta && !ta.disabled && document.body.contains(ta)) ta.focus();
     return;
   }
-  if (back) back.hidden = false;
-  if (ta) ta.disabled = true;
   const e = hist.list[hist.pos - 1];
   latest.hidden = true;
   box.hidden = false;
@@ -1280,6 +1263,8 @@ async function act(kind, it, text, n, { stay = false } = {}) {
   if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
   if (kind === "choose" && (!it.choice?.answerable || !text?.trim())) return;
   pending.add(it.id);
+  // 이전 메시지를 보던 중에 보냈다 — 기록 보기를 닫아, 카드가 멈춰 있지 않고 최신 상태로 다시 그려지게 한다.
+  if (hist?.id === it.id) hist = null;
   if (kind !== "close") moveToBack(it);
   if (kind === "close") closed.add(it.id);
   // working 세션에 보낸 답은 숨기지 않는다 — 아직 답을 만드는 중이라 working 목록에 그대로 둔다.

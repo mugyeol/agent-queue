@@ -141,6 +141,12 @@
   textarea { width: 100%; min-height: 86px; max-height: 40vh; resize: vertical; border: 1px solid var(--line); border-radius: 10px;
     background: var(--bg); color: var(--ink); padding: 10px 12px; font: inherit; outline: none; }
   textarea:focus { border-color: var(--accent); }
+  /* 답 칸 높이 — 칸이 카드 아래에 붙어 있어 아래로는 늘릴 수 없으니, 오른쪽 위 손잡이를 위로 끌어 늘린다(ta-grip). */
+  .ta-wrap { position: relative; }
+  .ta-wrap textarea { display: block; resize: none; height: var(--reply-h, 86px); padding-right: 24px; }
+  .ta-grip { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; cursor: ns-resize; touch-action: none; color: var(--muted); opacity: .6; }
+  .ta-grip:hover, .ta-grip.dragging { color: var(--accent); opacity: 1; }
+  .ta-grip svg { display: block; width: 100%; height: 100%; }
   .hint { color: var(--muted); font-size: 12px; display: flex; gap: 12px; }
   .hint .status { margin-left: auto; }
   /* 단축키 안내 — 키는 키캡(kbd)으로, 하는 일은 그 옆 글로 나눠 보인다. */
@@ -715,13 +721,13 @@ function render() {
       <div class="reply">
         <button class="hist-back" type="button" hidden><span class="hb-label">최신 메시지로 돌아가기</span><span class="hb-note">⌘Enter</span></button>
         <div class="atts"></div>
-        <textarea placeholder="${
+        <div class="ta-wrap"><textarea placeholder="${
           !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
           : front.noTranscript ? "대화 기록이 없는 세션이라 보낼 수 없습니다"
           : front.state === "blocked" ? "권한 확인을 기다리는 중입니다 — 터미널에서 답하세요"
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
-          : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
+          : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
         <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기(터미널이 열려 있으면 셸 탭)</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span><kbd>⌃</kbd><kbd>'</kbd>Codex 사이드챗</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
@@ -2084,6 +2090,44 @@ function setTermHeight(h) {
     };
     grip.addEventListener("pointermove", move);
     grip.addEventListener("pointerup", up);
+  });
+}
+
+// 답 칸 높이 — 오른쪽 위 손잡이(.ta-grip)를 위로 끌면 늘어난다. 카드를 다시 그려도 유지되게 #front 에서 받고 --reply-h 로 건다.
+const REPLY_H_KEY = "claude-queue:reply-h";
+function setReplyHeight(px) {
+  const v = Math.round(Math.min(Math.max(px, 86), window.innerHeight * 0.4));
+  document.documentElement.style.setProperty("--reply-h", `${v}px`);
+  return v;
+}
+{
+  const saved = loadJson(REPLY_H_KEY, null);
+  if (typeof saved === "number") setReplyHeight(saved);
+  const box = document.getElementById("front");
+  box.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest?.(".ta-grip");
+    if (!grip) return;
+    e.preventDefault();
+    const ta = grip.parentElement.querySelector("textarea");
+    const startY = e.clientY;
+    const startH = ta.offsetHeight;
+    let h = startH;
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("dragging");
+    const move = (ev) => { h = setReplyHeight(startH + (startY - ev.clientY)); };
+    const up = () => {
+      grip.classList.remove("dragging");
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      saveJson(REPLY_H_KEY, h);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+  });
+  box.addEventListener("dblclick", (e) => {
+    if (!e.target.closest?.(".ta-grip")) return;
+    document.documentElement.style.removeProperty("--reply-h");
+    saveJson(REPLY_H_KEY, null);
   });
 }
 

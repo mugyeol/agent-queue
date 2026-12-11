@@ -38,10 +38,9 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
   .center { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .center > #front { flex: 1; min-height: 0; }
-  /* 오른쪽 열 — 맨 위는 워크스페이스 토글, 그 아래 세션 목록, 아래는 Codex 사이드챗(#side). 목록은 제 높이만큼, 남는 높이는 사이드챗이 쓴다. */
+  /* 오른쪽 열 — 위는 세션 목록, 아래는 Codex 사이드챗(#side). 목록은 제 높이만큼, 남는 높이는 사이드챗이 쓴다. */
   .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; justify-self: end; width: 100%; max-width: 340px; }
   .rcol > .next { flex: 0 1 auto; }
-  .rcol > .filters { flex: none; }
   @media (max-width: 1240px) {
     .page { grid-template-columns: minmax(0, 1fr) 300px; }
     .page > .spacer { display: none; }
@@ -353,11 +352,11 @@
       <span class="err" id="err"></span>
       <span class="err" id="sendErr" title="누르면 지웁니다"></span>
     </header>
+    <div class="filters" id="filters"></div>
     <div id="front" class="idle">불러오는 중…</div>
   </div>
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
-    <div class="filters" id="filters"></div>
     <aside class="next" id="next"></aside>
     <div class="s-grip" id="sideGrip" title="끌어서 사이드챗 높이를 바꿉니다. 두 번 누르면 기본 나눔으로 돌아갑니다"></div>
     <section id="side" hidden aria-label="Codex 사이드챗">
@@ -2022,7 +2021,7 @@ function applySideHeight(h) {
     rcol.classList.remove("side-sized");
     return;
   }
-  const max = rcol.clientHeight - LIST_MIN_H - document.getElementById("filters").offsetHeight - 12;
+  const max = rcol.clientHeight - LIST_MIN_H;
   rcol.style.setProperty("--side-h", `${Math.max(SIDE_MIN_H, Math.min(max, h))}px`);
   rcol.classList.add("side-sized");
 }

@@ -16,7 +16,7 @@ Orca CLI 를 그대로 부른다.
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
 - 터미널 페이지 아래 터미널 패널은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 흘려보내고, 키 입력·창 크기는
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
-- 사이드챗 Orca 의 「sidechat」 워크스페이스는 큐에서 빼고, 그 안의 에이전트(Codex)를 오른쪽 열 사이드챗으로 쓴다(sidechat)
+- 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
@@ -33,6 +33,7 @@ import pty
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import struct
 import termios
@@ -751,40 +752,6 @@ def repo_order() -> dict[str, int]:
     return order
 
 
-# 사이드챗 — 이 이름의 Orca 워크스페이스는 큐에 넣지 않고, 그 안의 에이전트(Codex) 하나를 오른쪽 열의 사이드챗으로 쓴다.
-SIDECHAT_WORKSPACE = "sidechat"
-SIDECHAT_WT_TTL_S = 60
-_sidechat_wt: list = [0.0, set()]  # [읽은 때, 사이드챗 워크스페이스의 worktree id 들]
-
-
-def sidechat(agents: list[dict], terminals: list[dict], handle_of: dict[str, str]) -> dict | None:
-    """사이드챗 워크스페이스의 에이전트 → {id, handle, agent, state, title, updatedAt}. 없으면 None.
-
-    Orca 는 Codex 를 첫 턴을 마친 뒤에야 agent list 에 올린다. 그 전에는 그 워크스페이스의 에이전트 터미널만 찾아
-    id 없이(기록 없이) 보내기만 되게 한다."""
-    mine = [a for a in agents if a.get("workspace") == SIDECHAT_WORKSPACE and a.get("kind") == "terminal"]
-    mine = [a for a in mine if handle_of.get(a.get("paneKey"))] or mine
-    if mine:
-        a = max(mine, key=lambda x: int(x.get("updatedAt") or 0))
-        return {
-            "id": a.get("orcaSessionId"),
-            "handle": handle_of.get(a.get("paneKey")),
-            "agent": a.get("agent"),
-            "state": a.get("state"),
-            "title": a.get("title"),
-            "updatedAt": int(a.get("updatedAt") or 0),
-        }
-    # 워크스페이스 목록은 잘 바뀌지 않아 SIDECHAT_WT_TTL_S 동안 기억한다(폴링마다 부르지 않게).
-    if time.monotonic() - _sidechat_wt[0] > SIDECHAT_WT_TTL_S:
-        wts = orca("worktree", "list").get("worktrees") or []
-        _sidechat_wt[:] = [time.monotonic(), {w.get("id") for w in wts if w.get("displayName") == SIDECHAT_WORKSPACE}]
-    ids = _sidechat_wt[1]
-    term = next((t for t in terminals if t.get("worktreeId") in ids and t.get("agentIdentity")), None)
-    if not term:
-        return None
-    return {"id": None, "handle": term.get("handle"), "agent": term.get("agentIdentity"), "state": None, "title": None, "updatedAt": 0}
-
-
 def queue() -> dict:
     agents = orca("agent", "list").get("agents") or []
     terminals = orca("terminal", "list").get("terminals") or []
@@ -799,7 +766,7 @@ def queue() -> dict:
     order = repo_order()
     ws_rank: dict[str, int] = {}
     for a in agents:
-        if a.get("agent") != "claude" or a.get("kind") != "terminal" or a.get("workspace") == SIDECHAT_WORKSPACE:
+        if a.get("agent") != "claude" or a.get("kind") != "terminal":
             continue
         ws = a.get("workspace") or "(워크스페이스 없음)"
         working.setdefault(ws, 0)
@@ -850,12 +817,211 @@ def queue() -> dict:
     log_list_changes(items)
     # 사이드바 프로젝트 순서, 같은 프로젝트 안에서는 이름 순.
     workspaces = [{"name": ws, "working": n} for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))]
-    try:
-        side = sidechat(agents, terminals, handle_of)
-    except Exception as e:  # noqa: BLE001 — 사이드챗을 못 찾아도 큐는 내준다
-        log("sidechat_error", error=snip(e))
-        side = None
-    return {"items": items, "workspaces": workspaces, "sidechat": side}
+    return {"items": items, "workspaces": workspaces}
+
+
+# ── Codex 사이드챗 ─────────────────────────────────────────
+# 서버가 `codex app-server`(Codex 의 JSON-RPC 서버, 표준 입출력) 하나를 띄워 두고 사이드챗 대화를 맡긴다.
+# 지금 대화 id 는 서버가 쥐고 SIDE_STATE_FILE 에 적어 둔다 — 서버를 다시 켜면 thread/resume 으로 잇는다.
+# 대화 내용은 서버 메모리(entries)에 두고, 페이지는 /api/sidechat 으로 읽는다. 프로세스는 처음 쓸 때 띄운다.
+SIDE_CWD = str(Path.home() / "git-repos")  # Codex 가 일하는 폴더
+CODEX_BIN = shutil.which("codex") or "/opt/homebrew/bin/codex"
+SIDE_STATE_FILE = Path.home() / ".cache" / "queueing" / "sidechat.json"
+SIDE_RPC_TIMEOUT_S = 30
+# 묻고 답하는 용도라 읽기만 허락하고, 사람에게 확인을 구하지 않는다(확인 창을 그릴 곳이 없다).
+SIDE_THREAD_OPTS = {"cwd": SIDE_CWD, "approvalPolicy": "never", "sandbox": "read-only"}
+
+
+class CodexSide:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.start_lock = threading.Lock()
+        self.proc: subprocess.Popen | None = None
+        self.next_id = 0
+        self.waiting: dict[int, dict] = {}  # 요청 id → {"ev": Event, "msg": 응답}
+        self.thread_id: str | None = None
+        self.turn_id: str | None = None
+        self.status = "stopped"  # stopped · starting · idle · working · error
+        self.error: str | None = None
+        self.entries: list[dict] = []  # [{role: user|assistant, text}]
+        self.partial: dict[str, str] = {}  # 만들어지는 중인 답(itemId → 지금까지 온 글)
+        self.model: str | None = None
+
+    # ── 프로세스·JSON-RPC ──
+    def _ensure(self) -> None:
+        # start_lock — 동시에 온 요청이 프로세스를 둘 띄우지 않게, 띄우고 initialize 를 마칠 때까지 다른 요청을 기다리게 한다.
+        with self.start_lock:
+            if self.proc and self.proc.poll() is None:
+                return
+            self._start()
+
+    def _start(self) -> None:
+        with self.lock:
+            self.status, self.error = "starting", None
+            # Orca 터미널에서 띄운 서버면 ORCA_* 환경 변수가 남아 있다. 그대로 넘기면 Codex 의 Orca 훅이
+            # 이 프로세스를 그 터미널의 에이전트로 보고한다.
+            env = {k: v for k, v in os.environ.items() if not k.startswith("ORCA_")}
+            self.proc = subprocess.Popen(
+                [CODEX_BIN, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, bufsize=1, cwd=SIDE_CWD, env=env,
+            )
+            threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+        self._call("initialize", {"clientInfo": {"name": "claude-queue", "version": "1"}})
+        self._write({"jsonrpc": "2.0", "method": "initialized"})
+        saved = None
+        try:
+            saved = json.loads(SIDE_STATE_FILE.read_text()).get("threadId")
+        except (OSError, ValueError):
+            pass
+        with self.lock:
+            self.status = "idle"
+        if saved:
+            try:
+                self._resume(saved)
+            except Exception as e:  # noqa: BLE001 — 지난 대화를 못 이으면 새 대화로 시작한다
+                log("sidechat_resume_error", thread=saved, error=snip(e))
+                self._forget()
+
+    def _write(self, msg: dict) -> None:
+        with self.lock:
+            assert self.proc and self.proc.stdin
+            self.proc.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
+            self.proc.stdin.flush()
+
+    def _call(self, method: str, params: dict) -> dict:
+        with self.lock:
+            self.next_id += 1
+            rid = self.next_id
+            slot = {"ev": threading.Event(), "msg": None}
+            self.waiting[rid] = slot
+        self._write({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        if not slot["ev"].wait(SIDE_RPC_TIMEOUT_S):
+            self.waiting.pop(rid, None)
+            raise TimeoutError(f"Codex 가 {method} 에 답하지 않습니다")
+        msg = slot["msg"] or {}
+        if "error" in msg:
+            raise RuntimeError((msg["error"] or {}).get("message") or f"{method} 실패")
+        return msg.get("result") or {}
+
+    def _read(self, proc: subprocess.Popen) -> None:
+        for line in proc.stdout:  # type: ignore[union-attr]
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if "id" in msg and "method" not in msg:
+                slot = self.waiting.pop(msg["id"], None)
+                if slot:
+                    slot["msg"] = msg
+                    slot["ev"].set()
+            elif "id" in msg:
+                # Codex 가 묻는 요청(권한 확인 등) — 답할 화면이 없어 거절한다. approvalPolicy=never 라 오지 않아야 한다.
+                log("sidechat_server_request", method=msg.get("method"))
+                self._write({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "클큐 사이드챗은 이 요청을 받지 않습니다"}})
+            else:
+                self._event(msg.get("method") or "", msg.get("params") or {})
+        with self.lock:
+            if self.proc is proc:
+                self.status, self.error, self.turn_id, self.partial = "error", "Codex 프로세스가 끝났습니다 — 다음 질문 때 다시 띄웁니다", None, {}
+        for slot in list(self.waiting.values()):
+            slot["ev"].set()
+        self.waiting.clear()
+
+    def _event(self, method: str, p: dict) -> None:
+        if p.get("threadId") and p.get("threadId") != self.thread_id:
+            return
+        with self.lock:
+            if method == "turn/started":
+                self.turn_id, self.status = (p.get("turn") or {}).get("id"), "working"
+            elif method == "item/agentMessage/delta":
+                self.partial[p.get("itemId") or ""] = self.partial.get(p.get("itemId") or "", "") + (p.get("delta") or "")
+            elif method == "item/completed":
+                item = p.get("item") or {}
+                if item.get("type") == "agentMessage":
+                    self.partial.pop(item.get("id") or "", None)
+                    if (item.get("text") or "").strip():
+                        self.entries.append({"role": "assistant", "text": item["text"]})
+            elif method == "turn/completed":
+                turn = p.get("turn") or {}
+                self.turn_id, self.status, self.partial = None, "idle", {}
+                if turn.get("status") == "failed":
+                    self.error = ((turn.get("error") or {}).get("message")) or "답을 만들지 못했습니다"
+                log("sidechat_turn_done", thread=(self.thread_id or "")[:8], status=turn.get("status"))
+
+    # ── 대화 ──
+    def _remember(self) -> None:
+        SIDE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SIDE_STATE_FILE.write_text(json.dumps({"threadId": self.thread_id}))
+
+    def _forget(self) -> None:
+        with self.lock:
+            self.thread_id, self.turn_id, self.entries, self.partial, self.error = None, None, [], {}, None
+            if self.status == "working":
+                self.status = "idle"
+        SIDE_STATE_FILE.unlink(missing_ok=True)
+
+    def _resume(self, thread_id: str) -> None:
+        out = self._call("thread/resume", {"threadId": thread_id, **SIDE_THREAD_OPTS})
+        thread = out.get("thread") or {}
+        entries = []
+        for turn in thread.get("turns") or []:
+            for item in turn.get("items") or []:
+                if item.get("type") == "userMessage":
+                    text = "".join(c.get("text", "") for c in item.get("content") or [] if c.get("type") == "text")
+                    if text.strip():
+                        entries.append({"role": "user", "text": text})
+                elif item.get("type") == "agentMessage" and (item.get("text") or "").strip():
+                    entries.append({"role": "assistant", "text": item["text"]})
+        with self.lock:
+            self.thread_id, self.entries, self.model = thread.get("id") or thread_id, entries, out.get("model")
+
+    def snapshot(self) -> dict:
+        self._ensure()
+        with self.lock:
+            return {
+                "threadId": self.thread_id, "status": self.status, "error": self.error, "model": self.model,
+                "entries": list(self.entries), "partial": "\n\n".join(t for t in self.partial.values() if t),
+            }
+
+    def send(self, text: str) -> None:
+        self._ensure()
+        with self.lock:
+            if self.status == "working":
+                raise ValueError("답을 만드는 중입니다 — 끝난 뒤 보내거나 Esc 로 멈추세요")
+        if not self.thread_id:
+            out = self._call("thread/start", SIDE_THREAD_OPTS)
+            with self.lock:
+                self.thread_id, self.model = (out.get("thread") or {}).get("id"), out.get("model")
+            self._remember()
+        with self.lock:
+            self.entries.append({"role": "user", "text": text})
+            self.status, self.error = "working", None
+        try:
+            out = self._call("turn/start", {"threadId": self.thread_id, "input": [{"type": "text", "text": text}]})
+        except Exception:
+            with self.lock:
+                self.status = "idle"
+            raise
+        with self.lock:
+            # turn/started 가 먼저 와서 끝났을 수도 있다 — 아직 working 일 때만 turn id 를 채운다.
+            if self.status == "working":
+                self.turn_id = self.turn_id or (out.get("turn") or {}).get("id")
+
+    def interrupt(self) -> None:
+        with self.lock:
+            tid, turn = self.thread_id, self.turn_id
+        if tid and turn:
+            self._call("turn/interrupt", {"threadId": tid, "turnId": turn})
+
+    def reset(self) -> None:
+        try:
+            self.interrupt()
+        except Exception as e:  # noqa: BLE001
+            log("sidechat_interrupt_error", error=snip(e))
+        self._forget()
+
+
+side_chat = CodexSide()
 
 
 # ── 터미널 ─────────────────────────────────────────────────────
@@ -1050,6 +1216,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 log(f"{self.path.removeprefix('/api/')}_error", error=snip(e))
                 return self._json(502, {"error": str(e)})
+        if self.path == "/api/sidechat":
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            try:
+                return self._json(200, side_chat.snapshot())
+            except Exception as e:  # noqa: BLE001 — codex 가 없거나 app-server 가 뜨지 않음
+                log("sidechat_error", error=snip(e))
+                return self._json(502, {"error": f"Codex 를 띄우지 못함: {e}"})
         if self.path == "/api/queue":
             if not self._authed():
                 return self._json(403, {"error": "token"})
@@ -1088,6 +1262,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": str(e)})
             log("upload", path=path)
             return self._json(200, {"path": path})
+        if self.path in ("/api/sidechat/send", "/api/sidechat/interrupt", "/api/sidechat/reset"):
+            action = self.path.rsplit("/", 1)[1]
+            try:
+                if action == "send":
+                    text = str(body.get("text") or "").strip()
+                    if not text:
+                        return self._json(400, {"error": "빈 질문"})
+                    side_chat.send(text)
+                    log("sidechat_send", text=snip(text))
+                elif action == "interrupt":
+                    side_chat.interrupt()
+                    log("sidechat_interrupt")
+                else:
+                    side_chat.reset()
+                    log("sidechat_reset")
+                return self._json(200, {"ok": True})
+            except ValueError as e:
+                return self._json(409, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                log(f"sidechat_{action}_error", error=snip(e))
+                return self._json(502, {"error": str(e)})
         if self.path.startswith("/api/term/"):
             return self._term_post(self.path.removeprefix("/api/term/"), body)
         if self.path in ("/api/launch", "/api/resume"):

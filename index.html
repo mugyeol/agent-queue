@@ -38,9 +38,10 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
   .center { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .center > #front { flex: 1; min-height: 0; }
-  /* 오른쪽 열 — 위는 세션 목록, 아래는 Codex 사이드챗(#side). 목록은 제 높이만큼, 남는 높이는 사이드챗이 쓴다. */
+  /* 오른쪽 열 — 맨 위는 워크스페이스 토글, 그 아래 세션 목록, 아래는 Codex 사이드챗(#side). 목록은 제 높이만큼, 남는 높이는 사이드챗이 쓴다. */
   .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; justify-self: end; width: 100%; max-width: 340px; }
   .rcol > .next { flex: 0 1 auto; }
+  .rcol > .filters { flex: none; }
   @media (max-width: 1240px) {
     .page { grid-template-columns: minmax(0, 1fr) 300px; }
     .page > .spacer { display: none; }
@@ -281,7 +282,7 @@
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
   /* 워크스페이스 토글 — 누를 때마다 큐에 넣고 뺀다. 색 점은 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: flex; flex-wrap: wrap; gap: 6px; }
-  .ws-pill { --ws: var(--muted); display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 6px 0 10px;
+  .ws-pill { --ws: var(--muted); display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px;
     border: 1px solid color-mix(in oklab, var(--ws) 45%, var(--line)); border-radius: 99px;
     background: color-mix(in oklab, var(--ws) 14%, var(--panel)); color: var(--ink);
     font: inherit; font-size: 13px; cursor: pointer; user-select: none; transition: background .15s, border-color .15s, opacity .15s; }
@@ -289,14 +290,9 @@
   .ws-pill:focus-visible { outline: 2px solid var(--ws); outline-offset: 2px; }
   .ws-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ws); flex: none; }
   .ws-pill .nm { font-weight: 600; }
-  .ws-pill .cnt { display: inline-flex; gap: 3px; }
-  .ws-pill .cnt span { font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 99px; font-variant-numeric: tabular-nums;
-    background: color-mix(in oklab, var(--ws) 22%, var(--panel)); color: var(--muted); }
-  .ws-pill .cnt .q.has { background: var(--ws); color: #fff; font-weight: 700; }
   .ws-pill[aria-pressed="false"] { background: transparent; border-color: var(--line); border-style: dashed; opacity: .55; }
   .ws-pill[aria-pressed="false"] .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ws); }
   .ws-pill[aria-pressed="false"] .nm { text-decoration: line-through; font-weight: 400; }
-  .ws-pill[aria-pressed="false"] .cnt span { background: transparent; }
   /* 카드의 위 띠·테두리에 워크스페이스 색을 입힌다. 배경은 --panel 그대로 둔다. --ws 는 render 가 카드마다 넣는다. */
   .card { border-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line));
     box-shadow: inset 0 4px 0 var(--ws, transparent); }
@@ -359,11 +355,11 @@
       <span class="err" id="err"></span>
       <span class="err" id="sendErr" title="누르면 지웁니다"></span>
     </header>
-    <div class="filters" id="filters"></div>
     <div id="front" class="idle">불러오는 중…</div>
   </div>
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
+    <div class="filters" id="filters"></div>
     <aside class="next" id="next"></aside>
     <div class="s-grip" id="sideGrip" title="끌어서 사이드챗 높이를 바꿉니다. 두 번 누르면 기본 나눔으로 돌아갑니다"></div>
     <section id="side" hidden aria-label="Codex 사이드챗">
@@ -402,9 +398,9 @@ function loadExcluded() {
 function saveExcluded() {
   try { localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...excluded])); } catch {}
 }
-// 워크스페이스 고유 색 — 이름 해시로 팔레트 칸을 고르고, 지금 보이는 워크스페이스끼리 겹치면 다음 빈 칸으로 민다.
+// 워크스페이스 고유 색 — 상태 색(done 주황·working 초록·waiting 노랑·blocked 빨강)과 헷갈리지 않는 색만 쓴다. 이름 해시로 팔레트 칸을 고르고, 지금 보이는 워크스페이스끼리 겹치면 다음 빈 칸으로 민다.
 // 같은 이름은 늘 같은 색이 나오도록 이름 순으로 배정한다(새 워크스페이스가 생겨도 겹치지 않는 한 기존 색은 그대로다).
-const WS_PALETTE = ["#3b82f6", "#e5683a", "#16a37a", "#a855f7", "#d9a514", "#e0457b", "#0ea5c6", "#65a30d"];
+const WS_PALETTE = ["#3b82f6", "#a855f7", "#e0457b", "#0ea5c6", "#6366f1", "#94a3b8", "#c026d3"];
 let wsColors = new Map();
 function hashName(s) {
   let h = 2166136261;
@@ -887,31 +883,18 @@ function fillChoice(frontEl, front, ch) {
 }
 
 function renderFilters() {
-  const waiting = new Map();
-  const working = new Map();
-  for (const raw of items) {
-    if (closed.has(raw.id)) continue;
-    const it = withSent(raw);
-    const counts = it.state === "working" ? working : waiting;
-    counts.set(it.workspace, (counts.get(it.workspace) || 0) + 1);
-  }
   const el = document.getElementById("filters");
   el.innerHTML = "";
   for (const w of workspaces) {
     const on = !excluded.has(w.name);
-    const q = waiting.get(w.name) || 0;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ws-pill";
     btn.style.setProperty("--ws", wsColor(w.name));
     btn.setAttribute("aria-pressed", String(on));
     btn.title = on ? `${w.name} — 큐에 넣는 중입니다. 누르면 이 워크스페이스 세션을 큐에서 뺍니다` : `${w.name} — 큐에서 빼 둔 상태입니다. 누르면 다시 넣습니다`;
-    btn.innerHTML = '<span class="dot"></span><span class="nm"></span><span class="cnt"><span class="q"></span><span class="w"></span></span>';
+    btn.innerHTML = '<span class="dot"></span><span class="nm"></span>';
     btn.querySelector(".nm").textContent = w.name;
-    const qEl = btn.querySelector(".q");
-    qEl.textContent = `큐 ${q}`;
-    if (q && on) qEl.classList.add("has");
-    btn.querySelector(".w").textContent = `작업 중 ${working.get(w.name) || 0}`;
     btn.addEventListener("click", () => {
       if (on) excluded.add(w.name);
       else excluded.delete(w.name);
@@ -2041,7 +2024,7 @@ function applySideHeight(h) {
     rcol.classList.remove("side-sized");
     return;
   }
-  const max = rcol.clientHeight - LIST_MIN_H;
+  const max = rcol.clientHeight - LIST_MIN_H - document.getElementById("filters").offsetHeight - 12;
   rcol.style.setProperty("--side-h", `${Math.max(SIDE_MIN_H, Math.min(max, h))}px`);
   rcol.classList.add("side-sized");
 }

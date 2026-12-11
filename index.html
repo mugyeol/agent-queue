@@ -1169,6 +1169,25 @@ document.addEventListener("keydown", (e) => {
   else void interrupt();
 });
 
+// 카드 본문에서 글을 끌어 고르면, 손을 뗀 순간 고른 글을 클립보드에 복사하고 입력칸으로 포커스를 옮긴다(Orca 처럼).
+// 바로 ⌘V 로 붙여 이어 쓸 수 있다. 입력칸에 포커스가 가면 화면의 선택 표시는 사라지므로 복사를 먼저 한다.
+// 클릭만 한 것(고른 글 없음)과 입력칸·제목 고치기 칸 안에서 고른 것은 건드리지 않는다.
+document.getElementById("front").addEventListener("mouseup", (e) => {
+  if (e.button !== 0) return;
+  const body = e.currentTarget.querySelector(".body");
+  const sel = window.getSelection();
+  const text = sel?.toString() ?? "";
+  if (!body || !text.trim() || !sel.rangeCount || !body.contains(sel.getRangeAt(0).commonAncestorContainer)) return;
+  // 선택이 살아 있는 지금 복사해야 해서, 비동기인 navigator.clipboard 대신 바로 끝나는 execCommand 를 쓴다.
+  let copied = false;
+  try { copied = document.execCommand("copy"); } catch {}
+  const ta = e.currentTarget.querySelector("textarea:not(:disabled)");
+  // 복사에 실패하면 선택을 남겨 두어 ⌘C 로 복사할 수 있게 포커스를 옮기지 않는다.
+  if (!copied) return setStatus("고른 글을 복사하지 못했습니다 — ⌘C 로 복사하세요");
+  setStatus(ta ? "고른 글을 복사했습니다 — ⌘V 로 붙입니다" : "고른 글을 복사했습니다");
+  if (ta) ta.focus();
+});
+
 // ⌃N 새 세션 창, ⌃R resume 창 — 머리줄 버튼과 같다. 창이 이미 열려 있으면 하지 않는다.
 // 키 위치(e.code)로 봐 한글 입력 상태에서도 된다. 입력칸의 ⌃N(macOS 의 다음 줄로 커서 이동)은 이 키에 내준다.
 document.addEventListener("keydown", (e) => {

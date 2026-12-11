@@ -302,31 +302,25 @@
   .card .reply { border-top-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
   .ws-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; line-height: 18px;
     padding: 0 8px; border-radius: 99px; margin-right: 6px; background: var(--ws, var(--muted)); color: #fff; }
-  /* ── Codex 사이드챗 ── 오른쪽 열의 목록 아래. 터미널을 열면 머리줄 한 줄로 접는다(.min). */
+  /* ── Codex 사이드챗 ── 오른쪽 열의 목록 아래. */
   #side { flex: 1 1 0; min-height: max(220px, 45%); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line);
     border-radius: 12px; box-shadow: inset 0 3px 0 var(--codex); overflow: hidden; }
   #side[hidden] { display: none; }
-  #side.min { flex: none; min-height: 0; }
-  #side.min .s-msgs, #side.min .s-in { display: none; }
   .s-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
-  #side.min .s-head { border-bottom: 0; cursor: pointer; }
   .s-name { font-weight: 700; color: var(--codex); }
   .s-state { color: var(--muted); font-size: 11.5px; }
-  .s-peek { display: none; flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #side.min .s-peek { display: block; }
   .s-reset { margin-left: auto; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 11.5px;
     border-radius: 6px; padding: 0 7px; line-height: 20px; cursor: pointer; }
   .s-reset:hover { border-color: var(--codex); color: var(--codex); }
-  #side.min .s-reset { display: none; }
   .s-x { border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 2px; }
   /* 목록과 사이드챗 사이 손잡이. 높이를 정하면(.side-sized) 사이드챗은 그 높이, 목록은 남는 높이를 쓴다. */
   .s-grip { flex: none; height: 8px; margin: -10px 0 -6px; cursor: ns-resize; position: relative; }
   .s-grip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px;
     background: var(--line); }
   .s-grip:hover::after { background: var(--codex); }
-  .rcol:has(#side[hidden]) .s-grip, .rcol:has(#side.min) .s-grip { display: none; }
-  .rcol.side-sized:has(#side:not([hidden]):not(.min)) > .next { flex: 1 1 0; min-height: 0; }
-  .rcol.side-sized #side:not(.min) { flex: 0 0 var(--side-h); min-height: 0; }
+  .rcol:has(#side[hidden]) .s-grip { display: none; }
+  .rcol.side-sized:has(#side:not([hidden])) > .next { flex: 1 1 0; min-height: 0; }
+  .rcol.side-sized #side { flex: 0 0 var(--side-h); min-height: 0; }
   .s-msgs { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;
     overflow-wrap: anywhere; }
   .s-q { align-self: flex-end; max-width: 88%; background: color-mix(in oklab, var(--accent) 14%, var(--panel)); padding: 6px 10px;
@@ -371,7 +365,7 @@
     <aside class="next" id="next"></aside>
     <div class="s-grip" id="sideGrip" title="끌어서 사이드챗 높이를 바꿉니다. 두 번 누르면 기본 나눔으로 돌아갑니다"></div>
     <section id="side" hidden aria-label="Codex 사이드챗">
-      <div class="s-head" id="sideHead"><span class="s-name">Codex</span><span class="s-state" id="sideState"></span><span class="s-peek" id="sidePeek"></span><button class="s-reset" type="button" id="sideReset" title="지금 대화를 끝내고 새 대화를 엽니다(Codex 의 /clear). 지난 대화는 Codex 기록에 남습니다">새 대화</button><button class="s-x" type="button" id="sideClose" title="사이드챗 닫기(⌃'). Codex 세션은 끝나지 않습니다" aria-label="사이드챗 닫기">×</button></div>
+      <div class="s-head" id="sideHead"><span class="s-name">Codex</span><span class="s-state" id="sideState"></span><button class="s-reset" type="button" id="sideReset" title="지금 대화를 끝내고 새 대화를 엽니다(Codex 의 /clear). 지난 대화는 Codex 기록에 남습니다">새 대화</button><button class="s-x" type="button" id="sideClose" title="사이드챗 닫기(⌃'). Codex 세션은 끝나지 않습니다" aria-label="사이드챗 닫기">×</button></div>
       <div class="s-msgs" id="sideMsgs"></div>
       <div class="s-in"><textarea id="sideInput" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
     </section>
@@ -1863,9 +1857,6 @@ function setTermOpen(open, { fresh = false } = {}) {
     termEl.classList.remove("focused");
     document.querySelector("#front textarea:not(:disabled)")?.focus();
   }
-  // 터미널을 열면 사이드챗을 접고, 닫으면 다시 편다.
-  sideExpanded = false;
-  applySideMin();
 }
 
 // ⌃` 패널 열기·닫기, ⌃⇧` 새 셸 — 키 위치(e.code)로 봐 한글 입력 상태(₩)에서도 된다.
@@ -1903,7 +1894,7 @@ window.addEventListener("resize", fitActive);
 
 // ── Codex 사이드챗 ─────────────────────────────────────────
 // 서버가 띄워 둔 codex app-server 와 대화한다. 대화 내용·상태는 서버가 쥐고(/api/sidechat), 페이지는 읽어 그리기만 한다.
-// 질문은 /api/sidechat/send, 답 멈추기는 /interrupt, 「새 대화」는 /reset. 터미널이 열려 있으면 머리줄 한 줄로 접는다.
+// 질문은 /api/sidechat/send, 답 멈추기는 /interrupt, 「새 대화」는 /reset.
 const SIDE_OPEN_KEY = "claude-queue:side-open";
 const SIDE_H_KEY = "claude-queue:side-h";
 const SIDE_POLL_MS = 2000;      // 쉬는 동안 읽는 주기
@@ -1911,23 +1902,17 @@ const SIDE_POLL_FAST_MS = 400;  // 답을 만드는 동안 읽는 주기 — 답
 const sideEl = document.getElementById("side");
 const sideInput = document.getElementById("sideInput");
 let side = null;          // 서버가 준 상태 {threadId, status, error, model, entries, partial}
-let sideExpanded = false; // 터미널이 열린 동안 접힌 사이드챗을 펼쳐 두었는가
 let sideDrawn = "";
 let sideTimer = 0;
 
 function sideOpenNow() {
   return !sideEl.hidden;
 }
-function applySideMin() {
-  sideEl.classList.toggle("min", termOpenNow() && !sideExpanded);
-}
 function setSideOpen(open) {
   sideEl.hidden = !open;
   saveJson(SIDE_OPEN_KEY, open);
   document.getElementById("sideBtn").setAttribute("aria-pressed", String(open));
   if (!open) return;
-  sideExpanded = true;
-  applySideMin();
   void sidePoll();
   sideInput.focus();
 }
@@ -1983,8 +1968,6 @@ function drawSide() {
   if (side?.partial) answer(side.partial);
   if (working) note("답을 만드는 중…");
   if (atBottom || working) box.scrollTop = box.scrollHeight;
-  const lastA = [...entries].reverse().find((x) => x.role === "assistant");
-  document.getElementById("sidePeek").textContent = working ? "답을 만드는 중…" : (lastA?.text.split("\n").find((l) => l.trim()) || "").replace(/[#*`>_]/g, "").trim();
 }
 async function sideSend() {
   const text = sideInput.value.trim();
@@ -2030,27 +2013,16 @@ sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();
 });
-document.getElementById("sideHead").addEventListener("click", (e) => {
-  if (e.target.closest("button") || !sideEl.classList.contains("min")) return;
-  sideExpanded = true;
-  applySideMin();
-  sideInput.focus();
-});
 document.getElementById("sideClose").addEventListener("click", () => setSideOpen(false));
 document.getElementById("sideBtn").addEventListener("click", () => setSideOpen(!sideOpenNow()));
 // ⌃' — Karabiner 가 ⌃H·⌃J·⌃K·⌃L 을 화살표로 바꿔 페이지에 오지 않아, ⌃` 옆 자리인 ⌃' 를 쓴다.
-// 닫혀 있으면 열고, 접혀 있으면 펴고, 펴져 있으면 닫는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 닫혀 있으면 열고, 열려 있으면 닫는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 // 캡처 단계에서 받아 터미널·사이드챗에 포커스가 있어도 먼저 받는다.
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Quote" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   e.stopPropagation();
-  if (!sideOpenNow()) setSideOpen(true);
-  else if (sideEl.classList.contains("min")) {
-    sideExpanded = true;
-    applySideMin();
-    sideInput.focus();
-  } else setSideOpen(false);
+  setSideOpen(!sideOpenNow());
 }, true);
 
 // 목록과 사이드챗 사이 손잡이 — 끌어서 사이드챗 높이를 정한다. 정한 높이는 브라우저에 기억하고, 두 번 누르면 기본 나눔으로 돌린다.
@@ -2095,7 +2067,6 @@ function applySideHeight(h) {
 if (loadJson(SIDE_OPEN_KEY, true) === true) {
   sideEl.hidden = false;
   document.getElementById("sideBtn").setAttribute("aria-pressed", "true");
-  applySideMin();
   void sidePoll();
 }
 

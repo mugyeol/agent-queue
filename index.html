@@ -110,7 +110,8 @@
     width: 32px; height: 32px; border-radius: 8px; font-size: 18px; cursor: pointer; flex: none;
     display: grid; place-items: center; padding: 0; }
   .x:hover { color: var(--blocked); border-color: var(--blocked); }
-  .body { flex: 1; overflow: auto; padding: 4px 18px 32px; overflow-wrap: anywhere; }
+  /* overflow-anchor: none — 읽던 자리는 keepPlace 가 지킨다. 브라우저의 자리 맞춤과 겹치면 두 번 움직인다. */
+  .body { flex: 1; overflow: auto; padding: 4px 18px 32px; overflow-wrap: anywhere; overflow-anchor: none; }
   .body pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto; }
   .body code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
   .body pre code { padding: 0; background: none; }
@@ -205,24 +206,24 @@
   /* ⌃/ 로 단축키 안내를 숨기면 ⌃/ 안내 하나만 남긴다(keys-hidden 은 <html> 에 붙고 브라우저에 기억한다). */
   .keys-hidden .hint .keys > span:not(.keys-toggle) { display: none; }
   .attach-btn[hidden] { display: none; }
-  .hist-open { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--muted);
-    border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
-  .hist-open:hover { color: var(--accent); border-color: var(--accent); }
   .deq { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--muted);
     border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
   .deq:hover { color: var(--accent); border-color: var(--accent); }
-  .hist-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 0;
-    background: var(--panel); border-bottom: 1px solid var(--line); margin-bottom: 8px; font-size: 13px; }
-  .hist-who { font-weight: 700; padding: 1px 8px; border-radius: 99px; font-size: 12px; }
-  .hist-who.who-user { background: var(--accent); color: #fff; }
-  .hist-who.who-assistant { background: var(--line); color: var(--ink); }
-  .hist-pos { color: var(--muted); }
-  .hist-nav { margin-left: auto; display: flex; gap: 4px; }
-  .hist-nav button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); background: transparent;
-    color: var(--ink); border-radius: 6px; cursor: pointer; }
-  .hist-nav button:disabled { opacity: .4; cursor: default; }
-  .hist-body.mine { margin-top: 6px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg);
+  /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
+  .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line);
+    background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
+  .conv-more:hover { color: var(--accent); border-color: var(--accent); }
+  .conv-note { font-size: 12.5px; color: var(--muted); margin: 8px 0 12px; }
+  .conv-msg { padding-bottom: 6px; margin-bottom: 18px; border-bottom: 1px dashed var(--line); }
+  .conv-msg.mine { padding: 10px 12px; border: none; border-left: 3px solid var(--accent); background: var(--bg);
     border-radius: 6px; white-space: pre-wrap; }
+  .conv-msg.mine::before { content: "내 메시지"; display: block; font-size: 12px; font-weight: 700; color: var(--accent);
+    margin-bottom: 4px; white-space: normal; }
+  /* 위로 올려 읽는 동안 새 내용이 왔다 — 끌어내리지 않고 이 단추만 띄운다. */
+  .to-new { position: sticky; bottom: 4px; display: block; margin: 10px 0 0 auto; font: inherit; font-size: 12.5px; font-weight: 700;
+    padding: 5px 12px; border: none; border-radius: 99px; background: var(--accent); color: #fff; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+  .to-new[hidden] { display: none; }
   /* shortly 모드가 만든 답 요약 — 답 바로 아래 초록 줄(터미널의 shortly 행과 같은 글). */
   .shortly { margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--shortly); background: var(--bg);
     color: var(--shortly); border-radius: 6px; white-space: pre-wrap; }
@@ -617,8 +618,6 @@ function render() {
   }
   const live = all.find((it) => it.id === currentId);
   const front = live ?? (frontItem?.id === currentId ? frontItem : null);
-  // 이전 메시지를 보는 중 — 입력 중일 때처럼 카드를 다시 그리지 않는다. 최신으로 돌아오면(renderHist) 갱신한다.
-  const browsing = !!hist && hist.pos > 0 && hist.id === currentId;
   if ((front?.id ?? null) !== loggedFront) {
     plog("front_change", {
       id: front?.id?.slice(0, 8) ?? null,
@@ -642,7 +641,9 @@ function render() {
   if (front) frontEl.style.setProperty("--ws", wsColor(front.workspace));
   else frontEl.style.removeProperty("--ws");
   // 이번에 카드를 새로 그렸는가 — 그렸으면 본문을 맨 아래로 내린다(fillShortly).
+  // kept — 같은 세션을 다시 그렸는데 위로 올려 읽는 중이었다. 읽던 자리를 되살렸으니 내리지 않는다.
   let fresh = false;
+  let kept = false;
   if (leaving) {
     // 보내기·닫기 전환 중 — 흐려 둔 카드를 그대로 둔다(끝나면 moveOn 이 다음 카드를 그린다).
   } else if (!front) {
@@ -655,11 +656,11 @@ function render() {
   }
   // 카드가 내 직전 요청(working, 답 없음)만 보여 주던 중에 답이 왔다 — 입력 중이어도 카드를 다시 그려 답을 보인다.
   // 입력칸의 글은 drafts 로, 커서 위치는 아래에서 되살린다. 답을 띄운 뒤로는 평소처럼 입력 중이면 멈춘다.
-  const swapBody = !leaving && !!front && !!live && typing && !browsing && !renamingNow && frontItem?.id === front.id
+  const swapBody = !leaving && !!front && !!live && typing && !renamingNow && frontItem?.id === front.id
     && frontItem.state === "working" && !frontItem.message && cardKey(front) !== frontKey;
   if (leaving || !front) {
     // 위에서 처리했다.
-  } else if ((typing || browsing || renamingNow) && frontItem?.id === front.id && !swapBody) {
+  } else if ((typing || renamingNow) && frontItem?.id === front.id && !swapBody) {
     // 입력 중 — 다시 그리지 않고, 그사이 바뀐 것이 있으면 알리기만 한다.
     const key = cardKey(front);
     // 입력칸에 글이 남아 카드가 멈춘 채 새 내용이 왔다 — 같은 내용으로는 한 번만 남긴다.
@@ -669,13 +670,12 @@ function render() {
         title: front.title,
         draftLen: (drafts.get(front.id) || "").length,
         live: !!live,
-        browsing,
       });
       frozenKey = key;
     }
     setNotice(
       !live ? "이 세션이 목록에서 빠졌습니다 — 보내면 실패할 수 있습니다"
-      : key !== frontKey ? (browsing ? "새 내용이 왔습니다 — 최신 메시지로 돌아가면(⌘Enter) 갱신됩니다" : "새 내용이 왔습니다 — 보내거나 입력을 비우면 갱신됩니다")
+      : key !== frontKey ? "새 내용이 왔습니다 — 보내거나 입력을 비우면 갱신됩니다"
       : "",
       live && key !== frontKey ? previewOf(live) : "",
     );
@@ -684,11 +684,13 @@ function render() {
     frontKey = cardKey(front);
     frontItem = front;
     setNotice("");
-    hist = null;
     const prevTa = frontEl.querySelector("textarea");
     const prevText = prevTa?.value;
     if (frontEl.dataset.id && prevText !== undefined) drafts.set(frontEl.dataset.id, prevText);
     const prevSel = swapBody && prevTa ? [prevTa.selectionStart, prevTa.selectionEnd] : null;
+    // 같은 세션을 다시 그린다 — 위로 올려 읽던 중이면 그 자리(scrollTop)를 기억해 두었다가 되살린다.
+    const prevBody = frontEl.dataset.id === front.id ? frontEl.querySelector(".body") : null;
+    const keepTop = prevBody && !atEnd(prevBody) ? prevBody.scrollTop : null;
     frontEl.className = enterNext ? "card entering" : "card";
     enterNext = false;
     frontEl.dataset.id = front.id;
@@ -706,11 +708,10 @@ function render() {
         <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span></div>
         <div class="acts">
           <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃S). 새 답이 오면 앞으로 앞지릅니다">dequeue ⌃S</button>
-          <button class="hist-open" title="이전 메시지 보기(⌘←) — 누를 때마다 한 칸씩 거슬러 올라갑니다(내 메시지·Claude 답 모두). ⌘→ 는 한 칸 앞으로, ⌘Enter 는 최신 메시지로">◀ 이전 메시지</button>
           <button class="x" title="세션 종료(터미널 닫기) — ⌃Q" aria-label="세션 종료">×</button>
         </div>
       </div>
-      <div class="body"><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="hist" hidden></div></div>
+      <div class="body"><div class="conv"></div><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><button type="button" class="to-new" hidden>새 메시지 ↓</button></div>
       <div class="reply">
         <div class="atts"></div>
         <div class="ta-wrap"><textarea placeholder="${
@@ -720,7 +721,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기(터미널이 열려 있으면 셸 탭)</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span><kbd>⌃</kbd><kbd>'</kbd>Codex 사이드챗</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기(터미널이 열려 있으면 셸 탭)</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span><kbd>⌃</kbd><kbd>'</kbd>Codex 사이드챗</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -757,14 +758,24 @@ function render() {
     });
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
     frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
-    frontEl.querySelector(".hist-open").addEventListener("click", () =>
-      histStep(front, 1).catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`)));
+    // 앞 대화 — 받아 둔 것을 먼저 그리고, 기록을 다시 받아 새로 생긴 것만 덧붙인다(loadConv).
+    drawConv(frontEl, front.id);
+    const bodyEl = frontEl.querySelector(".body");
+    const toNew = frontEl.querySelector(".to-new");
+    bodyEl.addEventListener("scroll", () => { if (atEnd(bodyEl)) toNew.hidden = true; });
+    toNew.addEventListener("click", () => scrollBodyToEnd(frontEl));
+    if (keepTop !== null) {
+      bodyEl.scrollTop = keepTop;
+      kept = true;
+      toNew.hidden = atEnd(bodyEl);
+    }
+    void loadConv(frontEl, front);
     if (!termHasFocus()) ta.focus();
   } else {
     setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — ⌃S 로 넘기세요");
   }
 
-  if (!leaving && front) fillShortly(frontEl, front, fresh);
+  if (!leaving && front) fillShortly(frontEl, front, fresh && !kept);
   // 카드를 다시 그리지 않아도 목록의 새 제목(rename 결과)은 머리말에 바로 반영한다.
   if (!leaving && front && !renamingNow && frontEl.dataset.id === front.id) {
     const tEl = frontEl.querySelector(".card-head .t");
@@ -914,67 +925,122 @@ document.addEventListener("click", (e) => {
   }
 });
 
-// 카드의 「이전 메시지」 — 누를 때마다 대화를 한 칸씩 거슬러 올라간다. 내 메시지와 Claude 답이 쌓인 순서 그대로다(서버 history).
-// hist.list 는 최신 → 과거 순이고, 카드에 이미 보이는 마지막 답은 뺀다. pos 0 은 원래 카드(최신)다.
-let hist = null;
-async function histStep(front, delta) {
-  if (!hist || hist.id !== front.id) {
-    const d = await api(`/api/history?id=${encodeURIComponent(front.id)}`);
-    const list = d.entries.slice().reverse();
-    if (list[0]?.role === "assistant" && front.message && list[0].text === front.message.trim()) list.shift();
-    hist = { id: front.id, front, list, pos: 0, source: d.source };
-  }
-  hist.pos = Math.max(0, Math.min(hist.list.length, hist.pos + delta));
-  renderHist();
+// 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓아 스크롤로 본다(서버 history).
+// 카드를 새로 그릴 때마다(cardKey 가 바뀔 때) 기록을 다시 받아, 그려 둔 것 뒤에 새로 생긴 것만 덧붙인다.
+// 맨 아래에 붙어 있으면 따라 내리고, 위로 올려 읽는 중이면 그 자리에 두고 「새 메시지 ↓」만 띄운다.
+const CONV_STEP = 10;  // 처음 보이는 앞 메시지 수, 「더 보기」 한 번에 늘리는 수
+const convs = new Map();  // 세션 id → { list(과거 → 최신), shown(보이는 끝 몇 개), source }
+let convSeq = 0;
+
+function atEnd(body) {
+  return body.scrollHeight - body.scrollTop - body.clientHeight < AT_END_PX;
 }
 
-function renderHist() {
-  const frontEl = document.getElementById("front");
-  const latest = frontEl.querySelector(".latest");
-  const box = frontEl.querySelector(".hist");
-  if (!latest || !box || !hist) return;
-  // 이전 메시지를 보는 동안에도 답 칸은 열어 둔다 — 보내면 최신 메시지에서 보낸 것과 같다(act 가 기록 보기를 닫는다).
-  const ta = frontEl.querySelector(".reply textarea");
-  if (hist.pos === 0) {
-    latest.hidden = false;
-    box.hidden = true;
-    // 「최신으로」 돌아오면 카드를 처음 띄울 때처럼 맨 아래부터 보인다.
-    scrollBodyToEnd(frontEl);
-    // 보는 동안 멈춰 둔 새 내용이 있으면 지금 다시 그린다.
-    render();
-    if (ta && !ta.disabled && document.body.contains(ta)) ta.focus();
+// 내용을 바꾸는 동안 읽던 자리를 지킨다 — 본문 맨 위에 걸쳐 보이던 메시지가 바뀐 뒤에도 화면의 같은 높이에 오게 한다.
+// 「더 보기」처럼 목록을 다시 그려 그 요소가 사라졌으면, 끝에서 같은 순번인 요소를 대신 잡는다(위에만 붙었으니 꼬리는 같다).
+function keepPlace(body, change) {
+  const top = body.getBoundingClientRect().top;
+  const nodes = () => [...body.querySelectorAll(".conv > .conv-msg, .latest")];
+  const was = nodes();
+  const i = was.findIndex((el) => el.getBoundingClientRect().bottom > top);
+  if (i < 0) return change();
+  const fromEnd = was.length - i;
+  const before = was[i].getBoundingClientRect().top;
+  change();
+  const now = nodes();
+  const anchor = was[i].isConnected ? was[i] : now[now.length - fromEnd];
+  if (anchor) body.scrollTop += anchor.getBoundingClientRect().top - before;
+}
+
+// 기록에서 .latest 가 이미 보이는 것을 뺀다 — 마지막 답, 답이 없는 working 이면 내 요청.
+function convOf(entries, front) {
+  const list = entries.slice();
+  const last = list.at(-1);
+  if (front.message && last?.role === "assistant" && last.text === front.message.trim()) list.pop();
+  else if (!front.message && front.state === "working" && front.request && last?.role === "user"
+    && last.text.trim() === front.request.trim()) list.pop();
+  return list;
+}
+
+function convMsg(e) {
+  const el = document.createElement("div");
+  el.className = e.role === "user" ? "conv-msg mine" : "conv-msg";
+  if (e.role === "user") {
+    el.textContent = e.text;
+    return el;
+  }
+  el.innerHTML = DOMPurify.sanitize(marked.parse(e.text), PURIFY);
+  if (e.summary) {
+    const sum = document.createElement("div");
+    sum.className = "shortly";
+    sum.textContent = `shortly: ${e.summary}`;
+    el.appendChild(sum);
+  }
+  return el;
+}
+
+function drawConv(frontEl, id) {
+  const box = frontEl.querySelector(".conv");
+  const c = convs.get(id);
+  if (!box) return;
+  box.replaceChildren();
+  if (!c) return;
+  const from = Math.max(0, c.list.length - c.shown);
+  if (from > 0) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "conv-more";
+    more.textContent = `이전 메시지 ${Math.min(CONV_STEP, from)}개 더 보기`;
+    more.addEventListener("click", () => {
+      keepPlace(frontEl.querySelector(".body"), () => {
+        // 이 단추를 그린 뒤 loadConv 가 기록을 새 것으로 바꿨을 수 있어, 지금 것을 다시 꺼낸다.
+        convs.get(id).shown += CONV_STEP;
+        drawConv(frontEl, id);
+      });
+    });
+    box.appendChild(more);
+  }
+  // source orca — 대화 파일을 못 찾아 Orca 기록으로 대신했다. 일하는 중에 보낸 내 메시지는 거기 없다.
+  if (c.source === "orca" && c.list.length) {
+    const note = document.createElement("div");
+    note.className = "conv-note";
+    note.textContent = "대화 파일을 못 찾아 Orca 기록으로 보여 줍니다. 일하는 중에 보낸 내 메시지는 빠질 수 있습니다.";
+    box.appendChild(note);
+  }
+  for (const e of c.list.slice(from)) box.appendChild(convMsg(e));
+}
+
+async function loadConv(frontEl, front) {
+  const seq = ++convSeq;
+  const key = frontKey;
+  let d;
+  try {
+    d = await api(`/api/history?id=${encodeURIComponent(front.id)}`);
+  } catch (err) {
+    plog("conv_error", { id: front.id.slice(0, 8), title: front.title, error: err.message });
     return;
   }
-  const e = hist.list[hist.pos - 1];
-  latest.hidden = true;
-  box.hidden = false;
-  box.innerHTML = '<div class="hist-bar"><span class="hist-who"></span><span class="hist-pos"></span><span class="hist-nav"><button class="hp">◀ 이전</button><button class="hn">다음 ▶</button><button class="hl">최신으로</button></span></div><div class="hist-body"></div>';
-  const who = box.querySelector(".hist-who");
-  who.textContent = e.role === "user" ? "내 메시지" : "Claude";
-  who.classList.add(e.role === "user" ? "who-user" : "who-assistant");
-  // source orca — 대화 파일을 못 찾아 Orca 기록으로 대신했다. 일하는 중에 보낸 내 메시지는 거기 없다.
-  box.querySelector(".hist-pos").textContent =
-    `${hist.pos}개 전 · 불러온 메시지 ${hist.list.length}개` +
-    (hist.source === "orca" ? " · 대화 파일을 못 찾아, 일하는 중에 보낸 내 메시지는 빠질 수 있습니다" : "");
-  const body = box.querySelector(".hist-body");
-  if (e.role === "user") {
-    body.classList.add("mine");
-    body.textContent = e.text;
-  } else {
-    body.innerHTML = DOMPurify.sanitize(marked.parse(e.text), PURIFY);
-    if (e.summary) {
-      const sum = document.createElement("div");
-      sum.className = "shortly";
-      sum.textContent = `shortly: ${e.summary}`;
-      body.after(sum);
-    }
-  }
-  const prev = box.querySelector(".hp");
-  prev.disabled = hist.pos >= hist.list.length;
-  prev.addEventListener("click", () => histStep(hist.front, 1));
-  box.querySelector(".hn").addEventListener("click", () => histStep(hist.front, -1));
-  box.querySelector(".hl").addEventListener("click", () => histStep(hist.front, -hist.pos));
-  frontEl.querySelector(".body").scrollTop = 0;
+  // 받는 사이에 카드가 바뀌었으면 버린다 — 바뀐 카드가 자기 기록을 다시 받는다.
+  if (seq !== convSeq || frontEl.dataset.id !== front.id || frontKey !== key) return;
+  const list = convOf(d.entries || [], front);
+  const old = convs.get(front.id);
+  const same = (a, b) => a.role === b.role && a.text === b.text;
+  // 그려 둔 것이 새 기록의 앞부분과 같으면 뒤에 생긴 것만 덧붙인다. 아니면(대화 압축 등) 통째로 다시 그린다.
+  const prefix = !!old && old.source === d.source && old.list.length <= list.length && old.list.every((e, i) => same(e, list[i]));
+  if (prefix && old.list.length === list.length) return;
+  const body = frontEl.querySelector(".body");
+  const wasEnd = atEnd(body);
+  const added = list.slice(prefix ? old.list.length : list.length);
+  const c = { list, shown: (old?.shown ?? CONV_STEP) + added.length, source: d.source };
+  convs.set(front.id, c);
+  keepPlace(body, () => {
+    if (prefix) {
+      const box = frontEl.querySelector(".conv");
+      for (const e of added) box.appendChild(convMsg(e));
+    } else drawConv(frontEl, front.id);
+  });
+  if (wasEnd) scrollBodyToEnd(frontEl);
+  else if (added.length || !prefix) frontEl.querySelector(".to-new").hidden = false;
 }
 
 // 세션 이름 바꾸기 — 카드 제목을 누르면 그 자리가 입력칸이 된다. Enter 로 보내고(서버 /api/rename → /rename), Esc 로 그만둔다.
@@ -1039,7 +1105,7 @@ function startRename(front) {
     finish(name);
   };
   input.addEventListener("keydown", (e) => {
-    // 카드 단축키(Esc 답 멈추기·⌘←/→ 등)로 번지지 않게 여기서 멈춘다.
+    // 카드 단축키(Esc 답 멈추기 등)로 번지지 않게 여기서 멈춘다.
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); finish(null); return; }
@@ -1161,28 +1227,6 @@ document.addEventListener("keydown", (e) => {
   saveJson(KEYS_HIDDEN_KEY, document.documentElement.classList.toggle("keys-hidden"));
 });
 
-// ⌘← 이전 메시지, ⌘→ 다음 메시지, ⌘Enter 최신 메시지로 — 카드의 「이전 메시지」와 기록 바 버튼과 같다.
-// 입력칸에 글이 있으면 ⌘←·⌘→ 는 줄 처음·끝으로 가는 커서 이동으로 남겨 둔다.
-document.addEventListener("keydown", (e) => {
-  if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || panelOpen()) return;
-  if (!["ArrowLeft", "ArrowRight", "Enter"].includes(e.key)) return;
-  if (leaving || !frontItem || frontItem.id !== currentId || document.getElementById("front").dataset.id !== frontItem.id) return;
-  const browsingNow = !!hist && hist.id === frontItem.id && hist.pos > 0;
-  if (e.key === "Enter") {
-    if (!browsingNow) return;
-    e.preventDefault();
-    void histStep(hist.front, -hist.pos);
-    return;
-  }
-  const t = e.target;
-  if (t instanceof HTMLInputElement) return;
-  if (t instanceof HTMLTextAreaElement && !t.disabled && t.value) return;
-  if (e.key === "ArrowRight" && !browsingNow) return;
-  e.preventDefault();
-  histStep(browsingNow ? hist.front : frontItem, e.key === "ArrowLeft" ? 1 : -1)
-    .catch((err) => setStatus(`이전 메시지를 못 읽음: ${err.message}`));
-});
-
 // Esc — 지금 카드 세션이 만들던 답을 멈춘다(터미널에서 Esc 를 누른 것과 같다). 한글 조합 중에 누른 Esc 는
 // 조합을 끝내는 키라 넘기지 않는다.
 document.addEventListener("keydown", (e) => {
@@ -1263,8 +1307,6 @@ async function act(kind, it, text, n, { stay = false } = {}) {
   if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
   if (kind === "choose" && (!it.choice?.answerable || !text?.trim())) return;
   pending.add(it.id);
-  // 이전 메시지를 보던 중에 보냈다 — 기록 보기를 닫아, 카드가 멈춰 있지 않고 최신 상태로 다시 그려지게 한다.
-  if (hist?.id === it.id) hist = null;
   if (kind !== "close") moveToBack(it);
   if (kind === "close") closed.add(it.id);
   // working 세션에 보낸 답은 숨기지 않는다 — 아직 답을 만드는 중이라 working 목록에 그대로 둔다.
@@ -1863,7 +1905,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·Esc·⌘←/→·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
@@ -1985,8 +2027,7 @@ document.getElementById("sideReset").addEventListener("click", async () => {
   void sidePoll();
   sideInput.focus();
 });
-// 사이드챗 안에서 친 Esc·⌘←/→ 는 카드 쪽 단축키(답 멈추기·이전 메시지)로 넘기지 않는다 — 사이드챗의 답 멈추기와
-// 입력칸 커서 이동으로 쓴다. Ctrl 조합(⌃1–9·⌃S·⌃Q·⌃N·⌃R·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
+// 사이드챗 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — 사이드챗의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃S·⌃Q·⌃N·⌃R·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();

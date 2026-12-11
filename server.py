@@ -16,6 +16,7 @@ Orca CLI 를 그대로 부른다.
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
 - 터미널 페이지 아래 터미널 패널은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 흘려보내고, 키 입력·창 크기는
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
+- 사이드챗 Orca 의 「sidechat」 워크스페이스는 큐에서 빼고, 그 안의 에이전트(Codex)를 오른쪽 열 사이드챗으로 쓴다(sidechat)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
@@ -750,6 +751,40 @@ def repo_order() -> dict[str, int]:
     return order
 
 
+# 사이드챗 — 이 이름의 Orca 워크스페이스는 큐에 넣지 않고, 그 안의 에이전트(Codex) 하나를 오른쪽 열의 사이드챗으로 쓴다.
+SIDECHAT_WORKSPACE = "sidechat"
+SIDECHAT_WT_TTL_S = 60
+_sidechat_wt: list = [0.0, set()]  # [읽은 때, 사이드챗 워크스페이스의 worktree id 들]
+
+
+def sidechat(agents: list[dict], terminals: list[dict], handle_of: dict[str, str]) -> dict | None:
+    """사이드챗 워크스페이스의 에이전트 → {id, handle, agent, state, title, updatedAt}. 없으면 None.
+
+    Orca 는 Codex 를 첫 턴을 마친 뒤에야 agent list 에 올린다. 그 전에는 그 워크스페이스의 에이전트 터미널만 찾아
+    id 없이(기록 없이) 보내기만 되게 한다."""
+    mine = [a for a in agents if a.get("workspace") == SIDECHAT_WORKSPACE and a.get("kind") == "terminal"]
+    mine = [a for a in mine if handle_of.get(a.get("paneKey"))] or mine
+    if mine:
+        a = max(mine, key=lambda x: int(x.get("updatedAt") or 0))
+        return {
+            "id": a.get("orcaSessionId"),
+            "handle": handle_of.get(a.get("paneKey")),
+            "agent": a.get("agent"),
+            "state": a.get("state"),
+            "title": a.get("title"),
+            "updatedAt": int(a.get("updatedAt") or 0),
+        }
+    # 워크스페이스 목록은 잘 바뀌지 않아 SIDECHAT_WT_TTL_S 동안 기억한다(폴링마다 부르지 않게).
+    if time.monotonic() - _sidechat_wt[0] > SIDECHAT_WT_TTL_S:
+        wts = orca("worktree", "list").get("worktrees") or []
+        _sidechat_wt[:] = [time.monotonic(), {w.get("id") for w in wts if w.get("displayName") == SIDECHAT_WORKSPACE}]
+    ids = _sidechat_wt[1]
+    term = next((t for t in terminals if t.get("worktreeId") in ids and t.get("agentIdentity")), None)
+    if not term:
+        return None
+    return {"id": None, "handle": term.get("handle"), "agent": term.get("agentIdentity"), "state": None, "title": None, "updatedAt": 0}
+
+
 def queue() -> dict:
     agents = orca("agent", "list").get("agents") or []
     terminals = orca("terminal", "list").get("terminals") or []
@@ -764,7 +799,7 @@ def queue() -> dict:
     order = repo_order()
     ws_rank: dict[str, int] = {}
     for a in agents:
-        if a.get("agent") != "claude" or a.get("kind") != "terminal":
+        if a.get("agent") != "claude" or a.get("kind") != "terminal" or a.get("workspace") == SIDECHAT_WORKSPACE:
             continue
         ws = a.get("workspace") or "(워크스페이스 없음)"
         working.setdefault(ws, 0)
@@ -815,7 +850,12 @@ def queue() -> dict:
     log_list_changes(items)
     # 사이드바 프로젝트 순서, 같은 프로젝트 안에서는 이름 순.
     workspaces = [{"name": ws, "working": n} for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))]
-    return {"items": items, "workspaces": workspaces}
+    try:
+        side = sidechat(agents, terminals, handle_of)
+    except Exception as e:  # noqa: BLE001 — 사이드챗을 못 찾아도 큐는 내준다
+        log("sidechat_error", error=snip(e))
+        side = None
+    return {"items": items, "workspaces": workspaces, "sidechat": side}
 
 
 # ── 터미널 ─────────────────────────────────────────────────────

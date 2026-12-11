@@ -14,19 +14,19 @@
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
     --accent: #2f6fed; --done: #d4620f; --waiting: #c98a12; --blocked: #d0453b; --code: #f0eee9;
-    --shortly: #1e7d36;
+    --shortly: #1e7d36; --codex: #10a37f;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
       --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
-      --shortly: #5cc97a;
+      --shortly: #5cc97a; --codex: #3ccf9f;
     }
   }
   :root[data-theme="dark"] {
     --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
     --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
-    --shortly: #5cc97a;
+    --shortly: #5cc97a; --codex: #3ccf9f;
   }
   * { box-sizing: border-box; }
   /* 화면 = 작업대(.page) 위, 터미널 패널(#term) 아래. 패널을 열면 작업대가 그만큼 줄어든다. */
@@ -38,7 +38,9 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
   .center { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .center > #front { flex: 1; min-height: 0; }
-  aside.next { justify-self: end; width: 100%; max-width: 340px; }
+  /* 오른쪽 열 — 위는 세션 목록, 아래는 Codex 사이드챗(#side). 목록은 제 높이만큼, 남는 높이는 사이드챗이 쓴다. */
+  .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; justify-self: end; width: 100%; max-width: 340px; }
+  .rcol > .next { flex: 0 1 auto; }
   @media (max-width: 1240px) {
     .page { grid-template-columns: minmax(0, 1fr) 300px; }
     .page > .spacer { display: none; }
@@ -47,7 +49,7 @@
     body { height: auto; }
     .page { min-height: 100vh; grid-template-columns: 1fr; }
     .center > #front { min-height: 70vh; }
-    aside.next { max-width: none; }
+    .rcol { max-width: none; }
   }
   header { display: flex; align-items: baseline; gap: 12px; }
   header h1 { font-size: 17px; margin: 0; }
@@ -300,6 +302,36 @@
   .card .reply { border-top-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
   .ws-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; line-height: 18px;
     padding: 0 8px; border-radius: 99px; margin-right: 6px; background: var(--ws, var(--muted)); color: #fff; }
+  /* ── Codex 사이드챗 ── 오른쪽 열의 목록 아래. 터미널을 열면 머리줄 한 줄로 접는다(.min). */
+  #side { flex: 1 1 0; min-height: max(220px, 45%); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: inset 0 3px 0 var(--codex); overflow: hidden; }
+  #side[hidden] { display: none; }
+  #side.min { flex: none; min-height: 0; }
+  #side.min .s-msgs, #side.min .s-in { display: none; }
+  .s-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  #side.min .s-head { border-bottom: 0; cursor: pointer; }
+  .s-name { font-weight: 700; color: var(--codex); }
+  .s-state { color: var(--muted); font-size: 11.5px; }
+  .s-peek { display: none; flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #side.min .s-peek { display: block; }
+  .s-x { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  #side.min .s-x { margin-left: 0; }
+  .s-msgs { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;
+    overflow-wrap: anywhere; }
+  .s-q { align-self: flex-end; max-width: 88%; background: color-mix(in oklab, var(--accent) 14%, var(--panel)); padding: 6px 10px;
+    border-radius: 10px; white-space: pre-wrap; }
+  .s-a > :first-child { margin-top: 0; } .s-a > :last-child { margin-bottom: 0; }
+  .s-a pre { background: var(--code); padding: 8px; border-radius: 6px; overflow: auto; font-size: 12px; }
+  .s-a code { background: var(--code); padding: 0 4px; border-radius: 4px; font-size: 12px; }
+  .s-a pre code { padding: 0; background: none; }
+  .s-a a { color: var(--accent); }
+  .s-note { color: var(--muted); font-size: 12.5px; }
+  .s-in { flex: none; padding: 8px; border-top: 1px solid var(--line); }
+  .s-in textarea { display: block; width: 100%; resize: none; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .s-in textarea:focus { outline: none; border-color: var(--codex); }
+  .s-status { font-size: 11.5px; color: var(--muted); }
+  .s-status:empty { display: none; }
 </style>
 </head>
 <body>
@@ -314,6 +346,8 @@
       <button class="hbtn kbd-btn" id="resumeBtn" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume <kbd>⌃</kbd><kbd>R</kbd></button>
       <button class="hbtn kbd-btn term-btn" id="termBtn" aria-pressed="false"
         title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다">터미널 <span class="live" id="termLive" hidden></span><kbd>⌃</kbd><kbd>`</kbd></button>
+      <button class="hbtn kbd-btn" id="sideBtn" aria-pressed="false"
+        title="오른쪽 목록 아래에 Codex 사이드챗을 열고 닫습니다(⌃J). Orca 의 sidechat 워크스페이스에 띄운 Codex 와 대화합니다">Codex <kbd>⌃</kbd><kbd>J</kbd></button>
       <span class="flash" id="flash"></span>
       <span class="err" id="err"></span>
       <span class="err" id="sendErr" title="누르면 지웁니다"></span>
@@ -322,7 +356,14 @@
     <div id="front" class="idle">불러오는 중…</div>
   </div>
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
-  <aside class="next" id="next"></aside>
+  <div class="rcol">
+    <aside class="next" id="next"></aside>
+    <section id="side" hidden aria-label="Codex 사이드챗">
+      <div class="s-head" id="sideHead"><span class="s-name">Codex</span><span class="s-state" id="sideState"></span><span class="s-peek" id="sidePeek"></span><button class="s-x" type="button" id="sideClose" title="사이드챗 닫기(⌃J). Codex 세션은 끝나지 않습니다" aria-label="사이드챗 닫기">×</button></div>
+      <div class="s-msgs" id="sideMsgs"></div>
+      <div class="s-in"><textarea id="sideInput" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
+    </section>
+  </div>
 </div>
 <section id="term" hidden aria-label="터미널 패널">
   <div class="grip" id="termGrip" title="끌어서 터미널 높이를 바꿉니다"></div>
@@ -331,7 +372,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 카드 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 카드가 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃1–9·⌃/ 도 셸로 갑니다. 클큐가 받는 키는 ⌃` 와 ⌃⇧` 둘뿐입니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃J 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -546,8 +587,9 @@ function selectRow(it, reason = "click") {
 }
 
 // Ctrl+1–8 은 목록의 1–8 번째 줄, Ctrl+9 는 마지막 줄. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 터미널 패널이 열려 있으면 ⌃1–9 는 셸 탭을 고른다(터미널 쪽 처리).
 document.addEventListener("keydown", (e) => {
-  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen() || termOpenNow()) return;
   const m = /^Digit([1-9])$/.exec(e.code);
   if (!m || !rowOrder.length) return;
   e.preventDefault();
@@ -677,7 +719,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기(터미널이 열려 있으면 셸 탭)</span><span><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd>이전·다음 메시지</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span><kbd>⌃</kbd><kbd>J</kbd>Codex 사이드챗</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -872,7 +914,7 @@ function renderFilters() {
 // 답 속 링크 — file: 은 서버가 macOS open 으로 열고(브라우저는 http 페이지에서 file: 로 못 넘어간다),
 // 웹 주소는 새 탭으로 연다.
 document.addEventListener("click", (e) => {
-  const a = e.target.closest("#front .body a[href]");
+  const a = e.target.closest("#front .body a[href], #sideMsgs a[href]");
   if (!a) return;
   const href = a.getAttribute("href");
   if (href.startsWith("file:")) {
@@ -1293,6 +1335,7 @@ async function poll() {
     if (lastPollErr) plog("poll_recovered", { after: lastPollErr });
     lastPollErr = "";
     render();
+    syncSide(data.sidechat ?? null);
   } catch (e) {
     document.getElementById("err").textContent = `목록을 못 읽음: ${e.message}`;
     if (e.message !== lastPollErr) plog("poll_error", { error: e.message });
@@ -1809,6 +1852,9 @@ function setTermOpen(open, { fresh = false } = {}) {
     termEl.classList.remove("focused");
     document.querySelector("#front textarea:not(:disabled)")?.focus();
   }
+  // 터미널을 열면 사이드챗을 접고, 닫으면 다시 편다.
+  sideExpanded = false;
+  applySideMin();
 }
 
 // ⌃` 패널 열기·닫기, ⌃⇧` 새 셸 — 키 위치(e.code)로 봐 한글 입력 상태(₩)에서도 된다.
@@ -1823,12 +1869,179 @@ document.addEventListener("keydown", (e) => {
   else if (e.shiftKey) setTermOpen(true, { fresh: termOpenNow() || shells.size === 0 });
   else setTermOpen(!termOpenNow());
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·⌃1–9·Esc·⌘←/→·⌃/)로 넘기지 않는다.
+// ⌃1–8 은 1–8 번째 셸 탭, ⌃9 는 마지막 탭 — 터미널 패널이 열려 있을 때만. 캡처 단계에서 받아 터미널·사이드챗에
+// 포커스가 있어도 먼저 받는다. 고른 셸로 포커스를 옮긴다.
+document.addEventListener("keydown", (e) => {
+  if (!termOpenNow() || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  const m = /^Digit([1-9])$/.exec(e.code);
+  if (!m) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const tabs = [...termTabs.children];
+  const k = Number(m[1]);
+  const tab = k === 9 ? tabs.at(-1) : tabs[k - 1];
+  const sh = [...shells.values()].find((x) => x.tab === tab);
+  if (sh) showShell(sh, true);
+}, true);
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·Esc·⌘←/→·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃J 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
 document.getElementById("termNew").addEventListener("click", () => void newShell());
 window.addEventListener("resize", fitActive);
+
+// ── Codex 사이드챗 ─────────────────────────────────────────
+// 서버가 /api/queue 의 sidechat 으로 Orca 「sidechat」 워크스페이스의 에이전트를 알려 준다. 대화는 /api/history 로 읽고,
+// 질문은 /api/send 로 그 터미널에 보낸다. 터미널이 열려 있으면 머리줄 한 줄로 접고, 마지막 답의 첫 줄만 보인다.
+const SIDE_OPEN_KEY = "claude-queue:side-open";
+const sideEl = document.getElementById("side");
+const sideInput = document.getElementById("sideInput");
+let side = null;          // 서버가 준 사이드챗 세션 {id, handle, agent, state, title, updatedAt} 또는 null
+let sideKey = null;       // 마지막으로 대화를 읽은 때의 id·updatedAt·state — 바뀌면 다시 읽는다
+let sideExpanded = false; // 터미널이 열린 동안 접힌 사이드챗을 펼쳐 두었는가
+let sideEntries = [];
+let sidePending = null;   // 방금 보낸 질문 — 대화 기록에 나타날 때까지 말풍선으로 먼저 보인다
+let sideDrawn = "";
+let sideLoading = false;
+
+function sideOpenNow() {
+  return !sideEl.hidden;
+}
+function applySideMin() {
+  sideEl.classList.toggle("min", termOpenNow() && !sideExpanded);
+}
+function setSideOpen(open) {
+  sideEl.hidden = !open;
+  saveJson(SIDE_OPEN_KEY, open);
+  document.getElementById("sideBtn").setAttribute("aria-pressed", String(open));
+  if (!open) return;
+  sideExpanded = true;
+  applySideMin();
+  sideKey = null;
+  void loadSide();
+  sideInput.focus();
+}
+function setSideStatus(text) {
+  document.getElementById("sideStatus").textContent = text;
+}
+function syncSide(sc) {
+  side = sc;
+  document.getElementById("sideState").textContent = !sc ? "세션 없음" : sc.state || "첫 질문 전";
+  sideInput.disabled = !sc?.handle;
+  const key = sc ? `${sc.id}|${sc.updatedAt}|${sc.state}` : "none";
+  // working 인 동안은 답이 자라므로 폴링마다 다시 읽는다.
+  if (sideOpenNow() && (key !== sideKey || sc?.state === "working")) void loadSide();
+}
+async function loadSide() {
+  if (sideLoading) return;
+  sideLoading = true;
+  const key = side ? `${side.id}|${side.updatedAt}|${side.state}` : "none";
+  try {
+    sideEntries = side?.id ? (await api(`/api/history?id=${encodeURIComponent(side.id)}`)).entries || [] : [];
+    sideKey = key;
+  } catch (e) {
+    setSideStatus(`대화를 못 읽음: ${e.message}`);
+  } finally {
+    sideLoading = false;
+  }
+  drawSide();
+}
+function drawSide() {
+  const lastUser = [...sideEntries].reverse().find((x) => x.role === "user");
+  if (sidePending && lastUser?.text.trim() === sidePending.trim()) sidePending = null;
+  const working = side?.state === "working" || !!sidePending;
+  const stamp = JSON.stringify([sideEntries.length, sideEntries.at(-1)?.text, sidePending, working, !!side, !!side?.id]);
+  if (stamp === sideDrawn) return;
+  sideDrawn = stamp;
+  const box = document.getElementById("sideMsgs");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = "";
+  const note = (text) => {
+    const p = document.createElement("div");
+    p.className = "s-note";
+    p.textContent = text;
+    box.appendChild(p);
+  };
+  if (!side) note(`Orca 의 「${"sidechat"}」 워크스페이스에서 에이전트를 찾지 못했습니다. 그 워크스페이스에 Codex 를 띄우면 여기에 나옵니다.`);
+  else if (!sideEntries.length && !sidePending) note("아직 대화가 없습니다. 아래에 첫 질문을 쓰세요.");
+  for (const e of sideEntries) {
+    const d = document.createElement("div");
+    if (e.role === "user") {
+      d.className = "s-q";
+      d.textContent = e.text;
+    } else {
+      d.className = "s-a";
+      d.innerHTML = DOMPurify.sanitize(marked.parse(e.text), PURIFY);
+    }
+    box.appendChild(d);
+  }
+  if (sidePending) {
+    const d = document.createElement("div");
+    d.className = "s-q";
+    d.textContent = sidePending;
+    box.appendChild(d);
+  }
+  if (working) note("답을 만드는 중…");
+  if (atBottom || sidePending) box.scrollTop = box.scrollHeight;
+  const lastA = [...sideEntries].reverse().find((x) => x.role === "assistant");
+  document.getElementById("sidePeek").textContent = working ? "답을 만드는 중…" : (lastA?.text.split("\n").find((l) => l.trim()) || "").replace(/[#*`>_]/g, "").trim();
+}
+async function sideSend() {
+  const text = sideInput.value.trim();
+  if (!text || !side?.handle) return;
+  setSideStatus("보내는 중…");
+  try {
+    await api("/api/send", { handle: side.handle, text, id: side.id || "", title: "sidechat" });
+    plog("sidechat_send", { id: side.id?.slice(0, 8) ?? null, text });
+    sideInput.value = "";
+    sidePending = text;
+    setSideStatus("");
+    drawSide();
+  } catch (e) {
+    setSideStatus(`보내지 못함: ${e.message}`);
+  }
+}
+sideInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    void sideSend();
+  } else if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
+    // 답 멈추기 — 사이드챗 세션이 답을 만드는 중일 때만 터미널에 Esc 를 보낸다(카드의 Esc 와 같은 이유).
+    e.preventDefault();
+    if (side?.handle && side.state === "working") {
+      api("/api/interrupt", { handle: side.handle, id: side.id || "", title: "sidechat" })
+        .then(() => setSideStatus("멈춤 키(Esc)를 보냈습니다"), (err) => setSideStatus(`멈추지 못함: ${err.message}`));
+    }
+  }
+});
+// 사이드챗 안에서 친 키는 카드 쪽 단축키(Esc·⌃S·⌃Q·⌃N·⌃R·⌃1–9·⌘←/→·⌃/)로 넘기지 않는다. ⌃J 는 아래 캡처에서 먼저 받는다.
+sideEl.addEventListener("keydown", (e) => e.stopPropagation());
+document.getElementById("sideHead").addEventListener("click", (e) => {
+  if (e.target.closest(".s-x") || !sideEl.classList.contains("min")) return;
+  sideExpanded = true;
+  applySideMin();
+  sideInput.focus();
+});
+document.getElementById("sideClose").addEventListener("click", () => setSideOpen(false));
+document.getElementById("sideBtn").addEventListener("click", () => setSideOpen(!sideOpenNow()));
+// ⌃J — 닫혀 있으면 열고, 접혀 있으면 펴고, 펴져 있으면 닫는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 캡처 단계에서 받아 터미널·사이드챗에 포커스가 있어도 먼저 받는다.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyJ" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!sideOpenNow()) setSideOpen(true);
+  else if (sideEl.classList.contains("min")) {
+    sideExpanded = true;
+    applySideMin();
+    sideInput.focus();
+  } else setSideOpen(false);
+}, true);
+if (loadJson(SIDE_OPEN_KEY, true) === true) {
+  sideEl.hidden = false;
+  document.getElementById("sideBtn").setAttribute("aria-pressed", "true");
+  applySideMin();
+}
 
 // 높이 — 위 가장자리를 끌어 바꾸고 브라우저에 기억한다.
 function setTermHeight(h) {

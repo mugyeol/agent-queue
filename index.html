@@ -280,18 +280,16 @@
   @keyframes st-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
   @media (prefers-reduced-motion: reduce) { .st-dot.working { animation: none; } }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
-  /* 워크스페이스 토글 — 누를 때마다 큐에 넣고 뺀다. 색 점은 그 워크스페이스의 고유 색(wsColor)이다. */
+  /* 워크스페이스 토글 — 누를 때마다 큐에 넣고 뺀다. 배경·테두리 색이 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: flex; flex-wrap: wrap; gap: 6px; }
-  .ws-pill { --ws: var(--muted); display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px;
+  .ws-pill { --ws: var(--muted); display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px;
     border: 1px solid color-mix(in oklab, var(--ws) 45%, var(--line)); border-radius: 99px;
     background: color-mix(in oklab, var(--ws) 14%, var(--panel)); color: var(--ink);
     font: inherit; font-size: 13px; cursor: pointer; user-select: none; transition: background .15s, border-color .15s, opacity .15s; }
   .ws-pill:hover { border-color: var(--ws); }
   .ws-pill:focus-visible { outline: 2px solid var(--ws); outline-offset: 2px; }
-  .ws-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ws); flex: none; }
   .ws-pill .nm { font-weight: 600; }
   .ws-pill[aria-pressed="false"] { background: transparent; border-color: var(--line); border-style: dashed; opacity: .55; }
-  .ws-pill[aria-pressed="false"] .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ws); }
   .ws-pill[aria-pressed="false"] .nm { text-decoration: line-through; font-weight: 400; }
   /* 카드의 위 띠·테두리에 워크스페이스 색을 입힌다. 배경은 --panel 그대로 둔다. --ws 는 render 가 카드마다 넣는다. */
   .card { border-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line));
@@ -893,7 +891,7 @@ function renderFilters() {
     btn.style.setProperty("--ws", wsColor(w.name));
     btn.setAttribute("aria-pressed", String(on));
     btn.title = on ? `${w.name} — 큐에 넣는 중입니다. 누르면 이 워크스페이스 세션을 큐에서 뺍니다` : `${w.name} — 큐에서 빼 둔 상태입니다. 누르면 다시 넣습니다`;
-    btn.innerHTML = '<span class="dot"></span><span class="nm"></span>';
+    btn.innerHTML = '<span class="nm"></span>';
     btn.querySelector(".nm").textContent = w.name;
     btn.addEventListener("click", () => {
       if (on) excluded.add(w.name);

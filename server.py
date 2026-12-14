@@ -18,6 +18,8 @@ Orca CLI 를 그대로 부른다.
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
 - 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
+- 작업 현황 /taskboard 스킬이 쓰는 ~/.claude/taskboard/boards/<id>.json 을 읽기만 해서 /api/taskboards 로 준다(taskboards)
+- 빈 세션 첫 요청 없이 연 세션은 터미널 화면에 Claude Code 입력줄이 보일 때만 보낼 수 있는 세션으로 싣는다(fresh_session)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
 (다른 사이트가 보낸 요청은 그 헤더를 못 붙인다). Host 헤더도 이 주소만 받는다.
@@ -274,6 +276,62 @@ def waiting_choice(session_id: str, updated_at: int, handle: str | None) -> dict
         log("choice_unanswerable", id=(session_id or "")[:8], screen=lines[-UNPARSED_TAIL:])
     _choice_cache[session_id] = (updated_at, now, choice)
     return choice
+
+
+# ── 빈 세션(첫 요청 없이 연 세션) ─────────────────────────────
+# Orca 는 막 연 Claude 세션을 done 으로 준다(Claude 의 SessionStart 를 done 으로 바꾼다). 답이 없고, Claude Code 는 첫 메시지를
+# 받기 전에는 대화 파일을 쓰지 않아 orca agent read 가 agent_no_transcript 를 준다 — /resume 고르는 화면에 떠 있는 터미널과
+# 같은 모양이다. 그래서 터미널 화면을 읽어, 맨 아래쪽에 Claude Code 입력줄(가로줄 바로 아래 「❯」 줄, 그 아래 다시 가로줄)이
+# 보이고 고르는 화면의 안내 글이 없을 때만 빈 세션으로 본다. 아니면 지금처럼 보내기를 막는다(noTranscript).
+FRESH_TAIL = 40  # 화면 끝에서 보는 줄 수
+_PROMPT_LINE = re.compile(r"^\s*❯(\s|$)")
+# 고르는 화면(/resume 세션 고르기, 선택지 창)에만 나오는 안내 글 — 입력줄 아래쪽에 하나라도 있으면 빈 세션으로 보지 않는다.
+_PICKER_HINT = re.compile(
+    r"show all (projects|worktrees)|only show current|archived|no sessions|searching|refreshing|to search|esc to cancel|"
+    + re.escape(CHOICE_FOOTER),
+    re.I,
+)
+_fresh_cache: dict[str, tuple[int, float, bool]] = {}
+_fresh_logged: set[tuple[str, int]] = set()
+
+
+def _is_rule(line: str) -> bool:
+    """Claude Code 입력줄 위아래의 가로줄인가. 위 가로줄에는 세션 이름이 끼어 있을 수 있다(「──── 이름 ─」)."""
+    s = line.strip()
+    return len(s) >= 8 and s.startswith("───") and s.endswith("─") and s.count("─") * 2 >= len(s)
+
+
+def prompt_box(lines: list[str]) -> bool:
+    """화면 맨 아래쪽에 Claude Code 입력줄이 있는가(fresh_session)."""
+    tail = lines[-FRESH_TAIL:]
+    for i in range(len(tail) - 1, 0, -1):
+        if _PROMPT_LINE.match(tail[i]) and _is_rule(tail[i - 1]):
+            below = tail[i + 1 :]
+            return any(_is_rule(x) for x in below) and not any(_PICKER_HINT.search(x) for x in tail[i - 1 :])
+    return False
+
+
+def fresh_session(session_id: str, updated_at: int, handle: str | None, title: str) -> bool:
+    """대화 기록이 없는 done 세션이 첫 요청을 기다리는 빈 세션인가 — 화면에 입력줄이 보이면 True(prompt_box).
+    updatedAt 이 그대로면 INFO_TTL_S 동안 다시 읽지 않는다. 빈 세션이 아니면 화면 끝부분을 로그에 한 번 남긴다
+    (no_transcript_screen) — 빈 세션을 못 알아본 것인지 나중에 가릴 수 있게."""
+    if not handle:
+        return False
+    now = time.monotonic()
+    cached = _fresh_cache.get(session_id)
+    if cached and cached[0] == updated_at and now - cached[1] < INFO_TTL_S:
+        return cached[2]
+    lines: list[str] = []
+    try:
+        lines = screen_lines(handle)
+        fresh = prompt_box(lines)
+    except Exception:  # noqa: BLE001 — 화면을 못 읽으면 빈 세션으로 보지 않는다(보내기를 막는 쪽)
+        fresh = False
+    if not fresh and (session_id, updated_at) not in _fresh_logged:
+        _fresh_logged.add((session_id, updated_at))
+        log("no_transcript_screen", id=(session_id or "")[:8], title=title, screen=lines[-UNPARSED_TAIL:])
+    _fresh_cache[session_id] = (updated_at, now, fresh)
+    return fresh
 
 
 def send_key(handle: str, key: str) -> None:
@@ -687,13 +745,16 @@ def log_list_changes(items: list[dict]) -> None:
             "message": it.get("message") or "",
             "choice": (it.get("choice") or {}).get("question") or "",
             "noTranscript": bool(it.get("noTranscript")),
+            "fresh": bool(it.get("fresh")),
         }
         current[sid] = snap
         prev = _last_seen.get(sid)
         base = {"id": sid[:8], "title": it["title"]}
         if prev is None:
-            log("session_in", **base, state=snap["state"])
+            log("session_in", **base, state=snap["state"], **({"fresh": True} if snap["fresh"] else {}))
             continue
+        if snap["fresh"] and not prev["fresh"]:
+            log("fresh_session", **base)
         if prev["state"] != snap["state"]:
             log("state_change", **base, **{"from": prev["state"], "to": snap["state"]})
         if snap["message"] and prev["message"] != snap["message"]:
@@ -733,26 +794,124 @@ def worker_marks() -> set[str]:
     return marks
 
 
-# 프로젝트(repo) 순서 — orca repo list 가 돌려주는 순서가 Orca 사이드바의 프로젝트 순서다. 워크스페이스 칩을 이 순서로 놓는다.
+# 프로젝트(repo) 순서와 폴더 — orca repo list 가 돌려주는 순서가 Orca 사이드바의 프로젝트 순서다. 워크스페이스를 이 순서로
+# 놓고, 워크스페이스의 「+」(새 세션)가 그 프로젝트 폴더를 골라 둔 채 새 세션 창을 열도록 폴더도 함께 준다.
 REPO_ORDER_TTL_S = 10
-_repo_order_cache: tuple[float, dict[str, int]] = (0.0, {})
+_repo_index_cache: tuple[float, dict[str, int], dict[str, str]] = (0.0, {}, {})
 
 
-def repo_order() -> dict[str, int]:
-    """repo id → 사이드바 순번. 못 읽으면 지난 값을 그대로 쓴다."""
-    global _repo_order_cache
+def repo_index() -> tuple[dict[str, int], dict[str, str]]:
+    """(repo id → 사이드바 순번, repo id → 프로젝트 폴더). 못 읽으면 지난 값을 그대로 쓴다."""
+    global _repo_index_cache
     now = time.monotonic()
-    if now - _repo_order_cache[0] < REPO_ORDER_TTL_S:
-        return _repo_order_cache[1]
-    order = _repo_order_cache[1]
+    if now - _repo_index_cache[0] < REPO_ORDER_TTL_S:
+        return _repo_index_cache[1], _repo_index_cache[2]
+    order, paths = _repo_index_cache[1], _repo_index_cache[2]
     try:
         data = orca("repo", "list")
-        rows = data.get("repos") if isinstance(data, dict) else data
-        order = {r.get("id"): i for i, r in enumerate(rows or []) if r.get("id")}
+        rows = [r for r in (data.get("repos") if isinstance(data, dict) else data) or [] if r.get("id")]
+        order = {r["id"]: i for i, r in enumerate(rows)}
+        paths = {r["id"]: r["path"] for r in rows if r.get("path")}
     except Exception:  # noqa: BLE001
         pass
-    _repo_order_cache = (now, order)
-    return order
+    _repo_index_cache = (now, order, paths)
+    return order, paths
+
+
+# ── 작업 현황판(/taskboard) ─────────────────────────────────
+# /taskboard 스킬(tb.py)이 쓰는 보드 파일을 읽기만 한다 — 보드 하나에 파일 하나(~/.claude/taskboard/boards/<id>.json).
+# 작업 상태는 담당 세션이 스킬로 바꾸고, 페이지는 폴링마다 요약(/api/taskboards)을 받아 탭 배지·보드 알약·카드 머리의
+# 작업 칩을 그린다. 보드 전체(/api/taskboards/<id>)는 작업 현황 탭이 그 보드를 그릴 때만 받는다.
+# 파일마다 (mtime_ns, size) 가 그대로면 지난번 읽은 값을 쓴다. 쓰는 도중에 읽어 JSON 이 깨져 있으면 직전에 읽은 값을 쓴다.
+TASKBOARD_DIR = Path.home() / ".claude" / "taskboard" / "boards"
+# 보드 id 는 파일 이름으로 쓰므로, 이 모양일 때만 받아 보드 폴더 밖 파일을 읽지 못하게 한다.
+_BOARD_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+TASK_STATES = ("todo", "wait", "doing", "ask", "check", "done")
+# 사용자 차례 — 답(ask)이나 확인(check)을 기다리는 작업.
+TURN_STATES = ("ask", "check")
+_boards: dict[str, tuple[tuple[int, int], dict]] = {}
+_boards_lock = threading.Lock()
+
+
+def read_board(path: Path) -> tuple[tuple[int, int], dict] | None:
+    """보드 파일 → (파일 정보, 내용). 파일 정보(mtime·크기)가 그대로면 지난 값, 깨진 JSON 이면 직전 값,
+    읽은 적도 없으면 None. 파일 정보는 요약의 rev 로 나가, 페이지가 보드 전체를 다시 받을지 가른다."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    sig = (st.st_mtime_ns, st.st_size)
+    with _boards_lock:
+        cached = _boards.get(path.stem)
+    if cached and cached[0] == sig:
+        return cached
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
+            raise ValueError("보드 모양이 아님")
+    except (OSError, ValueError):
+        return cached
+    entry = (sig, data)
+    with _boards_lock:
+        _boards[path.stem] = entry
+    return entry
+
+
+def _owner_id(task: dict) -> str | None:
+    owner = task.get("owner")
+    return owner.get("session_id") if isinstance(owner, dict) else None
+
+
+def taskboards() -> dict:
+    """보드마다 요약 한 줄 — 파일 판(rev), 상태별 작업 수(counts), 담당 세션 id(owners), 사용자 차례인 작업(turn: 번호·제목·상태·담당).
+    turn 은 페이지가 보드 전체를 받지 않고도 카드 머리에 「답 필요 · 11번」 칩을 그리게 한다."""
+    out = []
+    seen = set()
+    for path in sorted(TASKBOARD_DIR.glob("*.json")):
+        if not _BOARD_ID.match(path.stem):
+            continue
+        seen.add(path.stem)
+        entry = read_board(path)
+        if entry is None:
+            continue
+        (mtime_ns, size), board = entry
+        tasks = [t for t in board.get("tasks") or [] if isinstance(t, dict)]
+        counts = dict.fromkeys(TASK_STATES, 0)
+        owners: list[str] = []
+        for t in tasks:
+            if t.get("status") in counts:
+                counts[t["status"]] += 1
+            sid = _owner_id(t)
+            if sid and sid not in owners:
+                owners.append(sid)
+        out.append(
+            {
+                "id": path.stem,
+                # 보드 파일이 바뀌면 바뀌는 값 — updated_at 은 초 단위라 같은 초에 두 번 쓰면 그대로다.
+                "rev": f"{mtime_ns}:{size}",
+                "title": board.get("title") or path.stem,
+                "updated_at": board.get("updated_at"),
+                "order": board.get("order"),
+                "counts": counts,
+                "owners": owners,
+                "turn": [
+                    {"id": str(t.get("id")), "title": t.get("title") or "", "status": t["status"], "owner": _owner_id(t)}
+                    for t in tasks
+                    if t.get("status") in TURN_STATES
+                ],
+            }
+        )
+    with _boards_lock:
+        for stem in [s for s in _boards if s not in seen]:
+            _boards.pop(stem, None)
+    return {"boards": out}
+
+
+def taskboard(board_id: str) -> dict | None:
+    """보드 파일 하나를 그대로. 없거나 한 번도 제대로 읽지 못했으면 None."""
+    path = TASKBOARD_DIR / f"{board_id}.json"
+    entry = read_board(path) if path.is_file() else None
+    return entry[1] if entry else None
 
 
 def queue() -> dict:
@@ -765,15 +924,20 @@ def queue() -> dict:
     # 워크스페이스마다 작업 중인 세션 수 — 페이지의 워크스페이스 토글이 이 이름들로 서고,
     # 큐에 든 세션이 없는 워크스페이스도 빠지지 않는다.
     working: dict[str, int] = {}
-    # 워크스페이스 → 그 워크스페이스의 프로젝트 사이드바 순번(repo_order). worktreeId 는 「repo id::경로…」 꼴이다.
-    order = repo_order()
+    # 워크스페이스 → 그 워크스페이스의 프로젝트 사이드바 순번과 폴더(repo_index). worktreeId 는 「repo id::경로…」 꼴이다.
+    order, repo_paths = repo_index()
     ws_rank: dict[str, int] = {}
+    # 워크스페이스 → (순번, 프로젝트 폴더). 한 워크스페이스에 프로젝트가 여럿이면 사이드바에서 앞선 프로젝트.
+    ws_repo: dict[str, tuple[int, str]] = {}
     for a in agents:
         if a.get("agent") != "claude" or a.get("kind") != "terminal":
             continue
         ws = a.get("workspace") or "(워크스페이스 없음)"
         working.setdefault(ws, 0)
-        rank = order.get((a.get("worktreeId") or "").split("::", 1)[0], len(order))
+        repo_id = (a.get("worktreeId") or "").split("::", 1)[0]
+        rank = order.get(repo_id, len(order))
+        if repo_paths.get(repo_id) and (ws not in ws_repo or rank < ws_repo[ws][0]):
+            ws_repo[ws] = (rank, repo_paths[repo_id])
         ws_rank[ws] = min(ws_rank.get(ws, rank), rank)
         if a.get("state") == "working":
             working[ws] += 1
@@ -791,9 +955,16 @@ def queue() -> dict:
             continue  # 다른 세션이 띄운 작업용 터미널(worker_marks)
         # waiting — 선택지 질문 창. 화면에서 읽은 질문·선택지(waiting_choice), 못 읽으면 None.
         choice = waiting_choice(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle) if a.get("state") == "waiting" else None
-        # 마지막 답의 shortly 요약 — 같은 제목의 Claude 세션을 찾아 그 세션 파일에서 이 답의 요약을 고른다.
-        reg = registration(a.get("title") or "", (a.get("worktreeId") or "").split("::", 1)[-1], regs) if message else None
-        summary = summary_of(message, shortly_by_head(reg[1].get("sessionId"))) if reg else None
+        # 대화 기록이 없는 done 세션 — 화면에 입력줄이 보이면 첫 요청을 기다리는 빈 세션이다(fresh_session).
+        fresh = (
+            a.get("state") == "done" and not message and not has_transcript
+            and fresh_session(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle, a.get("title") or "")
+        )
+        # 같은 제목의 Claude 세션 등록 파일 — 그 sessionId 로 마지막 답의 shortly 요약을 고르고, 작업 현황판의
+        # 담당 세션(owner.session_id)과 맞댄다.
+        reg = registration(a.get("title") or "", (a.get("worktreeId") or "").split("::", 1)[-1], regs)
+        claude_sid = reg[1].get("sessionId") if reg else None
+        summary = summary_of(message, shortly_by_head(claude_sid)) if message and claude_sid else None
         items.append(
             {
                 "id": a.get("orcaSessionId"),
@@ -811,15 +982,23 @@ def queue() -> dict:
                 # working 세션에 마지막으로 보낸 요청(working_info). 다른 상태는 None.
                 "request": request,
                 # 대화 기록이 없는 세션(working_info) — 페이지가 보내기를 막고 맨 앞 카드로 저절로 고르지 않는다.
-                "noTranscript": not has_transcript,
+                # 첫 요청을 기다리는 빈 세션(fresh)은 보낼 수 있으니 여기에 넣지 않는다.
+                "noTranscript": not has_transcript and not fresh,
+                # 첫 요청 없이 연 빈 세션(fresh_session) — 카드가 「첫 요청을 입력해 주세요」를 띄운다.
+                "fresh": fresh,
+                # Claude Code 세션 id(등록 파일의 sessionId) — 작업 현황판의 owner.session_id 와 같으면 그 작업의 담당 세션이다.
+                "claudeSessionId": claude_sid,
                 "updatedAt": a.get("updatedAt") or 0,
                 "handle": handle,
             }
         )
     items.sort(key=lambda x: x["updatedAt"], reverse=True)
     log_list_changes(items)
-    # 사이드바 프로젝트 순서, 같은 프로젝트 안에서는 이름 순.
-    workspaces = [{"name": ws, "working": n} for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))]
+    # 사이드바 프로젝트 순서, 같은 프로젝트 안에서는 이름 순. repoPath 는 그 워크스페이스의 Orca 프로젝트 폴더(없으면 None).
+    workspaces = [
+        {"name": ws, "working": n, "repoPath": ws_repo.get(ws, (0, None))[1]}
+        for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))
+    ]
     return {"items": items, "workspaces": workspaces}
 
 
@@ -1234,6 +1413,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, queue())
             except Exception as e:  # noqa: BLE001 — Orca 가 꺼져 있거나 CLI 가 실패
                 log("queue_error", error=snip(e))
+                return self._json(502, {"error": str(e)})
+        if self.path == "/api/taskboards" or self.path.startswith("/api/taskboards/"):
+            # 작업 현황판 — 보드 요약 목록(taskboards), 또는 보드 하나 전체(taskboard). 읽기만 한다.
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            board_id = self.path.removeprefix("/api/taskboards").removeprefix("/")
+            if board_id and not _BOARD_ID.match(board_id):
+                return self._json(400, {"error": "id"})
+            try:
+                if not board_id:
+                    return self._json(200, taskboards())
+                board = taskboard(board_id)
+                if board is None:
+                    return self._json(404, {"error": "없는 보드입니다"})
+                return self._json(200, board)
+            except Exception as e:  # noqa: BLE001
+                log("taskboards_error", board=board_id, error=snip(e))
                 return self._json(502, {"error": str(e)})
         self._json(404, {"error": "not found"})
 

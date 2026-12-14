@@ -14,32 +14,41 @@
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
     --accent: #2f6fed; --done: #d4620f; --waiting: #c98a12; --blocked: #d0453b; --code: #f0eee9;
-    --shortly: #1e7d36; --codex: #10a37f;
+    --shortly: #1e7d36; --codex: #10a37f; --turn: #d4620f;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
       --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
-      --shortly: #5cc97a; --codex: #3ccf9f;
+      --shortly: #5cc97a; --codex: #3ccf9f; --turn: #f08a3c;
     }
   }
   :root[data-theme="dark"] {
     --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
     --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
-    --shortly: #5cc97a; --codex: #3ccf9f;
+    --shortly: #5cc97a; --codex: #3ccf9f; --turn: #f08a3c;
   }
+  /* 주황(--turn)은 「내 차례」(답 필요·확인 필요·내 차례 배지) 한 뜻에만 쓴다.
+     머리 줄 높이(--head-h)를 고정해, 왼쪽 워크스페이스 목록과 오른쪽 대기 순서가 카드 윗선(--content-top)에서 함께 시작한다. */
+  :root { --head-h: 49px; --content-top: calc(var(--head-h) + 12px); }
   * { box-sizing: border-box; }
   /* 화면 = 작업대(.page) 위, 터미널 패널(#term) 아래. 패널을 열면 작업대가 그만큼 줄어든다. */
   body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column;
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
-  /* 세 열 — 왼쪽은 빈 칸, 가운데는 작업대(머리줄·워크스페이스 토글·카드), 오른쪽 끝은 세션 목록.
+  /* 세 열 — 왼쪽은 워크스페이스 목록, 가운데는 작업대(머리 줄·카드 또는 작업 현황), 오른쪽 끝은 대기 순서.
      왼쪽과 오른쪽 열 폭을 같게 두어 작업대가 화면 한가운데 온다. */
   .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
-  .center { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-  .center > #front { flex: 1; min-height: 0; }
+  .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  /* 보기 — 답 기다리는 세션(#viewQueue)과 작업 현황(#viewBoard) 가운데 하나만 보인다(setView). */
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .view[hidden] { display: none; }
+  /* 카드 높이는 내용만큼. 본문이 칸보다 길면 본문만 스크롤하고 답 쓰는 칸은 카드 아래에 남는다. */
+  #front.card { flex: 0 1 auto; min-height: 0; }
+  #front.idle { flex: 1; }
   /* 오른쪽 열 — 위는 세션 목록, 아래는 Codex 사이드챗(#side). 목록은 제 높이만큼, 남는 높이는 사이드챗이 쓴다. */
-  .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; justify-self: end; width: 100%; max-width: 340px; }
+  .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; justify-self: end; width: 100%; max-width: 340px;
+    padding-top: var(--content-top); }
   .rcol > .next { flex: 0 1 auto; }
   @media (max-width: 1240px) {
     .page { grid-template-columns: minmax(0, 1fr) 300px; }
@@ -47,19 +56,51 @@
   }
   @media (max-width: 760px) {
     body { height: auto; }
-    .page { min-height: 100vh; grid-template-columns: 1fr; }
-    .center > #front { min-height: 70vh; }
-    .rcol { max-width: none; }
+    .page { min-height: 100vh; grid-template-columns: minmax(0, 1fr); }
+    #front.idle { min-height: 40vh; }
+    .rcol { max-width: none; padding-top: 0; }
   }
-  header { display: flex; align-items: baseline; gap: 12px; }
-  header h1 { font-size: 17px; margin: 0; }
-  header .meta { color: var(--muted); font-size: 13px; }
-  header .err { color: var(--blocked); font-size: 13px; margin-left: auto; }
-  .hbtn { height: 28px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--ink);
-    border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  /* 머리 한 줄: 이름 · 보기 전환 · (오류 글) · 동작 버튼. 단축키는 버튼 툴팁과 단축키 팝업(#kbdPop)에만 둔다. */
+  header.qh { position: relative; display: flex; align-items: center; gap: 12px; height: var(--head-h); flex: none;
+    border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  header.qh h1 { font-size: 17px; margin: 0; flex: none; }
+  header.qh .err { color: var(--blocked); font-size: 13px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  header.qh .err:empty { display: none; }
+  header.qh #sendErr { cursor: pointer; }
+  .actions { margin-left: auto; display: flex; gap: 6px; flex: none; }
+  .hbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
+    background: transparent; color: var(--ink); border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
   .hbtn:hover { border-color: var(--accent); color: var(--accent); }
+  .hbtn.icon { width: 32px; padding: 0; color: var(--muted); justify-content: center; }
+  .hbtn.icon svg { width: 18px; height: 18px; }
+  .hbtn.icon[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  /* 단축키 팝업 — 키보드 단추나 ⌃/ 로 열고, 바깥을 누르거나 Esc·⌃/ 로 닫는다. */
+  .kbd-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px 10px; display: grid; gap: 5px; font-size: 12.5px; width: max-content; max-width: min(420px, 92vw);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  .kbd-pop[hidden] { display: none; }
+  .kbd-pop .kh { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-top: 6px; }
+  .kbd-pop .kh:first-child { margin-top: 0; }
+  .kbd-pop > div:not(.kh) { display: flex; align-items: center; gap: 4px; }
+  .kbd-pop > div > span { flex: 1; margin-right: 10px; }
+  .kbd-pop kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); padding: 0 4px; min-width: 18px;
+    text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; }
+  /* 보기 전환 — 두 칸짜리 분할 버튼. 숫자 배지는 모양 하나에 색만 뜻대로(회색은 개수, 주황은 내 차례). */
+  .vtabs { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; flex: none; }
+  .vtab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent;
+    color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .vtab:hover { color: var(--ink); }
+  .vtab[aria-selected="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .vtab .cnt, .vtab .turn { font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; border: 1px solid; }
+  .vtab .cnt { color: var(--muted); border-color: color-mix(in oklab, var(--muted) 55%, transparent); background: transparent; }
+  .vtab .turn { color: #fff; border-color: var(--turn); background: var(--turn); }
+  .vtab .turn[hidden] { display: none; }
+  @media (max-width: 760px) {
+    header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
+    .actions { margin-left: 0; width: 100%; overflow-x: auto; }
+  }
   /* 새 세션·resume 을 연 뒤의 안내 — 오른쪽 세션 목록 바로 아래. 비면 자리도 차지하지 않는다. */
-  .rcol > .flash { flex: none; color: var(--done); font-size: 13px; line-height: 1.5; padding: 0 4px; }
+  .rcol > .flash { flex: none; color: var(--ink); font-size: 13px; line-height: 1.5; padding: 0 4px; }
   .rcol > .flash:empty { display: none; }
   /* 새 세션·resume 창 — 화면 위에 띄운다. 배경을 누르거나 Esc 로 닫는다. */
   .panel-bg { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, .45); display: flex;
@@ -76,6 +117,8 @@
   .panel .go:disabled { opacity: .5; cursor: default; }
   .panel .msg { font-size: 12.5px; color: var(--muted); }
   .panel .msg.bad { color: var(--blocked); }
+  .panel .row2 .attach-btn.hbtn { height: 32px; color: var(--muted); }
+  .panel .row2 .attach-btn.hbtn:hover { color: var(--accent); }
   .rchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .rchip { font: inherit; font-size: 12px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 99px;
     background: transparent; color: var(--ink); cursor: pointer; }
@@ -89,9 +132,20 @@
     border-radius: 6px; background: var(--bg); margin-top: 2px; }
   .ritem .rt { font-weight: 600; }
   .ritem .rs { font-size: 12px; color: var(--muted); }
-  .card { position: relative; flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  .card { position: relative; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
     display: flex; flex-direction: column; overflow: hidden; }
-  .card-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .card-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  @media (max-width: 760px) { .card-head { flex-wrap: wrap; row-gap: 8px; } .card-head .t-row { flex-basis: 100%; } }
+  /* 이 세션이 담당한 작업 가운데 내 차례인 것 — 「답 필요 · 11번」까지만 보이고, 보드와 작업 제목은 툴팁에 둔다(fillOwned). */
+  .owned { display: flex; gap: 6px; flex: none; }
+  .owned:empty { display: none; }
+  .owned button { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+    font: inherit; font-size: 12px; font-weight: 700; line-height: 1; color: var(--turn); cursor: pointer; border-radius: 99px;
+    border: 1px solid color-mix(in oklab, var(--turn) 40%, var(--line)); background: transparent; white-space: nowrap; }
+  .owned button:hover { background: color-mix(in oklab, var(--turn) 10%, transparent); }
+  /* 빈 세션(첫 요청 없이 연 세션)의 카드 본문 */
+  .empty-ask { font-size: 17px; font-weight: 700; margin: 14px 0 4px; }
+  .empty-sub { color: var(--muted); font-size: 13.5px; margin: 0; }
   .card-head .t { font-weight: 700; font-size: 16px; }
   .card-head .t.can-rename { cursor: text; border-radius: 4px; }
   .card-head .t.can-rename:hover { box-shadow: 0 0 0 1px var(--line); }
@@ -111,7 +165,7 @@
     display: grid; place-items: center; padding: 0; }
   .x:hover { color: var(--blocked); border-color: var(--blocked); }
   /* overflow-anchor: none — 읽던 자리는 keepPlace 가 지킨다. 브라우저의 자리 맞춤과 겹치면 두 번 움직인다. */
-  .body { flex: 1; overflow: auto; padding: 4px 18px 32px; overflow-wrap: anywhere; overflow-anchor: none; }
+  .body { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 4px 18px 24px; overflow-wrap: anywhere; overflow-anchor: none; }
   .body pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto; }
   .body code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
   .body pre code { padding: 0; background: none; }
@@ -143,12 +197,8 @@
   .ta-grip svg { display: block; width: 100%; height: 100%; }
   .hint { color: var(--muted); font-size: 12px; display: flex; gap: 12px; }
   .hint .status { margin-left: auto; }
-  /* 단축키 안내 — 키는 키캡(kbd)으로, 하는 일은 그 옆 글로 나눠 보인다. */
-  .hint .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
-  .hint .keys > span { display: inline-flex; align-items: center; gap: 3px; }
-  .hint kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); padding: 0 5px; min-width: 18px;
-    text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--panel); }
-  .hint kbd:last-of-type { margin-right: 3px; }
+  /* 이미지 첨부를 못 하는 카드에서 알릴 글도 없으면 줄을 비운다. */
+  .hint:has(.attach-btn[hidden]):has(.status:empty) { display: none; }
   .atts { display: flex; flex-wrap: wrap; gap: 6px; }
   .atts:empty { display: none; }
   .att { position: relative; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -156,13 +206,10 @@
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
   /* ── 터미널 패널 ── 화면 아래 전체 폭. 위 가장자리를 끌어 높이를 바꾼다. 터미널은 테마와 상관없이 어둡게 그린다. */
-  .kbd-btn { display: inline-flex; align-items: center; gap: 6px; align-self: center; }
   .term-btn .live { font-size: 11.5px; line-height: 16px; padding: 0 7px; border-radius: 99px; color: var(--shortly);
     background: color-mix(in oklab, var(--shortly) 16%, var(--panel)); }
   .term-btn .live[hidden] { display: none; }
   .term-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-  .kbd-btn kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); padding: 0 3px; min-width: 16px;
-    text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; }
   #term { --term-bg: #0f0f0e; flex: none; height: var(--term-h, clamp(200px, 36vh, 380px)); display: flex; flex-direction: column;
     background: var(--term-bg); border-top: 1px solid var(--line); position: relative; }
   #term[hidden] { display: none; }
@@ -203,11 +250,9 @@
   #term .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
   #term .empty[hidden] { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
-  /* ⌃/ 로 단축키 안내를 숨기면 ⌃/ 안내 하나만 남긴다(keys-hidden 은 <html> 에 붙고 브라우저에 기억한다). */
-  .keys-hidden .hint .keys > span:not(.keys-toggle) { display: none; }
   .attach-btn[hidden] { display: none; }
-  .deq { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--muted);
-    border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .deq { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent;
+    color: var(--muted); border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
   .deq:hover { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
   .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line);
@@ -224,9 +269,9 @@
     padding: 5px 12px; border: none; border-radius: 99px; background: var(--accent); color: #fff; cursor: pointer;
     box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
   .to-new[hidden] { display: none; }
-  /* shortly 모드가 만든 답 요약 — 답 바로 아래 초록 줄(터미널의 shortly 행과 같은 글). */
-  .shortly { margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--shortly); background: var(--bg);
-    color: var(--shortly); border-radius: 6px; white-space: pre-wrap; }
+  /* shortly 모드가 만든 답 요약 — 답 바로 아래(터미널의 shortly 행과 같은 글). 초록은 왼쪽 선에만, 글자는 본문 색이다. */
+  .shortly { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--shortly); background: var(--bg);
+    color: var(--ink); border-radius: 6px; white-space: pre-wrap; }
   /* 보내기·닫기 뒤 전환 — 카드를 흐리게 하고 「보내는 중」을 띄운 뒤(LEAVE_MS), 다음 카드를 서서히 띄운다. */
   .card.leaving > :not(.leave-overlay) { opacity: .3; transition: opacity .25s; }
   .leave-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -239,19 +284,32 @@
   @media (prefers-reduced-motion: reduce) { #front.entering, .leave-overlay .spin { animation: none; } }
   .idle { flex: 1; display: grid; place-items: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
   .next { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
-  .next h2 { font-size: 12px; font-weight: 700; color: var(--muted); margin: 6px 6px 2px; letter-spacing: .02em; }
-  .next h2:first-child { margin-top: 0; }
+  .next h2 { font-size: 12px; line-height: 16px; font-weight: 700; color: var(--muted); margin: 0 8px 6px; letter-spacing: .02em;
+    cursor: help; align-self: flex-start; }
   .next .row { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); padding: 6px 8px;
     border-radius: 8px; cursor: pointer; }
-  .next .row:hover { background: var(--panel); }
-  /* 가운데 카드에 띄운 세션 — 목록에서 빼지 않고 강조만 한다. */
-  .next .row.current { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
-  .next .row .now { color: var(--accent); font-weight: 700; font-size: 12px; }
-  .next .row .badge { margin-right: 0; flex: none; margin-top: 2px; }
-  .next .row .txt { min-width: 0; }
+  .next .row:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+  /* 가운데 카드에 띄운 세션 — 목록에서 빼지 않고 흰 바탕 하나로만 표시한다. */
+  .next .row.current { background: var(--panel); }
+  .next .row .txt { min-width: 0; flex: 1; }
   .next .row .nt { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .next .row .sub { font-size: 12px; }
-  .next .row .key { margin-left: auto; flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 3px; }
+  .next .row .sub { font-size: 12px; display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+  .next .row .sub .badge { flex: none; }
+  .next .row .wsd { width: 7px; height: 7px; border-radius: 50%; background: var(--ws, var(--muted)); flex: none; }
+  .next .row .wsn { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .next .row .sub .tail { flex: none; }
+  /* 줄 오른쪽 끝 — 평소에는 단축키(⌃n), 마우스를 올리거나 키보드 포커스가 오면 그 자리에 세션 종료(×)가 나온다. */
+  .next .row .rend { flex: none; display: grid; justify-items: end; }
+  .next .row .rend > * { grid-area: 1 / 1; }
+  .next .row .key { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 3px; }
+  .next .row .rx { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+    color: var(--muted); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; display: grid; place-items: center; opacity: 0; }
+  .next .row .rx:hover { color: var(--blocked); border-color: var(--blocked); }
+  .next .row .rx:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .next .row:hover .rx, .next .row:focus-within .rx { opacity: 1; }
+  .next .row:hover .rend:has(.rx) .key, .next .row:focus-within .rend:has(.rx) .key { visibility: hidden; }
+  /* 터치 화면에는 마우스 올림이 없어 × 를 늘 보인다. */
+  @media (hover: none) { .next .row .rx { opacity: 1; } .next .row .rend:has(.rx) .key { visibility: hidden; } }
   .choice { margin: 14px 0 6px; padding: 12px; border: 1px solid var(--waiting); border-radius: 10px; }
   .choice-head { font-size: 12px; font-weight: 700; color: var(--waiting); }
   .choice-q { margin: 4px 0 10px; }
@@ -266,39 +324,177 @@
   .choice .opt-d { font-size: 12.5px; color: var(--muted); }
   .choice-note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
   .choice-note:empty { display: none; }
-  /* 목록 줄 맨 앞의 워크스페이스 칩 — 상태 배지 자리에 둔다. 상태는 급한 waiting·blocked 만 둘째 줄에 배지로 보인다. */
-  .next .row .ws-tag { flex: none; margin: 2px 0 0; }
-  .next .row .sub .badge { font-size: 10.5px; padding: 0 6px; margin-right: 6px; }
-  /* 제목 앞 상태 점(목록 줄·가운데 카드) — done 은 주황, waiting·blocked 는 배지 색, working 은 초록으로 깜빡인다. */
-  .st-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px;
+  /* 목록 줄 둘째 줄의 상태 배지 — 내가 터미널에서 답해야 하는 waiting·blocked 만 단다. */
+  .next .row .sub .badge { font-size: 10.5px; padding: 0 6px; margin-right: 1px; }
+  /* 제목 앞 상태 점(목록 줄·가운데 카드·작업 현황의 담당 세션) — done 은 채운 회색, waiting·blocked 는 배지 색,
+     working 은 초록으로 깜빡인다. 첫 요청을 기다리는 빈 세션(fresh)은 빈 동그라미, 닫힌 세션은 흐린 고리다. */
+  .st-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px;
     background: var(--muted); }
-  .st-dot.done { background: var(--done); }
+  .st-dot.done { background: color-mix(in oklab, var(--ink) 55%, var(--panel)); }
   .st-dot.waiting { background: var(--waiting); }
   .st-dot.blocked { background: var(--blocked); }
+  .st-dot.fresh { background: transparent; border: 1.5px solid color-mix(in oklab, var(--ink) 55%, var(--panel)); }
+  .st-dot.closed { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
   .st-dot.working { background: var(--shortly); animation: st-blink 1.2s ease-in-out infinite; }
   /* 가운데 카드 제목 앞 점 — 목록 점보다 조금 크게, 제목 글줄 가운데에 맞춘다. */
   .card-head .st-dot { flex: none; width: 9px; height: 9px; margin-right: 0; align-self: center; }
   @keyframes st-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
   @media (prefers-reduced-motion: reduce) { .st-dot.working { animation: none; } }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
-  /* 워크스페이스 토글 — 누를 때마다 큐에 넣고 뺀다. 배경·테두리 색이 그 워크스페이스의 고유 색(wsColor)이다. */
-  .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래에선 카드 위 한 줄(.filters).
+     켜 둔 워크스페이스의 세션만 대기 순서에 넣는다(excluded). 점·체크 색이 그 워크스페이스의 고유 색(wsColor)이다. */
+  .filters { display: none; flex-wrap: wrap; gap: 6px; flex: none; }
+  @media (max-width: 1240px) { .filters { display: flex; } }
   .ws-pill { --ws: var(--muted); display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px;
-    border: 1px solid color-mix(in oklab, var(--ws) 45%, var(--line)); border-radius: 99px;
-    background: color-mix(in oklab, var(--ws) 14%, var(--panel)); color: var(--ink);
-    font: inherit; font-size: 13px; cursor: pointer; user-select: none; transition: background .15s, border-color .15s, opacity .15s; }
-  .ws-pill:hover { border-color: var(--ws); }
-  .ws-pill:focus-visible { outline: 2px solid var(--ws); outline-offset: 2px; }
-  .ws-pill .nm { font-weight: 600; }
-  .ws-pill[aria-pressed="false"] { background: transparent; border-color: var(--line); border-style: dashed; opacity: .55; }
+    border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; user-select: none; }
+  .ws-pill:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+  .ws-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ws-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ws); flex: none; }
+  .ws-pill[aria-pressed="false"] { opacity: .5; }
   .ws-pill[aria-pressed="false"] .nm { text-decoration: line-through; font-weight: 400; }
+  .ws-pill[aria-pressed="false"] .dot { background: transparent; border: 1.5px dashed var(--ws); }
+  .wsnav { align-self: start; padding-top: var(--content-top); display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
+  /* 작업 현황 보기에서는 자리만 남기고 감춘다 — 가운데 열이 옆으로 움직이지 않게. */
+  html[data-view="board"] .wsnav { visibility: hidden; }
+  .wsnav-h { width: 100%; max-width: 220px; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--muted);
+    margin: 0 0 6px; padding-left: 10px; }
+  #wsnav { width: 100%; max-width: 220px; display: flex; flex-direction: column; gap: 2px; }
+  /* 한 줄 = 켜고 끄는 체크 · 이름(그 워크스페이스의 맨 앞 세션 열기) · 마우스를 올리면 나오는 resume·「+」(새 세션). */
+  .ws-row { --ws: var(--muted); position: relative; display: flex; align-items: center; border-radius: 8px; }
+  .ws-row:hover, .ws-row:focus-within { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+  .ws-check { flex: none; width: 15px; height: 15px; margin-left: 10px; padding: 0; border-radius: 4px; display: grid; place-items: center;
+    cursor: pointer; background: var(--ws); border: 1.5px solid var(--ws); }
+  .ws-check svg { width: 10px; height: 10px; stroke: #fff; stroke-width: 2.4; fill: none; }
+  .ws-check[aria-checked="false"] { background: transparent; }
+  .ws-check[aria-checked="false"] svg { display: none; }
+  .ws-check:focus-visible, .ws-item:focus-visible, .ws-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ws-item { flex: 1; display: flex; align-items: center; min-width: 0; white-space: nowrap; overflow: hidden; height: 34px; padding: 0 9px;
+    border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left; }
+  .ws-item .nm { overflow: hidden; text-overflow: ellipsis; }
+  .ws-row.off .ws-item { color: var(--muted); }
+  .ws-row.off .ws-item .nm { text-decoration: line-through; font-weight: 400; }
+  .ws-item:hover .nm { text-decoration: underline; text-underline-offset: 3px; }
+  /* resume·「+」는 줄 오른쪽 끝에 겹쳐 띄운다 — 평소에는 자리를 차지하지 않아 이름이 끝까지 보이고,
+     마우스를 올리거나 키보드 포커스가 오면 이름 끝을 덮고 나온다. 터치 화면에서는 늘 보이게 줄 안에 둔다. */
+  /* 겹친 자리(흐려지는 왼쪽 끝 포함)는 누름을 이름으로 흘려보내고, 보일 때의 두 버튼만 누름을 받는다. */
+  .ws-acts { position: absolute; top: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 16px;
+    border-radius: 0 8px 8px 0; opacity: 0; pointer-events: none;
+    background: linear-gradient(to right, transparent, color-mix(in oklab, var(--ink) 6%, var(--bg)) 14px); }
+  .ws-row:hover .ws-acts, .ws-row:focus-within .ws-acts { opacity: 1; }
+  .ws-act { flex: none; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel);
+    color: var(--ink); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0;
+    pointer-events: none; }
+  .ws-row:hover .ws-act, .ws-row:focus-within .ws-act { pointer-events: auto; }
+  .ws-act.ws-res { font-size: 14px; }
+  .ws-act:hover { border-color: var(--accent); color: var(--accent); }
+  @media (hover: none) {
+    .ws-acts { position: static; opacity: 1; background: none; padding: 0 4px 0 0; }
+    .ws-act { pointer-events: auto; }
+  }
+  /* ── 작업 현황 보기 ── /taskboard 보드 파일을 읽기만 해서 그린다(refreshBoardView). */
+  .boards { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; flex: none; }
+  .bpill { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; max-width: 420px;
+    border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+  .bpill:hover { border-color: var(--accent); }
+  .bpill[aria-pressed="true"] { background: var(--panel); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .bpill .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .bpill .prog { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bpill .turn { flex: none; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; color: #fff;
+    background: var(--turn); border: 1px solid var(--turn); }
+  .bpill.mine .nm { color: var(--turn); }
+  .bpill.ended { opacity: .6; }
+  .bpanel { flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex;
+    flex-direction: column; overflow: hidden; }
+  .bhead { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; flex: none; }
+  .bhead .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .bhead .bt { font-weight: 700; font-size: 16px; }
+  .bhead .bm { color: var(--muted); font-size: 12.5px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; display: flex; }
+  .bar span { display: block; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .order { font-size: 13px; }
+  .order summary { cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+  .order ul { margin: 6px 0 0; padding-left: 18px; }
+  .bbody { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 20px; }
+  .bnote { color: var(--muted); padding: 30px 16px; text-align: center; }
+  .bnote.bad { color: var(--blocked); }
+  .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  .col { border-radius: 12px; padding: 10px; background: var(--bg); min-height: 90px; }
+  .col.turn { background: color-mix(in oklab, var(--turn) 8%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--turn) 30%, var(--line)); }
+  .col h3 { font-size: 13px; margin: 0 2px 2px; display: flex; gap: 6px; align-items: baseline; }
+  .col h3 .n { color: var(--muted); font-weight: 600; }
+  .col .ch { color: var(--muted); font-size: 12px; margin: 0 2px 10px; line-height: 1.45; }
+  .col .none { color: var(--muted); font-size: 12.5px; padding: 4px 2px; }
+  .task { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-left: 4px solid var(--sc, var(--line)); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; cursor: pointer; }
+  .task:hover { border-color: color-mix(in oklab, var(--sc, var(--accent)) 60%, var(--line)); border-left-color: var(--sc, var(--line)); }
+  .task .th { display: flex; gap: 6px; align-items: baseline; }
+  .task .num { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .task .tt { font-weight: 600; font-size: 14px; line-height: 1.45; min-width: 0; }
+  .task .tb { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .task .pv { margin-top: 6px; font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .task .pv b { color: var(--sc); font-size: 12px; margin-right: 4px; }
+  .task .own { margin-top: 6px; font-size: 12px; color: var(--muted); display: flex; align-items: center; min-width: 0; }
+  .task .own .l, .mcard .own .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sbadge { font-size: 11px; font-weight: 700; line-height: 17px; padding: 0 7px; border-radius: 99px; color: #fff; background: var(--sc); white-space: nowrap; }
+  .sbadge.soft { color: var(--muted); background: transparent; border: 1px solid var(--line); }
+  .sbadge.dashed { color: var(--muted); background: transparent; border: 1px dashed var(--muted); }
+  .donebox { margin-top: 14px; }
+  .donebox summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--muted); padding: 4px 2px; }
+  .drow { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: 13.5px; color: var(--ink);
+    background: transparent; border: 0; border-bottom: 1px dashed var(--line); padding: 7px 4px; cursor: pointer; }
+  .drow:hover { background: var(--bg); }
+  .drow .ck { color: var(--shortly); flex: none; }
+  .drow .num { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; min-width: 22px; }
+  .drow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drow .at { flex: none; color: var(--muted); font-size: 12px; }
+  /* 내 차례 모아 보기 — 모든 보드의 답 필요·확인 필요 작업을 보드별로 넓은 카드로 */
+  .mine-group + .mine-group { margin-top: 18px; }
+  .mine-group h3 { font-size: 13px; color: var(--muted); margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; }
+  .mine-group h3 button { font: inherit; font-size: 12.5px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+  .mcard { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--sc); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .mcard .th { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .mcard .num { font-weight: 700; color: var(--muted); }
+  .mcard .tt { font-weight: 700; flex: 1; min-width: 0; }
+  .mcard .ask { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: color-mix(in oklab, var(--sc) 10%, var(--bg)); font-size: 14px;
+    white-space: pre-wrap; }
+  .mcard .ask .k { display: block; font-size: 12px; font-weight: 700; color: var(--sc); margin-bottom: 2px; }
+  .mcard .foot { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .mcard .foot .own { display: flex; align-items: center; min-width: 0; }
+  .mcard .foot .sp { flex: 1; }
+  .bgo { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-size: 13px;
+    cursor: pointer; white-space: nowrap; }
+  .bgo.ghost { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
+  .bgo:disabled { opacity: .5; cursor: default; }
+  /* 작업 상세 창 — 새 세션·resume 창과 같은 자리(#panel)에 띄운다. 위 띠 색이 작업 상태 색(--sc)이다. */
+  .panel.dpanel { width: min(680px, 100%); max-height: 84vh; border-top: 4px solid var(--sc, var(--line)); gap: 14px; }
+  .dpanel .crumb { font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .dpanel .crumb .x { margin-left: auto; width: 28px; height: 28px; }
+  .dpanel h2 { font-size: 17px; margin: 0; line-height: 1.45; }
+  .dpanel .stl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .dsec h4 { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+  .dsec p { margin: 0; white-space: pre-wrap; }
+  .dsec ul { margin: 0; padding-left: 18px; }
+  .dsec li + li { margin-top: 4px; }
+  .todo-box { padding: 10px 12px; border-radius: 8px; background: color-mix(in oklab, var(--sc) 10%, var(--bg));
+    border: 1px solid color-mix(in oklab, var(--sc) 35%, var(--line)); }
+  .links { display: flex; flex-wrap: wrap; gap: 6px; }
+  .links a, .links span { font-size: 13px; text-decoration: none; border-radius: 6px; padding: 2px 9px; border: 1px solid var(--line); }
+  .links a { color: var(--accent); }
+  .links .commit { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink); background: var(--code); }
+  .ownbox { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--bg); }
+  .ownbox .who { flex: 1; min-width: 200px; }
+  .ownbox .who b { display: flex; align-items: center; }
+  .ownbox .who small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   /* 카드의 위 띠·테두리에 워크스페이스 색을 입힌다. 배경은 --panel 그대로 둔다. --ws 는 render 가 카드마다 넣는다. */
   .card { border-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line));
     box-shadow: inset 0 4px 0 var(--ws, transparent); }
   .card-head { border-bottom-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
   .card .reply { border-top-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
-  .ws-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; line-height: 18px;
-    padding: 0 8px; border-radius: 99px; margin-right: 6px; background: var(--ws, var(--muted)); color: #fff; }
   /* ── Codex 사이드챗 ── 오른쪽 열의 목록 아래. */
   #side { flex: 1 1 0; min-height: max(220px, 45%); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line);
     border-radius: 12px; box-shadow: inset 0 3px 0 var(--codex); overflow: hidden; }
@@ -339,22 +535,56 @@
 <body>
 <div id="toast" hidden role="status"><div class="tt"></div><div class="tp"></div></div>
 <div class="page">
-  <div class="spacer"></div>
+  <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션을 카드로 엽니다(체크를 푼 워크스페이스도 열리지만 대기 순서에는 넣지 않습니다)">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div></nav>
   <div class="center">
-    <header>
+    <header class="qh">
       <h1>클큐</h1>
-      <span class="meta" id="meta"></span>
-      <button class="hbtn kbd-btn" id="newBtn" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N)">+ 새 세션 <kbd>⌃</kbd><kbd>N</kbd></button>
-      <button class="hbtn kbd-btn" id="resumeBtn" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume <kbd>⌃</kbd><kbd>R</kbd></button>
-      <button class="hbtn kbd-btn term-btn" id="termBtn" aria-pressed="false"
-        title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다">터미널 <span class="live" id="termLive" hidden></span><kbd>⌃</kbd><kbd>`</kbd></button>
-      <button class="hbtn kbd-btn" id="sideBtn" aria-pressed="false"
-        title="오른쪽 목록 아래에 Codex 사이드챗을 열고 닫습니다(⌃'). 클큐 서버가 띄운 Codex 와 대화합니다">Codex <kbd>⌃</kbd><kbd>'</kbd></button>
+      <div class="vtabs" role="tablist" aria-label="보기">
+        <button class="vtab" role="tab" id="tabQueue" aria-selected="true" type="button"
+          title="Claude 가 답을 마치고 내 답을 기다리는 세션을 하나씩 띄웁니다(⌃B 로 보기를 바꿉니다). 숫자는 답을 기다리는 세션 수입니다">답 기다리는 세션 <span class="cnt" id="qCount">0</span></button>
+        <button class="vtab" role="tab" id="tabBoard" aria-selected="false" type="button"
+          title="/taskboard 로 만든 작업 현황판을 봅니다(⌃B). 주황 숫자는 내 답이나 확인을 기다리는 작업 수입니다">작업 현황 <span class="turn" id="turnCount" hidden></span></button>
+      </div>
       <span class="err" id="err"></span>
       <span class="err" id="sendErr" title="누르면 지웁니다"></span>
+      <div class="actions">
+        <button class="hbtn" id="newBtn" type="button" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N)">+ 새 세션</button>
+        <button class="hbtn" id="resumeBtn" type="button" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume</button>
+        <button class="hbtn term-btn" id="termBtn" type="button" aria-pressed="false"
+          title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다">터미널 <span class="live" id="termLive" hidden></span></button>
+        <button class="hbtn" id="sideBtn" type="button" aria-pressed="false"
+          title="오른쪽 목록 아래에 Codex 사이드챗을 열고 닫습니다(⌃'). 클큐 서버가 띄운 Codex 와 대화합니다">Codex</button>
+        <button class="hbtn icon" id="kbdHelp" type="button" aria-expanded="false" aria-controls="kbdPop" aria-label="단축키 보기"
+          title="단축키 보기(⌃/)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg></button>
+      </div>
+      <div class="kbd-pop" id="kbdPop" hidden role="dialog" aria-label="단축키">
+        <div class="kh">답 쓰는 칸</div>
+        <div><span>보내기</span><kbd>Enter</kbd></div>
+        <div><span>보내고 이 카드에서 대기</span><kbd>⌥</kbd><kbd>Enter</kbd></div>
+        <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
+        <div><span>답 멈추기(답을 만드는 중인 세션)</span><kbd>Esc</kbd></div>
+        <div class="kh">카드와 대기 순서</div>
+        <div><span>dequeue</span><kbd>⌃</kbd><kbd>S</kbd></div>
+        <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
+        <div><span>대기 순서에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
+        <div><span>보기 바꾸기(답 기다리는 세션 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
+        <div class="kh">창과 패널</div>
+        <div><span>새 세션</span><kbd>⌃</kbd><kbd>N</kbd></div>
+        <div><span>resume</span><kbd>⌃</kbd><kbd>R</kbd></div>
+        <div><span>터미널 패널 열고 닫기</span><kbd>⌃</kbd><kbd>`</kbd></div>
+        <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
+        <div><span>Codex 사이드챗 열고 닫기</span><kbd>⌃</kbd><kbd>'</kbd></div>
+        <div><span>이 단축키 안내 열고 닫기</span><kbd>⌃</kbd><kbd>/</kbd></div>
+      </div>
     </header>
-    <div class="filters" id="filters"></div>
-    <div id="front" class="idle">불러오는 중…</div>
+    <div class="view" id="viewQueue">
+      <div class="filters" id="filters"></div>
+      <div id="front" class="idle">불러오는 중…</div>
+    </div>
+    <div class="view" id="viewBoard" hidden>
+      <div class="boards" id="boards" role="toolbar" aria-label="보드 고르기"></div>
+      <div class="bpanel" id="bpanel"></div>
+    </div>
   </div>
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
@@ -375,7 +605,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 카드 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 카드가 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -424,6 +654,10 @@ function wsColor(name) {
 const PURIFY = { ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i };
 // 지금 맨 앞에 붙든 세션 — 새 답이 와도 내가 처리할 때까지 바뀌지 않는다.
 let currentId = null;
+// 체크를 푼 워크스페이스의 세션을 이름으로 열었다 — 카드로는 띄우되 대기 순서(오른쪽 목록)에는 넣지 않는다.
+let outsideId = null;
+// HTML 에 글을 넣을 때 쓴다(작업 현황판·카드 머리의 작업 칩).
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // ── 큐 순서 ─────────────────────────────────────────────────
 // 모든 세션이 한 줄에 선다. 보내기·선택·dequeue 를 하면 그 세션은 줄 맨 뒤로 가고(moveToBack), 그때의 답을
 // 기억해 둔다(acted). 줄 앞은 두 묶음이 앞지른다 — ① 권한 확인·선택지 질문(blocked·waiting) ② 내가 마지막으로
@@ -458,9 +692,11 @@ function moveToBack(it) {
   saveJson(ORDER_KEY, queueOrder);
   saveJson(ACTED_KEY, Object.fromEntries(acted));
 }
-// 0: 권한 확인·선택지 질문 · 1: 손댄 뒤 새 답이 옴(손댄 적 없으면 답이 있음) · 2: 나머지
+// 0: 권한 확인·선택지 질문 · 1: 손댄 뒤 새 답이 옴(손댄 적 없으면 답이 있음), 손대지 않은 빈 세션 · 2: 나머지
 function tier(it) {
   if (it.state === "blocked" || it.state === "waiting") return 0;
+  // 첫 요청을 기다리는 빈 세션 — 손대기 전에는 앞에 서고, dequeue 하면 줄 순서를 따른다.
+  if (it.fresh) return acted.has(it.id) ? 2 : 1;
   if (!it.message) return 2;
   const s = acted.get(it.id);
   return s === undefined || s !== replySig(it.message) ? 1 : 2;
@@ -504,17 +740,17 @@ async function api(path, body) {
 function withSent(it) {
   const h = handled.get(it.id);
   if (!h || (it.updatedAt > h.updatedAt && (it.message !== h.message || it.state !== h.state))) return it;
-  return { ...it, state: "working", message: null, request: h.text };
+  return { ...it, state: "working", message: null, request: h.text, fresh: false };
 }
 
-function visible() {
-  return items
-    .filter((it) => !closed.has(it.id) && !excluded.has(it.workspace))
-    .map(withSent);
+// 닫지 않은 모든 세션(뺀 워크스페이스 포함). 대기 순서에 서는 것은 그 가운데 켜 둔 워크스페이스의 세션이다(render).
+function pool() {
+  return items.filter((it) => !closed.has(it.id)).map(withSent);
 }
 
 function ago(ms) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 10) return "방금";
   if (s < 60) return `${s}초 전`;
   if (s < 3600) return `${Math.round(s / 60)}분 전`;
   if (s < 86400) return `${Math.round(s / 3600)}시간 전`;
@@ -523,7 +759,6 @@ function ago(ms) {
 
 // 답을 기다리는 상태(큐). working 은 목록에만 보이고, 맨 앞 카드를 저절로 고를 때는 빠진다.
 const QUEUE_STATES = new Set(["done", "waiting", "blocked"]);
-const STATE_ORDER = ["done", "waiting", "blocked", "working"];
 // 맨 앞 카드를 다시 그릴지 가르는 값 — working 중에는 updatedAt 이 자주 바뀌어, 그걸로 가르면 쓰던 칸이 계속 새로 그려진다.
 let frontKey = "";
 // 카드를 그린 그 세션 — 입력 중에는 목록에서 빠져도 이걸로 카드를 그대로 둔다.
@@ -533,7 +768,7 @@ let frontItem = null;
 function cardKey(it) {
   const ch = it.choice;
   const choiceSig = ch ? `${ch.question}|${ch.options.map((o) => (o.current ? "*" : "") + o.label).join("|")}` : "";
-  return `${it.id}\n${it.state}\n${it.message ?? ""}\n${it.request ?? ""}\n${choiceSig}`;
+  return `${it.id}\n${it.state}\n${it.fresh ? "fresh" : ""}\n${it.message ?? ""}\n${it.request ?? ""}\n${choiceSig}`;
 }
 
 // 본문이 맨 아래에서 이만큼(px) 안쪽이면 맨 아래에 붙어 있다고 본다.
@@ -583,9 +818,12 @@ let loggedFront;
 let frozenKey = null;
 let lastPollErr = "";
 
+// 작업 현황 보기에 있었으면 답 기다리는 세션 보기로 돌아온다. 뺀 워크스페이스의 세션이면 카드로만 띄운다(outsideId).
 function selectRow(it, reason = "click") {
   selectReason = reason;
   currentId = it.id;
+  outsideId = excluded.has(it.workspace) ? it.id : null;
+  if (view !== "queue") setView("queue");
   render();
 }
 
@@ -602,21 +840,24 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
-  const all = visible();
+  const everyone = pool();
+  const all = everyone.filter((it) => !excluded.has(it.workspace));
   const q = all.filter((it) => QUEUE_STATES.has(it.state));
+  // 뺀 워크스페이스의 세션을 이름으로 열었으면(outsideId) 대기 순서 밖에서 찾는다.
+  const outside = (id) => (id && id === outsideId ? everyone.find((it) => it.id === id) : undefined);
   // 입력칸에 글이 있으면 카드를 바꾸지 않는다 — 다른 세션으로 넘어가지도, 새 내용으로 다시 그리지도 않는다.
   const typing = !!currentId && (!!(drafts.get(currentId) || "").trim() || !!attachments.get(currentId)?.length);
   // 제목을 고치는 중 — 카드를 다시 그리면 입력칸이 사라지니 입력 중일 때처럼 멈춘다.
   const renamingNow = !!renaming && renaming === currentId;
   // 지금 카드는 내가 넘기기 전까지 그대로 둔다(dequeue·보내기·닫기·목록 클릭만 바꾼다). 목록에서 빠져도
   // 그린 그대로(frontItem) 둔다. 카드가 비었을 때만 다음 세션을 고른다.
-  if (currentId && !all.some((it) => it.id === currentId) && frontItem?.id !== currentId) currentId = null;
+  if (currentId && !all.some((it) => it.id === currentId) && !outside(currentId) && frontItem?.id !== currentId) currentId = null;
   if (!currentId) {
     // 큐 순서(inQueueOrder)의 맨 앞. 대화 기록이 없는 세션은 보낼 수 없어 건너뛴다.
     const pick = inQueueOrder(all).find((it) => !it.noTranscript) ?? null;
     currentId = pick?.id ?? null;
   }
-  const live = all.find((it) => it.id === currentId);
+  const live = all.find((it) => it.id === currentId) ?? outside(currentId);
   const front = live ?? (frontItem?.id === currentId ? frontItem : null);
   if ((front?.id ?? null) !== loggedFront) {
     plog("front_change", {
@@ -628,14 +869,10 @@ function render() {
     loggedFront = front?.id ?? null;
     selectReason = null;
   }
-  // 상태는 Orca 값(agent list 의 state) 그대로 센다 — 카드 배지와 같은 이름.
-  const byState = STATE_ORDER
-    .map((st) => [st, all.filter((it) => it.state === st).length])
-    .filter(([st, n]) => n > 0 || st === "working")
-    .map(([st, n]) => `${st} ${n}`);
-  document.getElementById("meta").textContent = byState.join(" · ");
-  renderFilters();
+  renderFilters(everyone);
   document.title = q.length ? `(${q.length}) 클큐` : "클큐";
+  // 탭 배지 — 답을 기다리는 세션 수(done·waiting·blocked, 켜 둔 워크스페이스만).
+  document.getElementById("qCount").textContent = String(q.length);
 
   const frontEl = document.getElementById("front");
   if (front) frontEl.style.setProperty("--ws", wsColor(front.workspace));
@@ -696,6 +933,8 @@ function render() {
     frontEl.dataset.id = front.id;
     const html = front.message
       ? DOMPurify.sanitize(marked.parse(front.message), PURIFY)
+      // 첫 요청 없이 연 빈 세션 — 아래 입력칸에 첫 요청을 쓰면 Claude 가 시작한다(server.py fresh_session).
+      : front.fresh ? '<p class="empty-ask">첫 요청을 입력해 주세요.</p><p class="empty-sub"></p>'
       : `${front.state === "working" && front.request ? '<div class="req"><div class="req-label">내 요청</div><div class="req-body"></div></div>' : ""}<p class="empty-msg">${
           front.noTranscript ? "대화 기록이 없는 세션입니다. 터미널이 /resume 고르는 화면 같은 곳에 있을 수 있어, 여기서는 보내지 않습니다. 터미널에서 확인하세요."
           : front.state === "working" ? "답을 만드는 중입니다." : "마지막 답이 없습니다."}</p>`;
@@ -706,8 +945,9 @@ function render() {
     frontEl.innerHTML = `
       <div class="card-head">
         <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span></div>
+        <div class="owned"></div>
         <div class="acts">
-          <button class="deq" title="dequeue — 이 세션을 줄 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃S). 새 답이 오면 앞으로 앞지릅니다">dequeue ⌃S</button>
+          <button class="deq" title="dequeue — 이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃S). 새 답이 오면 다시 앞으로 옵니다">dequeue</button>
           <button class="x" title="세션 종료(터미널 닫기) — ⌃Q" aria-label="세션 종료">×</button>
         </div>
       </div>
@@ -720,8 +960,9 @@ function render() {
           : front.state === "blocked" ? "권한 확인을 기다리는 중입니다 — 터미널에서 답하세요"
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
+          : front.fresh ? "첫 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)"
           : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><span><kbd>Enter</kbd>보내기</span><span><kbd>⌥</kbd><kbd>Enter</kbd>보내고 여기서 대기</span><span><kbd>Shift</kbd><kbd>Enter</kbd>줄바꿈</span><span><kbd>Esc</kbd>답 멈추기</span><span><kbd>⌃</kbd><kbd>S</kbd>dequeue</span><span><kbd>⌃</kbd><kbd>Q</kbd>세션 종료</span><span><kbd>⌃</kbd><kbd>1–9</kbd>목록 고르기(터미널이 열려 있으면 셸 탭)</span><span><kbd>⌃</kbd><kbd>N</kbd>새 세션</span><span><kbd>⌃</kbd><kbd>R</kbd>resume</span><span><kbd>⌃</kbd><kbd>&#96;</kbd>터미널</span><span><kbd>⌃</kbd><kbd>'</kbd>Codex 사이드챗</span><span class="keys-toggle"><kbd>⌃</kbd><kbd>/</kbd>단축키 안내 보이기·숨기기</span></span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -735,6 +976,8 @@ function render() {
     });
     const reqBody = frontEl.querySelector(".req-body");
     if (reqBody) reqBody.textContent = front.request;
+    const freshSub = frontEl.querySelector(".empty-sub");
+    if (freshSub) freshSub.textContent = `${front.workspace} 의 빈 세션입니다. 아래에 쓰고 Enter 를 누르면 Claude 가 시작합니다.`;
     frontEl.querySelector(".where").textContent = ago(front.updatedAt);
     const ta = frontEl.querySelector("textarea");
     // blocked 는 권한 확인 창이 떠 있는 상태라, Enter 가 그 창의 선택지를 누를 수 있어 막는다.
@@ -784,72 +1027,107 @@ function render() {
     if (tEl) markRenamable(tEl, items.find((x) => x.id === front.id) ?? front);
     // 제목 앞 상태 점도 카드가 멈춰 있어도 지금 상태를 따른다 — working 이면 깜빡인다.
     const dotEl = frontEl.querySelector(".card-head .st-dot");
-    if (dotEl) dotEl.className = `st-dot ${(live ?? front).state}`;
+    if (dotEl) dotEl.className = `st-dot ${dotClass(live ?? front)}`;
   }
+  // 카드 머리의 작업 칩(이 세션이 담당한 내 차례 작업) — 작업 현황판이 바뀌면 카드를 다시 그리지 않고 칩만 고친다.
+  if (!leaving && front && frontEl.dataset.id === front.id) fillOwned(frontEl, live ?? front);
 
+  renderList(all);
+  refreshBoardView();
+}
+
+// 상태 점의 모양 — 빈 세션(fresh)은 done 이지만 빈 동그라미로 그린다.
+function dotClass(it) {
+  return it.fresh ? "fresh" : it.state;
+}
+const DOT_TITLE = { done: "done — 답을 마쳤습니다", waiting: "waiting — 선택지 질문 창이 떠 있습니다", blocked: "blocked — 권한 확인을 기다립니다", working: "working — 답을 만드는 중입니다" };
+
+// 오른쪽 「대기 순서」 — 켜 둔 워크스페이스의 세션을 대기 순서(inQueueOrder)대로. 가운데 카드의 세션도 남기고 흰 바탕으로만 표시한다.
+// 폴링(2초)마다 다시 만들면 마우스·키보드 포커스가 풀리므로, 줄의 짜임이 바뀔 때만 다시 만든다(listSig).
+// 「n초 전」 같은 시각 글은 짜임에 넣지 않고 그 자리에서 고친다(tailOf).
+let listSig = "";
+function renderList(all) {
   const nextEl = document.getElementById("next");
+  const list = inQueueOrder(all);
+  const flags = (it) =>
+    (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
+    (hasNewReply(it) ? " · 새 답" : "");
+  const tailOf = (it) => `· ${ago(it.updatedAt)}${flags(it)}`;
+  const isCur = (it) => view === "queue" && it.id === currentId;
+  const sig = list
+    .map((it) => [it.id, titleOf(it), dotClass(it), it.workspace, wsColor(it.workspace), flags(it), isCur(it), !!it.handle].join("\u0001"))
+    .join("\u0002");
+  if (sig === listSig && nextEl.childElementCount) {
+    // 그대로 둔 줄에 최신 세션 값을 다시 이어 두고(⌃1–9 가 이 값을 쓴다) 시각 글만 고친다.
+    const rows = [...nextEl.querySelectorAll(".row")];
+    rowOrder = list.map((it, i) => ({ it, row: rows[i] }));
+    rowOrder.forEach(({ it, row }) => {
+      const tail = row?.querySelector(".sub .tail");
+      if (tail && tail.textContent !== tailOf(it)) tail.textContent = tailOf(it);
+    });
+    return;
+  }
+  listSig = sig;
   nextEl.innerHTML = "";
   rowOrder = [];
-  const groups = [
-    // 가운데 카드의 세션도 목록에 남긴다(강조) — 빼면 그 묶음이 「없음」으로 보여 세션이 사라진 것 같다.
-    ["큐 — 급한 창·새 답이 앞으로, 보낸 세션은 맨 뒤로", inQueueOrder(all)],
-  ];
-  for (const [heading, list] of groups) {
-    const h = document.createElement("h2");
-    h.textContent = heading;
-    nextEl.appendChild(h);
-    if (!list.length) {
-      const none = document.createElement("div");
-      none.className = "none";
-      none.textContent = "없음";
-      nextEl.appendChild(none);
-    }
-    for (const it of list) {
-      const row = document.createElement("div");
-      row.className = it.id === currentId ? "row current" : "row";
-      row.innerHTML = `<span class="ws-tag"></span><div class="txt"><div class="nt"></div><div class="sub"></div></div>`;
-      row.style.setProperty("--ws", wsColor(it.workspace));
-      const tag = row.querySelector(".ws-tag");
-      tag.textContent = it.workspace;
-      tag.title = `워크스페이스 ${it.workspace}`;
-      const dot = document.createElement("span");
-      dot.className = `st-dot ${it.state}`;
-      dot.title = it.state;
-      row.querySelector(".nt").append(dot, titleOf(it));
-      row.querySelector(".nt").title = `${it.workspace} · ${titleOf(it)}`;
-      const replied =
-        (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
-        (hasNewReply(it) ? " · 새 답" : "");
-      const sub = row.querySelector(".sub");
-      sub.textContent = `${ago(it.updatedAt)}${replied}`;
-      // done·working 은 제목 앞 점(st-dot)으로만 보인다. 내가 터미널에서 답해야 하는 waiting·blocked 는 배지로도 남긴다.
-      if (it.state === "waiting" || it.state === "blocked") {
-        const badge = document.createElement("span");
-        badge.className = `badge ${it.state}`;
-        badge.textContent = it.state;
-        sub.prepend(badge);
-      }
-      // 가운데 카드에 띄운 세션 — 내가 지금 답하고 있는 세션이라는 표시. 칩·시각 줄과 섞여 줄이 깨지지 않게 따로 한 줄.
-      if (it.id === currentId) {
-        const now = document.createElement("div");
-        now.className = "now";
-        now.textContent = "지금 답변 중";
-        row.querySelector(".txt").appendChild(now);
-      }
-      row.addEventListener("click", () => selectRow(it));
-      rowOrder.push({ it, row });
-      nextEl.appendChild(row);
-    }
+  const h = document.createElement("h2");
+  h.textContent = "대기 순서";
+  h.title = "급한 창(권한 확인·선택지 질문)과 새 답이 온 세션, 첫 요청을 기다리는 빈 세션이 앞에 오고, 답을 보내거나 dequeue 한 세션은 맨 뒤로 갑니다. 지금 카드에 띄운 세션은 흰 바탕으로 표시합니다";
+  nextEl.appendChild(h);
+  if (!list.length) {
+    const none = document.createElement("div");
+    none.className = "none";
+    none.textContent = "없음";
+    nextEl.appendChild(none);
   }
-  // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도).
-  rowOrder.forEach(({ row }, i) => {
-    const last = i === rowOrder.length - 1;
+  const latest = (id) => pool().find((x) => x.id === id);
+  list.forEach((it, i) => {
+    const row = document.createElement("div");
+    row.className = isCur(it) ? "row current" : "row";
+    if (isCur(it)) row.setAttribute("aria-current", "true");
+    row.dataset.id = it.id;
+    row.style.setProperty("--ws", wsColor(it.workspace));
+    row.innerHTML = '<div class="txt"><div class="nt"></div><div class="sub"><span class="wsd"></span><span class="wsn"></span><span class="tail"></span></div></div><span class="rend"><span class="key"></span></span>';
+    const dot = document.createElement("span");
+    dot.className = `st-dot ${dotClass(it)}`;
+    dot.title = it.fresh ? "첫 요청을 기다리는 빈 세션입니다" : DOT_TITLE[it.state] || it.state;
+    row.querySelector(".nt").append(dot, titleOf(it));
+    const sub = row.querySelector(".sub");
+    sub.querySelector(".wsn").textContent = it.workspace;
+    sub.querySelector(".tail").textContent = tailOf(it);
+    // done·working 은 제목 앞 점(st-dot)으로만 보인다. 내가 터미널에서 답해야 하는 waiting·blocked 는 배지로도 남긴다.
+    if (it.state === "waiting" || it.state === "blocked") {
+      const badge = document.createElement("span");
+      badge.className = `badge ${it.state}`;
+      badge.textContent = it.state;
+      sub.prepend(badge);
+    }
+    // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도).
+    const last = i === list.length - 1;
     const label = i < 8 ? `⌃${i + 1}` : last ? "⌃9" : "";
-    if (!label) return;
-    const key = document.createElement("span");
-    key.className = "key";
-    key.textContent = last && i < 8 ? `${label} ⌃9` : label;
-    row.appendChild(key);
+    const keyText = last && i < 8 ? `${label} ⌃9` : label;
+    row.querySelector(".key").textContent = keyText;
+    row.title = keyText ? `${titleOf(it)} — ${keyText.replace(" ", "·")} 로도 고를 수 있습니다` : titleOf(it);
+    // 세션 종료(×) — 마우스를 올리거나 키보드 포커스가 오면 단축키 자리에 나온다. 카드 머리 × · ⌃Q 와 같다(확인 창 없음).
+    if (it.handle) {
+      const rx = document.createElement("button");
+      rx.type = "button";
+      rx.className = "rx";
+      rx.textContent = "×";
+      rx.title = "세션 종료(터미널 닫기)";
+      rx.setAttribute("aria-label", `${titleOf(it)} 세션 종료`);
+      rx.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const now = latest(it.id);
+        if (!now) return;
+        plog("list_close_clicked", { id: now.id.slice(0, 8), title: now.title });
+        void act("close", now);
+      });
+      row.querySelector(".rend").appendChild(rx);
+    }
+    row.addEventListener("click", () => selectRow(latest(it.id) ?? it));
+    rowOrder.push({ it, row });
+    nextEl.appendChild(row);
   });
 }
 
@@ -887,38 +1165,91 @@ function fillChoice(frontEl, front, ch) {
   }
 }
 
-function renderFilters() {
-  const el = document.getElementById("filters");
-  el.innerHTML = "";
-  for (const w of workspaces) {
-    const on = !excluded.has(w.name);
+// 워크스페이스 고르기 — 넓은 화면은 왼쪽 열의 세로 목록(#wsnav), 1240px 아래는 카드 위 알약 줄(#filters).
+// 둘 다 같은 excluded 를 켜고 끈다. 폴링마다 다시 만들면 포커스·마우스 올림이 풀리므로 보이는 값이 바뀔 때만 다시 만든다.
+let wsSig = "";
+function wsTip(name, on) {
+  return on ? `${name} 세션을 대기 순서에 넣는 중입니다. 누르면 뺍니다` : `${name} 세션을 대기 순서에서 뺐습니다. 누르면 다시 넣습니다`;
+}
+function toggleWorkspace(name) {
+  if (excluded.has(name)) excluded.delete(name);
+  else excluded.add(name);
+  saveExcluded();
+  plog("workspace_toggle", { workspace: name, on: !excluded.has(name) });
+  render();
+}
+// 그 워크스페이스에서 대기 순서(오른쪽 목록과 같은 정렬)의 맨 앞 세션. 뺀 워크스페이스도 같은 정렬로 고른다.
+// 카드가 저절로 고를 때처럼 대화 기록이 없는 세션은 뒤로 미루고, 그런 세션만 있으면 그것을 연다.
+function topSessionOf(name, everyone) {
+  const list = inQueueOrder(everyone.filter((it) => it.workspace === name));
+  return list.find((it) => !it.noTranscript) ?? list[0] ?? null;
+}
+function renderFilters(everyone) {
+  const rows = workspaces.map((w) => ({ w, on: !excluded.has(w.name), top: topSessionOf(w.name, everyone) }));
+  const sig = JSON.stringify(rows.map(({ w, on, top }) => [w.name, on, wsColor(w.name), w.repoPath ?? null, top?.id ?? null, top ? titleOf(top) : null]));
+  if (sig === wsSig) return;
+  wsSig = sig;
+  const pills = document.getElementById("filters");
+  const nav = document.getElementById("wsnav");
+  pills.innerHTML = "";
+  nav.innerHTML = "";
+  const check = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>';
+  for (const { w, on, top } of rows) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ws-pill";
     btn.style.setProperty("--ws", wsColor(w.name));
     btn.setAttribute("aria-pressed", String(on));
-    btn.title = on ? `${w.name} — 큐에 넣는 중입니다. 누르면 이 워크스페이스 세션을 큐에서 뺍니다` : `${w.name} — 큐에서 빼 둔 상태입니다. 누르면 다시 넣습니다`;
-    btn.innerHTML = '<span class="nm"></span>';
+    btn.title = wsTip(w.name, on);
+    btn.innerHTML = '<span class="dot"></span><span class="nm"></span>';
     btn.querySelector(".nm").textContent = w.name;
-    btn.addEventListener("click", () => {
-      if (on) excluded.add(w.name);
-      else excluded.delete(w.name);
-      saveExcluded();
-      render();
+    btn.addEventListener("click", () => toggleWorkspace(w.name));
+    pills.appendChild(btn);
+
+    const row = document.createElement("div");
+    row.className = on ? "ws-row" : "ws-row off";
+    row.style.setProperty("--ws", wsColor(w.name));
+    row.innerHTML = `<button type="button" class="ws-check" role="checkbox">${check}</button><button type="button" class="ws-item"><span class="nm"></span></button><span class="ws-acts"><button type="button" class="ws-act ws-res">↺</button><button type="button" class="ws-act ws-new">+</button></span>`;
+    const box = row.querySelector(".ws-check");
+    box.setAttribute("aria-checked", String(on));
+    box.setAttribute("aria-label", `${w.name} 대기 순서에 넣기`);
+    box.title = wsTip(w.name, on);
+    box.addEventListener("click", () => toggleWorkspace(w.name));
+    const item = row.querySelector(".ws-item");
+    item.querySelector(".nm").textContent = w.name;
+    item.title = top
+      ? `${w.name} 세션 가운데 대기 순서 맨 앞인 「${titleOf(top)}」을 엽니다${on ? "" : ". 대기 순서에는 넣지 않습니다"}`
+      : `${w.name} 에는 지금 열린 세션이 없습니다`;
+    item.addEventListener("click", () => {
+      const now = topSessionOf(w.name, pool());
+      if (!now) {
+        flash(`${w.name} 에는 지금 열린 세션이 없습니다. 「+」로 새 세션을 열 수 있습니다.`);
+        return;
+      }
+      selectRow(now, "workspace_name");
     });
-    el.appendChild(btn);
+    const res = row.querySelector(".ws-res");
+    res.title = `${w.name} 의 지난 세션을 골라 이어 엽니다`;
+    res.setAttribute("aria-label", res.title);
+    res.addEventListener("click", () => openResume(w.repoPath ?? null));
+    const add = row.querySelector(".ws-new");
+    add.title = `${w.name} 에서 새 Claude 세션을 엽니다 — 첫 요청을 쓰는 창이 뜹니다`;
+    add.setAttribute("aria-label", `${w.name} 에서 새 세션`);
+    add.addEventListener("click", () => openNewSession(w.repoPath ?? null));
+    nav.appendChild(row);
   }
 }
 
-// 답 속 링크 — file: 은 서버가 macOS open 으로 열고(브라우저는 http 페이지에서 file: 로 못 넘어간다),
+// 답 속 링크와 작업 상세의 문서 링크 — file: 은 서버가 macOS open 으로 열고(브라우저는 http 페이지에서 file: 로 못 넘어간다),
 // 웹 주소는 새 탭으로 연다.
 document.addEventListener("click", (e) => {
-  const a = e.target.closest("#front .body a[href], #sideMsgs a[href]");
+  const a = e.target.closest("#front .body a[href], #sideMsgs a[href], #panel .links a[href]");
   if (!a) return;
   const href = a.getAttribute("href");
   if (href.startsWith("file:")) {
     e.preventDefault();
-    api("/api/open", { url: href }).catch((err) => setStatus(`열지 못함: ${err.message}`));
+    const inPanel = !!a.closest("#panel");
+    api("/api/open", { url: href }).catch((err) => (inPanel ? flash(`열지 못함: ${err.message}`) : setStatus(`열지 못함: ${err.message}`)));
   } else if (/^https?:/i.test(href)) {
     e.preventDefault();
     window.open(href, "_blank", "noopener");
@@ -1168,6 +1499,7 @@ function setStatus(text) {
 // 맨 앞 카드를 비우고 다음 세션을 그린다.
 function moveOn() {
   currentId = null;
+  outsideId = null;
   frontKey = "";
   frontItem = null;
   document.getElementById("front").dataset.id = "";
@@ -1212,21 +1544,32 @@ function dequeue() {
 }
 
 // ⌃Q — 지금 카드의 세션을 종료한다(× 버튼과 같다). 새 세션·resume 창이 열려 있으면 하지 않는다.
-// 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 document.addEventListener("keydown", (e) => {
   if (e.code !== "KeyQ" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
-  if (leaving || !frontItem || frontItem.id !== currentId) return;
+  if (view !== "queue" || leaving || !frontItem || frontItem.id !== currentId) return;
   void act("close", frontItem);
 });
 
-// ⌃/ — 단축키 안내 줄을 보이거나 숨긴다. 고른 상태는 브라우저에 기억한다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
-const KEYS_HIDDEN_KEY = "claude-queue:keys-hidden";
-document.documentElement.classList.toggle("keys-hidden", loadJson(KEYS_HIDDEN_KEY, false) === true);
+// 단축키 안내 — 머리 줄의 키보드 단추나 ⌃/ 로 열고 닫는다. 바깥을 누르거나 Esc 로도 닫힌다.
+// ⌃/ 는 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+const kbdPop = document.getElementById("kbdPop");
+const kbdHelp = document.getElementById("kbdHelp");
+function setKbdPop(open) {
+  kbdPop.hidden = !open;
+  kbdHelp.setAttribute("aria-expanded", String(open));
+}
+kbdHelp.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setKbdPop(kbdPop.hidden);
+});
+kbdPop.addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("click", () => { if (!kbdPop.hidden) setKbdPop(false); });
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Slash" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
   e.preventDefault();
-  saveJson(KEYS_HIDDEN_KEY, document.documentElement.classList.toggle("keys-hidden"));
+  setKbdPop(kbdPop.hidden);
 });
 
 // Esc — 지금 카드 세션이 만들던 답을 멈춘다(터미널에서 Esc 를 누른 것과 같다). 한글 조합 중에 누른 Esc 는
@@ -1234,9 +1577,11 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
-  // 새 세션·resume 창이 열려 있으면 Esc 는 그 창을 닫는다.
-  if (panelOpen()) closePanel();
-  else void interrupt();
+  // 단축키 안내가 열려 있으면 그것을, 새 세션·resume·작업 상세 창이 열려 있으면 그 창을 닫는다.
+  // 작업 현황 보기에서는 카드가 안 보이므로 답을 멈추지 않는다.
+  if (!kbdPop.hidden) setKbdPop(false);
+  else if (panelOpen()) closePanel();
+  else if (view === "queue") void interrupt();
 });
 
 // 카드 본문에서 글을 끌어 고르면, 손을 뗀 순간 고른 글을 클립보드에 복사하고 입력칸으로 포커스를 옮긴다(Orca 처럼).
@@ -1269,11 +1614,20 @@ document.addEventListener("keydown", (e) => {
   document.getElementById(id).click();
 });
 
-// ⌃S — dequeue. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// ⌃S — dequeue. 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 document.addEventListener("keydown", (e) => {
   if (e.code !== "KeyS" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
-  dequeue();
+  if (view === "queue") dequeue();
+});
+
+// ⌃B — 보기 바꾸기(답 기다리는 세션 ↔ 작업 현황). 터미널에 포커스가 있으면 이 키는 셸로 간다(readline 의 한 글자 뒤로,
+// tmux 의 접두 키) — 터미널 패널이 키를 여기로 넘기지 않는다(termEl 의 stopPropagation).
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyB" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  plog("shortcut_view", { to: view === "board" ? "queue" : "board" });
+  setView(view === "board" ? "queue" : "board");
 });
 
 // 답 멈추기 — working 세션의 터미널에 Esc 하나를 보낸다(서버 /api/interrupt). done 세션에는 보내지 않는다.
@@ -1303,11 +1657,13 @@ async function interrupt() {
 // 보내기·닫기 — 서버 응답을 기다리지 않고 다음 세션으로 넘어간다(넘어가기 전 전환은 leave). 실패하면 머리줄에 알리고,
 // 그 세션을 큐로 되돌린다(보내기는 쓴 답도 되살린다). stay(⌥Enter)면 넘어가지 않고 이 카드를 working 으로 다시 그려
 // 그 자리에서 답을 기다린다 — 줄 순서는 보낸 것과 같게 맨 뒤로 보내 두므로, 다른 세션으로 옮기면 이 세션은 뒤에 선다.
+// 목록 줄의 × 로 카드에 없는 세션을 닫으면 카드는 그대로 두고 목록에서만 뺀다(onFront false).
 async function act(kind, it, text, n, { stay = false } = {}) {
   if (pending.has(it.id) || !it.handle) return;
   const images = kind === "send" ? (attachments.get(it.id) || []).map((a) => a.path) : [];
   if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
   if (kind === "choose" && (!it.choice?.answerable || !text?.trim())) return;
+  const onFront = it.id === currentId;
   pending.add(it.id);
   if (kind !== "close") moveToBack(it);
   if (kind === "close") closed.add(it.id);
@@ -1325,6 +1681,8 @@ async function act(kind, it, text, n, { stay = false } = {}) {
     frontKey = "";
     render();
     setStatus("보냈습니다 — 이 카드에서 답을 기다립니다 (⌃S 로 넘기기 · Esc 로 답 멈추기)");
+  } else if (!onFront) {
+    render();
   } else {
     selectReason = `after_${kind}`;
     leave(kind);
@@ -1340,34 +1698,42 @@ async function act(kind, it, text, n, { stay = false } = {}) {
       if (savedAtts.length && !attachments.get(it.id)?.length) attachments.set(it.id, savedAtts);
     }
     plog(`${kind}_failed`, { id: it.id.slice(0, 8), title: it.title, error: e.message });
-    document.getElementById("sendErr").textContent =
-      `「${it.title}」 ${{ send: "보내기", close: "닫기", choose: "선택" }[kind]} 실패: ${e.message}`;
+    setErr("sendErr", `「${it.title}」 ${{ send: "보내기", close: "닫기", choose: "선택" }[kind]} 실패: ${e.message}`);
     render();
   } finally {
     pending.delete(it.id);
   }
 }
 
-document.getElementById("sendErr").addEventListener("click", (e) => {
-  e.currentTarget.textContent = "";
-});
+// 머리 줄의 오류 글 — 한 줄에 다 안 들어가면 말줄임으로 자르고, 전체 글은 툴팁에 둔다.
+function setErr(id, text) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.title = text ? (id === "sendErr" ? `${text} — 누르면 지웁니다` : text) : "";
+}
+document.getElementById("sendErr").addEventListener("click", () => setErr("sendErr", ""));
 
+// 폴링 — 세션 목록(/api/queue)과 작업 현황판 요약(/api/taskboards)을 함께 받는다. 탭 배지·카드 머리의 작업 칩은
+// 작업 현황 탭을 열지 않아도 늘 맞아야 해서 요약은 늘 받는다. 요약을 못 읽어도 세션 목록은 그대로 그린다.
 async function poll() {
+  const boardsReq = api("/api/taskboards").then(applyBoards, boardsFailed);
   try {
     const data = await api("/api/queue");
     items = data.items;
     workspaces = data.workspaces || [];
     assignWsColors([...workspaces.map((w) => w.name), ...items.map((it) => it.workspace)]);
     syncOrder(items);
-    document.getElementById("err").textContent = "";
+    loaded = true;
+    setErr("err", "");
     if (lastPollErr) plog("poll_recovered", { after: lastPollErr });
     lastPollErr = "";
     render();
   } catch (e) {
-    document.getElementById("err").textContent = `목록을 못 읽음: ${e.message}`;
+    setErr("err", `목록을 못 읽음: ${e.message}`);
     if (e.message !== lastPollErr) plog("poll_error", { error: e.message });
     lastPollErr = e.message;
   }
+  await boardsReq;
   setTimeout(poll, POLL_MS);
 }
 
@@ -1378,7 +1744,10 @@ function panelOpen() {
 }
 function closePanel() {
   document.getElementById("panelBg").hidden = true;
-  document.getElementById("panel").innerHTML = "";
+  const panel = document.getElementById("panel");
+  panel.innerHTML = "";
+  panel.className = "panel";
+  panel.style.removeProperty("--sc");
 }
 function flash(text) {
   const el = document.getElementById("flash");
@@ -1386,11 +1755,14 @@ function flash(text) {
   clearTimeout(flash.timer);
   flash.timer = setTimeout(() => (el.textContent = ""), 6000);
 }
-function openPanel(build) {
+function openPanel(build, cls = "") {
   const bg = document.getElementById("panelBg");
   const panel = document.getElementById("panel");
   panel.innerHTML = "";
+  panel.className = cls ? `panel ${cls}` : "panel";
+  panel.style.removeProperty("--sc");
   bg.hidden = false;
+  setKbdPop(false);
   build(panel);
 }
 document.getElementById("panelBg").addEventListener("click", (e) => {
@@ -1398,14 +1770,16 @@ document.getElementById("panelBg").addEventListener("click", (e) => {
 });
 
 // 새 세션 — 프로젝트를 고르고 첫 요청(비워도 됨)을 쓴 뒤 연다(서버 /api/launch → orca agent launch).
-document.getElementById("newBtn").addEventListener("click", () =>
+// 머리 줄 단추는 지난번에 연 프로젝트를, 왼쪽 워크스페이스의 「+」는 그 워크스페이스의 프로젝트(preferPath)를 골라 둔 채 연다.
+document.getElementById("newBtn").addEventListener("click", () => openNewSession(null));
+function openNewSession(preferPath) {
   openPanel(async (panel) => {
     panel.innerHTML = `
       <h2>새 세션</h2>
       <div class="row2"><span>프로젝트</span><select></select></div>
-      <textarea placeholder="첫 요청 — 비우면 빈 세션을 엽니다 (⌘/Ctrl+Enter 로 열기 · 이미지는 붙여넣기·끌어다 놓기도 됩니다)"></textarea>
+      <textarea placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
       <div class="atts"></div>
-      <div class="row2"><button class="go">열기</button><label class="attach-btn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg"></span></div>`;
+      <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg"></span></div>`;
     const select = panel.querySelector("select");
     const ta = panel.querySelector("textarea");
     const go = panel.querySelector(".go");
@@ -1414,11 +1788,12 @@ document.getElementById("newBtn").addEventListener("click", () =>
       const { repos } = await api("/api/repos");
       let last = "";
       try { last = localStorage.getItem(LAST_REPO_KEY) || ""; } catch {}
+      const want = preferPath && repos.some((r) => r.path === preferPath) ? preferPath : last;
       for (const r of repos) {
         const o = document.createElement("option");
         o.value = r.path;
         o.textContent = r.name;
-        o.selected = r.path === last;
+        o.selected = r.path === want;
         select.appendChild(o);
       }
     } catch (e) {
@@ -1499,11 +1874,14 @@ document.getElementById("newBtn").addEventListener("click", () =>
         void submit();
       }
     });
-  }),
-);
+  });
+}
 
 // resume — 지난 세션을 최신순으로, 프로젝트 칩으로 걸러 고른다(서버 /api/resumable · /api/resume).
-document.getElementById("resumeBtn").addEventListener("click", () =>
+// 머리 줄 단추는 「전체」로, 왼쪽 워크스페이스의 resume 단추는 그 워크스페이스의 프로젝트(preferPath) 칩을 골라 둔 채 연다.
+// 칩 이름은 프로젝트 이름(project)이고 워크스페이스 이름과 다를 수 있어, 프로젝트 폴더(projectPath)로 맞춘다. 맞는 칩이 없으면 「전체」.
+document.getElementById("resumeBtn").addEventListener("click", () => openResume(null));
+function openResume(preferPath) {
   openPanel(async (panel) => {
     panel.innerHTML = `<h2>resume — 지난 세션(최신순)</h2><div class="rchips"></div><div class="msg">불러오는 중…</div><div class="rlist"></div>`;
     const msg = panel.querySelector(".msg");
@@ -1516,7 +1894,8 @@ document.getElementById("resumeBtn").addEventListener("click", () =>
       msg.className = "msg bad";
       return;
     }
-    let filter = null;
+    const hit = preferPath ? sessions.find((x) => x.projectPath === preferPath) : null;
+    let filter = hit?.project ?? null;
     const chips = panel.querySelector(".rchips");
     const list = panel.querySelector(".rlist");
     const projects = [...new Set(sessions.map((x) => x.project))];
@@ -1568,8 +1947,8 @@ document.getElementById("resumeBtn").addEventListener("click", () =>
     }
     drawChips();
     drawList();
-  }),
-);
+  });
+}
 
 
 // ── 이미지 첨부 ───────────────────────────────────────────────
@@ -1657,6 +2036,392 @@ function wireAttachments(frontEl, front, ta) {
     e.preventDefault();
     void addImages(frontItem, files, box);
   });
+}
+
+// ── 보기 전환과 작업 현황 ─────────────────────────────────────
+// 머리 줄의 두 탭 — 「답 기다리는 세션」(카드, #viewQueue)과 「작업 현황」(#viewBoard). 고른 탭과 보드는 브라우저에 기억한다.
+// 작업 현황은 /taskboard 스킬이 쓰는 보드 파일을 서버가 읽어 준 것(/api/taskboards)을 그리기만 한다 — 쓰는 길은 없다.
+// 작업 상태는 담당 세션이 스킬로 바꾸고, 여기서는 담당 세션을 열거나(selectRow) 닫힌 담당 세션을 이어 연다(/api/resume).
+const VIEW_KEY = "claude-queue:view";
+const BOARD_KEY = "claude-queue:board";
+const MINE = "__mine";  // 「내 차례 모아 보기」
+let view = loadJson(VIEW_KEY, "queue") === "board" ? "board" : "queue";
+let boardSel = (() => { const v = loadJson(BOARD_KEY, MINE); return typeof v === "string" && v ? v : MINE; })();
+let loaded = false;          // 세션 목록을 한 번이라도 받았는가
+let boardSummary = null;     // /api/taskboards 의 boards — 아직 못 받았으면 null
+let boardsErr = "";
+const boardFull = new Map();     // 보드 id → { rev, data } — 그 보드 전체(/api/taskboards/<id>)
+const boardLoading = new Map();  // 보드 id → 받는 중인 요청
+const boardLoadErr = new Map();  // 보드 id → { rev, msg } — 못 받은 이유(같은 rev 로는 다시 받지 않는다)
+let boardDrawn = "";
+const TASK_STATES = ["todo", "wait", "doing", "ask", "check", "done"];
+const LABEL = { todo: "대기", wait: "앞 작업 기다림", doing: "진행 중", ask: "답 필요", check: "확인 필요", done: "완료" };
+// 상태 색 — 내 차례(답 필요·확인 필요)는 주황 하나, 진행 중은 일하는 세션의 초록, 나머지는 회색. 둘은 글자(배지)로 가른다.
+const SCOLOR = { todo: "var(--muted)", wait: "var(--muted)", doing: "var(--shortly)", ask: "var(--turn)", check: "var(--turn)", done: "var(--muted)" };
+const scolor = (st) => SCOLOR[st] || "var(--muted)";
+const label = (st) => LABEL[st] || st || "";
+const ENDED_MS = 3 * 86400e3;  // 다 끝났고 이만큼 안 바뀐 보드는 알약 줄 끝으로 보내고 흐리게 그린다
+
+function applyView() {
+  document.documentElement.dataset.view = view;
+  document.getElementById("tabQueue").setAttribute("aria-selected", String(view === "queue"));
+  document.getElementById("tabBoard").setAttribute("aria-selected", String(view === "board"));
+  document.getElementById("viewQueue").hidden = view !== "queue";
+  document.getElementById("viewBoard").hidden = view !== "board";
+  boardDrawn = "";
+}
+function setView(v) {
+  const next = v === "board" ? "board" : "queue";
+  if (next !== view) plog("view", { to: next });
+  view = next;
+  saveJson(VIEW_KEY, view);
+  applyView();
+  if (loaded) render();
+  else refreshBoardView();
+  if (view === "queue" && !termHasFocus() && !panelOpen()) document.querySelector("#front textarea:not(:disabled)")?.focus();
+}
+document.getElementById("tabQueue").addEventListener("click", () => setView("queue"));
+document.getElementById("tabBoard").addEventListener("click", () => setView("board"));
+applyView();
+
+function agoIso(s) {
+  const t = Date.parse(s ?? "");
+  return Number.isFinite(t) ? ago(t) : "";
+}
+// 작업 현황의 「n분 전」 — 보드를 다시 그리지 않고 refreshBoardView 가 그 자리에서 고친다(data-ts).
+const agoSpan = (s) => `<span data-ts="${esc(s ?? "")}">${esc(agoIso(s))}</span>`;
+const boardRev = (b) => b?.rev ?? b?.updated_at ?? "";
+const summaryOf = (id) => boardSummary?.find((b) => b.id === id) ?? null;
+const turnCountOf = (b) => (b.counts?.ask || 0) + (b.counts?.check || 0);
+const totalOf = (b) => TASK_STATES.reduce((n, s) => n + (b.counts?.[s] || 0), 0);
+const endedBoard = (b) => (b.counts?.done || 0) === totalOf(b) && Date.now() - Date.parse(b.updated_at ?? "") > ENDED_MS;
+// 내 차례가 있는 보드 먼저, 그다음 최근에 바뀐 보드. 다 끝났고 3일 넘게 안 바뀐 보드는 맨 뒤.
+function sortedBoards() {
+  const at = (b) => Date.parse(b.updated_at ?? "") || 0;
+  return [...(boardSummary || [])].sort((a, b) =>
+    endedBoard(a) - endedBoard(b) || (turnCountOf(b) > 0) - (turnCountOf(a) > 0) || at(b) - at(a));
+}
+
+function applyBoards(data) {
+  boardSummary = Array.isArray(data?.boards) ? data.boards : [];
+  boardsErr = "";
+  const n = boardSummary.reduce((k, b) => k + turnCountOf(b), 0);
+  const tc = document.getElementById("turnCount");
+  tc.hidden = !n;
+  tc.textContent = `내 차례 ${n}`;
+  const frontEl = document.getElementById("front");
+  if (!leaving && frontItem && frontEl.dataset.id === frontItem.id) fillOwned(frontEl, items.find((x) => x.id === frontItem.id) ?? frontItem);
+  refreshBoardView();
+}
+function boardsFailed(e) {
+  if (e.message !== boardsErr) plog("taskboards_error", { error: e.message });
+  boardsErr = e.message;
+  refreshBoardView();
+}
+
+// 보드 전체를 받는다 — 요약의 rev(파일 mtime·크기)가 받아 둔 것과 다를 때만.
+function ensureBoard(id) {
+  const s = summaryOf(id);
+  if (!s || boardLoading.has(id)) return;
+  const rev = boardRev(s);
+  if (boardFull.get(id)?.rev === rev || boardLoadErr.get(id)?.rev === rev) return;
+  const req = api(`/api/taskboards/${encodeURIComponent(id)}`)
+    .then((data) => { boardFull.set(id, { rev, data }); boardLoadErr.delete(id); })
+    .catch((e) => { boardLoadErr.set(id, { rev, msg: e.message }); })
+    .finally(() => { boardLoading.delete(id); refreshBoardView(); });
+  boardLoading.set(id, req);
+}
+
+// 작업의 담당 세션 — /api/queue 의 세션 가운데 Claude 세션 id(claudeSessionId)가 owner.session_id 와 같은 것.
+function ownerSession(t) {
+  const sid = t?.owner?.session_id;
+  return sid ? pool().find((it) => it.claudeSessionId === sid) ?? null : null;
+}
+function ownerLine(t) {
+  if (!t.owner) return '<span class="l">담당 없음</span>';
+  const s = ownerSession(t);
+  const name = t.owner.label || "이름 없는 세션";
+  const st = s ? (s.fresh ? "빈 세션" : s.state) : "세션 닫힘";
+  return `<span class="st-dot ${s ? dotClass(s) : "closed"}"></span><span class="l">${esc(name)} · ${esc(st)}</span>`;
+}
+function ownerButton(t) {
+  const s = ownerSession(t);
+  if (s) {
+    return `<button type="button" class="bgo" data-session="${esc(s.id)}" title="「답 기다리는 세션」 탭으로 돌아가 이 세션의 카드를 띄웁니다">${t.status === "ask" ? "담당 세션에서 답하기" : "담당 세션 열기"}</button>`;
+  }
+  if (!t.owner?.session_id) return "";
+  return `<button type="button" class="bgo ghost" data-resume="${esc(t.owner.session_id)}" data-label="${esc(t.owner.label || "")}" title="닫힌 세션을 claude --resume 으로 다시 엽니다">세션 이어 열기(resume)</button>`;
+}
+function wireOwnerButtons(root) {
+  root.querySelectorAll("[data-session]").forEach((x) => x.addEventListener("click", () => {
+    const it = pool().find((y) => y.id === x.dataset.session);
+    if (!it) { flash("그 세션이 방금 목록에서 빠졌습니다."); return; }
+    plog("board_open_session", { id: it.id.slice(0, 8), title: it.title });
+    if (panelOpen()) closePanel();
+    selectRow(it, "board_owner");
+  }));
+  root.querySelectorAll("[data-resume]").forEach((x) => x.addEventListener("click", async () => {
+    x.disabled = true;
+    const name = x.dataset.label || "담당";
+    try {
+      await api("/api/resume", { sessionId: x.dataset.resume });
+      plog("board_resume_clicked", { session: x.dataset.resume.slice(0, 8), label: name });
+      if (panelOpen()) closePanel();
+      flash(`「${name}」 세션을 이어 열었습니다 — Orca 에 뜨면 목록에 나옵니다`);
+    } catch (e) {
+      flash(`「${name}」 세션을 이어 열지 못함: ${e.message}`);
+      x.disabled = false;
+    }
+  }));
+}
+
+const resultsOf = (t) => (Array.isArray(t.result) ? t.result.map(String) : []);
+// 답 필요(ask)의 질문은 마지막 결과 줄(「질문:」으로 시작), 확인 필요(check)는 사용자 할 일(user_todo).
+function askText(t) {
+  return t.status === "check" ? t.user_todo || "" : (resultsOf(t).at(-1) || "").replace(/^질문:\s*/, "");
+}
+function preview(t) {
+  if (t.status === "check" && t.user_todo) return `<div class="pv"><b>내가 할 일</b>${esc(t.user_todo)}</div>`;
+  if (t.status === "ask" && askText(t)) return `<div class="pv"><b>질문</b>${esc(askText(t))}</div>`;
+  if (t.status === "doing" && resultsOf(t).length) return `<div class="pv">${esc(resultsOf(t).at(-1))}</div>`;
+  if (t.status === "wait" && (t.depends_on || []).length) return `<div class="pv">${esc(t.depends_on.map((d) => `${d}번`).join("·"))}이 끝나면 시작합니다.</div>`;
+  return "";
+}
+function taskCard(bid, t) {
+  const badgeCls = t.status === "wait" ? "sbadge dashed" : t.status === "todo" ? "sbadge soft" : "sbadge";
+  return `<button type="button" class="task" data-b="${esc(bid)}" data-t="${esc(t.id)}" style="--sc:${scolor(t.status)}">
+    <div class="th"><span class="num">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span></div>
+    <div class="tb"><span class="${badgeCls}">${esc(label(t.status))}</span><span>${agoSpan(t.updated_at)} 갱신</span></div>
+    ${preview(t)}
+    <div class="own">${ownerLine(t)}</div></button>`;
+}
+function orderLines(b) {
+  if (Array.isArray(b.order)) return b.order.map(String).filter((s) => s.trim());
+  return typeof b.order === "string" ? b.order.split("\n").map((s) => s.trim()).filter(Boolean) : [];
+}
+function boardHtml(id, b) {
+  const tasks = Array.isArray(b.tasks) ? b.tasks : [];
+  const c = Object.fromEntries(TASK_STATES.map((s) => [s, tasks.filter((t) => t.status === s).length]));
+  const segs = ["done", "check", "ask", "doing", "wait", "todo"].filter((s) => c[s]);
+  const segColor = (s) => `background:${s === "done" ? "var(--shortly)" : scolor(s)};${s === "todo" || s === "wait" ? "opacity:.45" : ""}`;
+  const COLS = [
+    { name: "내 차례", hint: "답하거나 확인해야 다음으로 넘어갑니다", states: ["ask", "check"], turn: true },
+    { name: "진행 중", hint: "담당 세션이 하고 있습니다", states: ["doing"] },
+    { name: "대기", hint: "시작 전이거나 앞 작업을 기다립니다", states: ["todo", "wait"] },
+  ];
+  const done = tasks.filter((t) => t.status === "done");
+  const order = orderLines(b);
+  return `
+    <div class="bhead">
+      <div class="top"><span class="bt">${esc(b.title || id)}</span><span class="bm">마지막 갱신 ${agoSpan(b.updated_at)} · 작업 ${tasks.length}개 중 ${c.done}개 완료</span></div>
+      <div class="bar">${segs.map((s) => `<span style="width:${(100 * c[s]) / tasks.length}%;${segColor(s)}"></span>`).join("")}</div>
+      <div class="legend">${segs.map((s) => `<span><i style="${segColor(s)}"></i>${esc(label(s))} ${c[s]}</span>`).join("")}</div>
+      ${order.length ? `<details class="order" data-key="order"><summary>진행 순서 보기</summary><ul>${order.map((o) => `<li>${esc(o)}</li>`).join("")}</ul></details>` : ""}
+    </div>
+    <div class="bbody">
+      <div class="cols">${COLS.map((col) => {
+        const list = tasks.filter((t) => col.states.includes(t.status));
+        return `<div class="col${col.turn ? " turn" : ""}"><h3>${col.name} <span class="n">${list.length}</span></h3><div class="ch">${col.hint}</div>
+          ${list.length ? list.map((t) => taskCard(id, t)).join("") : '<div class="none">없습니다.</div>'}</div>`;
+      }).join("")}</div>
+      ${done.length ? `<details class="donebox" data-key="done"${c.done === tasks.length ? " open" : ""}><summary>완료 ${done.length}개 펼치기</summary>
+        ${done.map((t) => `<button type="button" class="drow" data-b="${esc(id)}" data-t="${esc(t.id)}"><span class="ck">✓</span><span class="num">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span><span class="at">${agoSpan(t.updated_at)}</span></button>`).join("")}
+      </details>` : ""}
+    </div>`;
+}
+// 내 차례 모아 보기 — 모든 보드의 답 필요·확인 필요 작업. 보드 전체를 아직 못 받았으면 요약(turn)의 번호·제목만 그린다.
+function mineHtml() {
+  const groups = sortedBoards().filter((b) => turnCountOf(b) > 0).map((s) => {
+    const full = boardFull.get(s.id)?.data;
+    const tasks = Array.isArray(full?.tasks)
+      ? full.tasks.filter((t) => t.status === "ask" || t.status === "check")
+      : (s.turn || []).map((t) => ({ ...t, owner: t.owner ? { session_id: t.owner } : null, result: [], user_todo: null }));
+    return { s, title: full?.title || s.title, tasks };
+  });
+  const total = groups.reduce((k, g) => k + g.tasks.length, 0);
+  const card = (bid, t) => {
+    const ask = askText(t);
+    return `<div class="mcard" style="--sc:${scolor(t.status)}">
+      <div class="th"><span class="num">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span><span class="sbadge">${esc(label(t.status))}</span></div>
+      ${ask ? `<div class="ask"><span class="k">${t.status === "check" ? "내가 할 일" : "질문"}</span>${esc(ask)}</div>` : ""}
+      <div class="foot"><span class="own">${ownerLine(t)}</span>${t.updated_at ? `<span>${agoSpan(t.updated_at)} 갱신</span>` : ""}<span class="sp"></span>
+        <button type="button" class="bgo ghost" data-b="${esc(bid)}" data-detail="${esc(t.id)}">작업 자세히</button>
+        ${ownerButton(t)}</div></div>`;
+  };
+  return `<div class="bhead"><div class="top"><span class="bt">내 차례 모아 보기</span><span class="bm">모든 보드에서 내 답이나 확인을 기다리는 작업 ${total}개</span></div></div>
+    <div class="bbody">${groups.length
+      ? groups.map((g) => `<div class="mine-group"><h3>${esc(g.title)} <button type="button" data-open="${esc(g.s.id)}">보드 전체 보기</button></h3>
+        ${g.tasks.map((t) => card(g.s.id, t)).join("")}</div>`).join("")
+      : '<div class="bnote">내 답이나 확인을 기다리는 작업이 없습니다.</div>'}</div>`;
+}
+
+function selectBoard(id) {
+  boardSel = id;
+  saveJson(BOARD_KEY, id);
+  plog("board_select", { board: id });
+  refreshBoardView();
+}
+function renderBoardPills() {
+  const bar = document.getElementById("boards");
+  const list = sortedBoards();
+  const total = list.reduce((k, b) => k + turnCountOf(b), 0);
+  const sig = JSON.stringify([boardSel, list.map((b) => [b.id, b.title, b.counts, endedBoard(b)]), boardsErr]);
+  if (bar.dataset.sig === sig) return;
+  bar.dataset.sig = sig;
+  bar.innerHTML = `<button type="button" class="bpill mine" data-id="${MINE}" aria-pressed="${boardSel === MINE}" title="모든 보드에서 내 답이나 확인을 기다리는 작업만 모아 봅니다"><span class="nm">내 차례 모아 보기</span><span class="turn">${total}</span></button>`
+    + list.map((b) => {
+      const n = turnCountOf(b);
+      const ended = endedBoard(b);
+      return `<button type="button" class="bpill${ended ? " ended" : ""}" data-id="${esc(b.id)}" aria-pressed="${boardSel === b.id}" title="${esc(b.title)}${ended ? " — 모든 작업이 끝났고 3일 넘게 바뀌지 않은 보드입니다" : ""}">
+        <span class="nm">${esc(b.title)}</span><span class="prog">완료 ${b.counts?.done || 0}/${totalOf(b)}</span>${n ? `<span class="turn">내 차례 ${n}</span>` : ""}</button>`;
+    }).join("")
+    + (boardsErr ? `<span class="bnote bad" style="padding:6px 4px">목록을 다시 읽지 못해 직전 값을 보여 줍니다: ${esc(boardsErr)}</span>` : "");
+  bar.querySelectorAll(".bpill").forEach((p) => p.addEventListener("click", () => selectBoard(p.dataset.id)));
+}
+// 작업 현황 보기를 다시 그린다 — 폴링마다 불리지만, 보이는 값(고른 보드·받은 보드·담당 세션 상태)이 바뀔 때만 그린다.
+// 다시 그려도 같은 보드면 스크롤 위치와 펼친 칸(진행 순서·완료 목록)을 그대로 둔다. 그리지 않을 때는 시각 글만 고친다.
+function refreshBoardView() {
+  if (view !== "board") return;
+  const el = document.getElementById("bpanel");
+  const draw = (sig, html) => {
+    if (sig === boardDrawn) return false;
+    boardDrawn = sig;
+    const same = el.dataset.sel === boardSel;
+    const top = same ? el.querySelector(".bbody")?.scrollTop ?? 0 : 0;
+    const opened = same ? new Map([...el.querySelectorAll("details[data-key]")].map((d) => [d.dataset.key, d.open])) : new Map();
+    el.innerHTML = html;
+    el.dataset.sel = boardSel;
+    el.querySelectorAll("details[data-key]").forEach((d) => { if (opened.has(d.dataset.key)) d.open = opened.get(d.dataset.key); });
+    const body = el.querySelector(".bbody");
+    if (body) body.scrollTop = top;
+    return true;
+  };
+  if (boardSummary === null) {
+    document.getElementById("boards").innerHTML = "";
+    document.getElementById("boards").dataset.sig = "";
+    draw(`none|${boardsErr}`, boardsErr ? `<div class="bnote bad">작업 현황판을 못 읽음: ${esc(boardsErr)}</div>` : '<div class="bnote">불러오는 중…</div>');
+    return;
+  }
+  if (boardSel !== MINE && !summaryOf(boardSel)) {
+    boardSel = MINE;
+    saveJson(BOARD_KEY, MINE);
+  }
+  renderBoardPills();
+  if (!boardSummary.length) {
+    draw("empty", '<div class="bnote">작업 현황판이 없습니다. /taskboard 로 만든 보드(~/.claude/taskboard/boards)가 생기면 여기에 나옵니다.</div>');
+    return;
+  }
+  const ids = boardSel === MINE ? sortedBoards().filter((b) => turnCountOf(b) > 0).map((b) => b.id) : [boardSel];
+  ids.forEach(ensureBoard);
+  // 담당 세션 상태 — 그린 작업들의 담당 세션이 지금 어떤 상태인지(바뀌면 다시 그린다).
+  const owners = new Set();
+  for (const id of ids) {
+    const full = boardFull.get(id)?.data;
+    for (const t of full?.tasks || summaryOf(id)?.turn || []) {
+      const sid = typeof t.owner === "string" ? t.owner : t.owner?.session_id;
+      if (sid) owners.add(sid);
+    }
+  }
+  const states = [...owners].sort().map((sid) => {
+    const s = pool().find((it) => it.claudeSessionId === sid);
+    return `${sid}:${s ? `${s.id}/${dotClass(s)}` : "-"}`;
+  });
+  const sig = JSON.stringify([boardSel, ids.map((id) => [id, boardFull.get(id)?.rev ?? null, boardLoadErr.get(id)?.msg ?? null, summaryOf(id)?.turn]), states]);
+  let html;
+  if (boardSel === MINE) html = mineHtml();
+  else {
+    const full = boardFull.get(boardSel)?.data;
+    const err = boardLoadErr.get(boardSel)?.msg;
+    html = full ? boardHtml(boardSel, full)
+      : err ? `<div class="bnote bad">이 보드를 못 읽음: ${esc(err)}</div>` : '<div class="bnote">불러오는 중…</div>';
+  }
+  if (!draw(sig, html)) {
+    el.querySelectorAll("[data-ts]").forEach((x) => {
+      const v = agoIso(x.dataset.ts);
+      if (x.textContent !== v) x.textContent = v;
+    });
+    return;
+  }
+  el.querySelectorAll("[data-t]").forEach((x) => x.addEventListener("click", () => void openDetail(x.dataset.b, x.dataset.t)));
+  el.querySelectorAll("[data-detail]").forEach((x) => x.addEventListener("click", () => void openDetail(x.dataset.b, x.dataset.detail)));
+  el.querySelectorAll("[data-open]").forEach((x) => x.addEventListener("click", () => selectBoard(x.dataset.open)));
+  wireOwnerButtons(el);
+}
+
+// 작업 상세 창 — 새 세션·resume 창 자리(#panel)에 띄운다. 배경을 누르거나 Esc·× 로 닫는다.
+async function openDetail(bid, tid) {
+  ensureBoard(bid);
+  if (boardLoading.has(bid)) await boardLoading.get(bid);
+  const b = boardFull.get(bid)?.data;
+  const t = (b?.tasks || []).find((x) => String(x.id) === String(tid));
+  if (!b || !t) {
+    flash(`작업을 열지 못함: ${boardLoadErr.get(bid)?.msg || `${bid} 보드에 ${tid}번 작업이 없습니다`}`);
+    return;
+  }
+  plog("task_detail", { board: bid, task: String(tid) });
+  openPanel((panel) => {
+    const sc = t.status === "done" ? "var(--shortly)" : scolor(t.status);
+    panel.style.setProperty("--sc", sc);
+    const res = resultsOf(t);
+    const did = t.status === "ask" ? res.slice(0, -1) : res;
+    const deps = (t.depends_on || []).map((d) => {
+      const x = (b.tasks || []).find((y) => String(y.id) === String(d));
+      return `${d}번(${x ? label(x.status) : "없음"})`;
+    });
+    const links = (Array.isArray(t.links) ? t.links : []).filter((l) => l && l.label);
+    const linkHtml = (l) => {
+      if (l.kind === "commit") return `<span class="commit" title="커밋 해시">${esc(l.label)}</span>`;
+      return /^(file:|https?:)/i.test(l.href || "")
+        ? `<a href="${esc(l.href)}" target="_blank" rel="noreferrer" title="${esc(l.href)}">${esc(l.label)}</a>`
+        : `<span>${esc(l.label)}</span>`;
+    };
+    panel.innerHTML = `
+      <div class="crumb"><span>${esc(b.title || bid)}</span><button type="button" class="x" aria-label="닫기" title="닫기(Esc)">×</button></div>
+      <div><h2>${esc(t.id)}. ${esc(t.title)}</h2>
+        <div class="stl"><span class="sbadge" style="--sc:${sc}">${esc(label(t.status))}</span>
+        <span>더한 시각 ${esc(agoIso(t.created_at))} · 마지막 갱신 ${esc(agoIso(t.updated_at))}</span>${deps.length ? `<span>· 앞 작업 ${esc(deps.join(", "))}</span>` : ""}</div></div>
+      ${t.status === "check" && t.user_todo ? `<div class="dsec todo-box"><h4>내가 할 일</h4><p>${esc(t.user_todo)}</p></div>` : ""}
+      ${t.status === "ask" && askText(t) ? `<div class="dsec todo-box"><h4>질문</h4><p>${esc(askText(t))}</p></div>` : ""}
+      <div class="dsec"><h4>맡긴 일</h4><p>${esc(t.request || "")}</p></div>
+      ${did.length ? `<div class="dsec"><h4>한 일과 알아낸 것</h4><ul>${did.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}
+      ${links.length ? `<div class="dsec"><h4>관련 문서와 커밋</h4><div class="links">${links.map(linkHtml).join("")}</div></div>` : ""}
+      <div class="dsec"><h4>담당 세션</h4><div class="ownbox"><div class="who"><b>${ownerLine(t)}</b><small>${esc(t.owner?.cwd || "")}</small></div>${ownerButton(t)}</div></div>`;
+    panel.querySelector(".crumb .x").addEventListener("click", closePanel);
+    wireOwnerButtons(panel);
+  }, "dpanel");
+}
+// 카드 머리의 작업 칩을 누르면 — 작업 현황 탭으로 가서 그 보드를 고르고 그 작업의 상세 창을 연다.
+function openTask(bid, tid) {
+  boardSel = bid;
+  saveJson(BOARD_KEY, bid);
+  setView("board");
+  void openDetail(bid, tid);
+}
+
+// 카드 머리의 작업 칩 — 이 세션이 담당한 작업 가운데 내 차례(답 필요·확인 필요)인 것. 요약(turn)만으로 그린다.
+function fillOwned(frontEl, it) {
+  const box = frontEl.querySelector(".card-head .owned");
+  if (!box) return;
+  const sid = it.claudeSessionId;
+  const mine = sid && boardSummary
+    ? sortedBoards().flatMap((b) => (b.turn || []).filter((t) => t.owner === sid).map((t) => ({ b, t })))
+    : [];
+  const sig = mine.map(({ b, t }) => [b.id, b.title, t.id, t.status, t.title].join("\u0001")).join("\u0002");
+  if (box.dataset.sig === sig && box.dataset.for === it.id) return;
+  box.dataset.sig = sig;
+  box.dataset.for = it.id;
+  box.innerHTML = "";
+  for (const { b, t } of mine) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = `${label(t.status)} · ${t.id}번`;
+    btn.title = `이 세션이 담당한 작업입니다. ${b.title}의 ${t.id}번 「${t.title}」. 누르면 작업 현황에서 이 작업을 엽니다`;
+    btn.addEventListener("click", () => {
+      plog("task_chip", { board: b.id, task: t.id });
+      openTask(b.id, t.id);
+    });
+    box.appendChild(btn);
+  }
 }
 
 plog("page_load", { url: location.pathname });
@@ -1883,7 +2648,7 @@ function setTermOpen(open, { fresh = false } = {}) {
 
 // ⌃` 패널 열기·닫기, ⌃⇧` 새 셸 — 키 위치(e.code)로 봐 한글 입력 상태(₩)에서도 된다.
 // 캡처 단계에서 받아 터미널에 포커스가 있어도 셸보다 먼저 받는다.
-// ⌘D 도 ⌃` 처럼 패널을 열고 닫는다 — 안내 줄·README 에는 싣지 않는 손에 익은 키다(브라우저의 북마크 추가 대신).
+// ⌘D 도 ⌃` 처럼 패널을 열고 닫는다 — 단축키 안내·README 에는 싣지 않는 손에 익은 키다(브라우저의 북마크 추가 대신).
 document.addEventListener("keydown", (e) => {
   const cmdD = e.code === "KeyD" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
   if (!cmdD && (e.code !== "Backquote" || !e.ctrlKey || e.metaKey || e.altKey)) return;
@@ -1907,7 +2672,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
@@ -2029,7 +2794,7 @@ document.getElementById("sideReset").addEventListener("click", async () => {
   void sidePoll();
   sideInput.focus();
 });
-// 사이드챗 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — 사이드챗의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃S·⌃Q·⌃N·⌃R·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
+// 사이드챗 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — 사이드챗의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃S·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();

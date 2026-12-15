@@ -422,7 +422,12 @@
   .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
   @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
   .col { border-radius: 12px; padding: 10px; background: var(--bg); min-height: 90px; }
-  .col.turn { background: color-mix(in oklab, var(--turn) 8%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--turn) 30%, var(--line)); }
+  /* 「내 차례」 칸 — 칸 이름 옆 개수만 주황. 칸 안 카드는 모두 내 차례라 띠·딱지·「내가 할 일」 글씨는 중립색으로 둔다. */
+  .col.turn h3 .n { color: var(--turn); font-weight: 700; }
+  .col.turn .task { border-left-color: var(--line); }
+  .col.turn .task:hover { border-color: color-mix(in oklab, var(--accent) 60%, var(--line)); }
+  .col.turn .sbadge { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .col.turn .pv b { color: var(--muted); }
   .col h3 { font-size: 13px; margin: 0 2px 2px; display: flex; gap: 6px; align-items: baseline; }
   .col h3 .n { color: var(--muted); font-weight: 600; }
   .col .ch { color: var(--muted); font-size: 12px; margin: 0 2px 10px; line-height: 1.45; }

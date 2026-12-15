@@ -2911,7 +2911,7 @@ function drawSide() {
     d.innerHTML = DOMPurify.sanitize(marked.parse(text), PURIFY);
     box.appendChild(d);
   };
-  if (!entries.length) note(`새 대화입니다. Codex 가 홈 폴더(${"~/"})에서 읽기만 허락된 채로 답합니다.`);
+  if (!entries.length) note("짧은 질문을 해 보세요.");
   for (const e of entries) {
     if (e.role === "user") {
       const d = document.createElement("div");

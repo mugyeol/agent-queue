@@ -189,6 +189,24 @@
     border: 1px solid var(--accent); background: var(--accent); color: #fff; }
   .card-head .t-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .card-head .where { flex: none; color: var(--muted); font-size: 12.5px; }
+  /* 백그라운드 작업 — 시각 옆의 「백그라운드 n개」(fillBackground). 누르면 작업 목록(#bgPop)이 아래로 열린다.
+     카드가 넘치는 것을 자르므로(overflow) 목록은 카드 밖에 두고 자리를 맞춘다(placeBgPop). */
+  .bg-btn { flex: none; font: inherit; font-size: 12.5px; color: var(--shortly); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+  .bg-btn[hidden] { display: none; }
+  .bg-btn:hover, .bg-btn[aria-expanded="true"] { text-decoration: underline; text-underline-offset: 3px; }
+  .bg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  #bgPop { position: fixed; z-index: 9; width: 320px; max-width: calc(100vw - 32px); max-height: 50vh; overflow: auto; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); display: grid; gap: 8px; }
+  #bgPop[hidden] { display: none; }
+  .bg-it { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; line-height: 1.45; }
+  .bg-it .d { font-size: 13px; overflow-wrap: anywhere; }
+  .bg-it .e, .bg-it .k { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bg-it .k { grid-column: 1 / -1; }
+  /* 작업 칩이 있는 카드는 좁은 창에서 제목 줄과 칩·단추 줄을 나눈다. */
+  @media (max-width: 1240px) {
+    .card-head:has(.owned button) { flex-wrap: wrap; row-gap: 8px; }
+    .card-head:has(.owned button) .t-row { flex-basis: 100%; }
+  }
   .badge { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: #fff; margin-right: 6px; }
   .badge.done { background: var(--done); } .badge.waiting { background: var(--waiting); } .badge.blocked { background: var(--blocked); }
   .badge.working { background: transparent; color: var(--muted); border: 1px solid var(--line); }
@@ -608,6 +626,7 @@
 </head>
 <body>
 <div id="toast" hidden role="status"><div class="tt"></div><div class="tp"></div></div>
+<div id="bgPop" hidden role="dialog" aria-label="백그라운드 작업"></div>
 <div class="page">
   <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션을 세션 카드로 엽니다(체크를 푼 워크스페이스도 열리지만 대기 순서에는 넣지 않습니다)">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div></nav>
   <div class="center">
@@ -1047,7 +1066,7 @@ function render() {
     const choiceHtml = front.state === "waiting" ? '<div class="choice"><div class="choice-head"></div><div class="choice-q"></div><div class="choice-opts"></div><div class="choice-note"></div></div>' : "";
     frontEl.innerHTML = `
       <div class="card-head">
-        <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span></div>
+        <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span><button type="button" class="bg-btn" aria-expanded="false" aria-controls="bgPop" title="이 세션이 지금 돌리는 백그라운드 작업 수입니다. 누르면 목록을 엽니다" hidden></button></div>
         <div class="owned"></div>
         <div class="acts">
           <button class="deq" title="dequeue — 이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃D). 새 답이 오면 다시 앞으로 옵니다">dequeue</button>
@@ -1104,6 +1123,10 @@ function render() {
     });
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
     frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
+    frontEl.querySelector(".bg-btn").addEventListener("click", () => {
+      bgOpenId = bgOpenId === front.id ? null : front.id;
+      fillBackground(items.find((x) => x.id === front.id) ?? front);
+    });
     // 앞 대화 — 받아 둔 것을 먼저 그리고, 기록을 다시 받아 새로 생긴 것만 덧붙인다(loadConv).
     drawConv(frontEl, front.id);
     const bodyEl = frontEl.querySelector(".body");
@@ -1134,10 +1157,63 @@ function render() {
   }
   // 카드 머리의 작업 칩(이 세션이 담당한 내 차례 작업) — 작업 현황판이 바뀌면 카드를 다시 그리지 않고 칩만 고친다.
   if (!leaving && front && frontEl.dataset.id === front.id) fillOwned(frontEl, live ?? front);
+  if (leaving || view !== "queue") closeBgPop();
+  else fillBackground(front ? live ?? front : null);
 
   renderList(all);
   refreshBoardView();
 }
+
+// 세션 카드 제목 옆의 「백그라운드 n개」와 작업 목록 — 세션이 답을 남긴 뒤에도 도는 서브에이전트·셸(server.py background_tasks).
+// 폴링마다 부른다. 카드가 멈춰 있어도(입력 중) 지금 값으로 고친다. 목록은 누른 세션의 카드가 떠 있는 동안만 열어 둔다.
+let bgOpenId = null;
+const bgPop = document.getElementById("bgPop");
+function lasted(ms) {
+  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (s < 60) return `${s}초째`;
+  if (s < 3600) return `${Math.floor(s / 60)}분째`;
+  if (s < 86400) return `${Math.floor(s / 3600)}시간째`;
+  return `${Math.floor(s / 86400)}일째`;
+}
+function fillBackground(it) {
+  const btn = document.querySelector("#front .bg-btn");
+  const tasks = it?.background ?? [];
+  if (btn) {
+    const text = tasks.length ? `백그라운드 ${tasks.length}개` : "";
+    if (btn.textContent !== text) btn.textContent = text;
+    btn.hidden = !tasks.length;
+  }
+  if (!btn || !tasks.length || bgOpenId !== it.id) bgOpenId = null;
+  btn?.setAttribute("aria-expanded", String(!!bgOpenId));
+  bgPop.hidden = !bgOpenId;
+  if (!bgOpenId) return;
+  bgPop.replaceChildren(...tasks.map((t) => {
+    const row = document.createElement("div");
+    row.className = "bg-it";
+    row.innerHTML = '<span class="d"></span><span class="e"></span><span class="k"></span>';
+    row.querySelector(".d").textContent = t.label;
+    row.querySelector(".e").textContent = lasted(t.startedAt);
+    row.querySelector(".k").textContent = t.kind;
+    return row;
+  }));
+  placeBgPop();
+}
+function placeBgPop() {
+  const btn = document.querySelector("#front .bg-btn");
+  if (bgPop.hidden || !btn) return;
+  const r = btn.getBoundingClientRect();
+  bgPop.style.top = `${r.bottom + 8}px`;
+  bgPop.style.left = `${Math.max(16, Math.min(r.left, innerWidth - bgPop.offsetWidth - 16))}px`;
+}
+function closeBgPop() {
+  bgOpenId = null;
+  bgPop.hidden = true;
+  document.querySelector("#front .bg-btn")?.setAttribute("aria-expanded", "false");
+}
+window.addEventListener("resize", placeBgPop);
+document.addEventListener("mousedown", (e) => {
+  if (!bgPop.hidden && !e.target.closest("#bgPop, .bg-btn")) closeBgPop();
+});
 
 // 상태 점의 모양 — 빈 세션(fresh)은 done 이지만 빈 동그라미로 그린다.
 function dotClass(it) {
@@ -1774,6 +1850,7 @@ document.addEventListener("keydown", (e) => {
   // 단축키 안내가 열려 있으면 그것을, 새 세션·resume·작업 상세 창이 열려 있으면 그 창을 닫는다.
   // 작업 현황 보기에서는 카드가 안 보이므로 답을 멈추지 않는다.
   if (!kbdPop.hidden) setKbdPop(false);
+  else if (!bgPop.hidden) closeBgPop();
   else if (panelOpen()) closePanel();
   else if (view === "queue") void interrupt();
 });

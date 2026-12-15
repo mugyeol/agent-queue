@@ -45,6 +45,7 @@ import threading
 import time
 import subprocess
 import sys
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -428,6 +429,135 @@ def transcript_path(title: str, cwd: str) -> Path | None:
         return None
     home, reg = found
     return next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+
+
+# ── 백그라운드 작업 ───────────────────────────────────────
+# 세션이 답을 남긴 뒤에도 도는 서브에이전트·셸·Monitor·Workflow 를 대화 파일에서 찾는다. 파일은 수십 MB 까지 커지므로
+# 처음 한 번만 다 읽고, 그다음부터는 새로 붙은 줄만 읽는다.
+# - 시작: 도구 결과(toolUseResult)의 backgroundTaskId(셸) · agentId(서브에이전트) · taskId(Monitor·Workflow)
+# - 끝: <status> 가 든 <task-notification>, 또는 TaskStop 의 결과. Monitor 가 사건마다 보내는 알림에는 <status> 가 없다.
+# - 팀원(teammate_spawned)은 끝 알림이 없어, 그 팀원의 대화 파일 끝을 본다(_teammate_busy). 팀원을 TaskStop 으로 멈추면
+#   결과의 task_id 가 시작할 때의 agentId 와 달라, TaskStop 에 넘긴 이름으로 찾는다.
+BG_KINDS = {"Agent": "서브에이전트", "Task": "서브에이전트", "Bash": "셸", "Monitor": "Monitor", "Workflow": "Workflow"}
+_BG_MARKS = (b'"tool_use"', b"backgroundTaskId", b"agentId", b'"taskId"', b'"task_type"', b"<task-notification>")
+_BG_NOTE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+_BG_NOTE_ID = re.compile(r"<task-id>([^<]+)</task-id>")
+TEAMMATE_TAIL_BYTES = 256 * 1024
+_bg_files: dict[Path, dict] = {}  # 대화 파일 → {"offset", "calls", "tasks", "ended"}
+_bg_lock = threading.Lock()
+
+
+def _iso_ms(ts) -> int:
+    try:
+        return int(datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
+def _bg_record(d: dict, st: dict) -> None:
+    """대화 기록 한 줄을 st(calls·tasks·ended)에 반영한다."""
+    if d.get("type") == "queue-operation" and d.get("operation") == "enqueue":
+        for note in _BG_NOTE.findall(str(d.get("content") or "")):
+            tid = _BG_NOTE_ID.search(note)
+            if tid and "<status>" in note:
+                st["ended"].add(tid[1])
+        return
+    content = (d.get("message") or {}).get("content")
+    if not isinstance(content, list):
+        return
+    result = d.get("toolUseResult")
+    for b in content:
+        if not isinstance(b, dict):
+            continue
+        if d.get("type") == "assistant" and b.get("type") == "tool_use" and b.get("name") in (*BG_KINDS, "TaskStop"):
+            i = b.get("input") or {}
+            if b["name"] == "TaskStop":
+                st["calls"][b.get("id")] = ("TaskStop", str(i.get("task_id") or ""))
+                continue
+            label = i.get("description") or i.get("name") or i.get("command") or b["name"]
+            st["calls"][b.get("id")] = (b["name"], " ".join(str(label).split())[:120])
+        elif b.get("type") == "tool_result" and isinstance(result, dict):
+            if result.get("task_type") and result.get("task_id"):  # TaskStop
+                st["ended"].add(result["task_id"])
+                _, target = st["calls"].pop(b.get("tool_use_id"), (None, None))
+                for tid in [k for k, t in st["tasks"].items() if target and target in (k, t["name"])]:
+                    del st["tasks"][tid]
+                continue
+            name, label = st["calls"].pop(b.get("tool_use_id"), (None, None))
+            if name is None or name == "TaskStop":
+                continue
+            status = result.get("status")
+            if name == "Bash":
+                tid = result.get("backgroundTaskId")
+            elif name in ("Agent", "Task"):
+                tid = result.get("agentId") if status in ("async_launched", "teammate_spawned") else None
+            else:
+                tid = result.get("taskId")
+            if tid:
+                st["tasks"][tid] = {
+                    "kind": BG_KINDS[name],
+                    "label": result.get("summary") or label if name == "Workflow" else label,
+                    "startedAt": _iso_ms(d.get("timestamp")),
+                    "teammate": status == "teammate_spawned",
+                    "name": result.get("name"),
+                }
+
+
+def _teammate_busy(path: Path) -> bool:
+    """팀원의 대화 파일 끝이 답을 마친 기록(end_turn)이면 쉬는 중이다. 그 뒤에 새 요청이 있으면 다시 일하는 중이다."""
+    try:
+        with path.open("rb") as f:
+            f.seek(max(0, path.stat().st_size - TEAMMATE_TAIL_BYTES))
+            lines = f.read().splitlines()
+    except OSError:
+        return False
+    for line in reversed(lines):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("type") == "assistant":
+            return (d.get("message") or {}).get("stop_reason") != "end_turn"
+        if d.get("type") in ("api-request", "user"):
+            return b"[Request interrupted" not in line
+    return True
+
+
+def background_tasks(home: Path, reg: dict) -> list[dict]:
+    """이 세션에서 지금 도는 백그라운드 작업 [{kind, label, startedAt}] — 시작한 순서대로."""
+    path = next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+    if path is None:
+        return []
+    with _bg_lock:
+        try:
+            size = path.stat().st_size
+            st = _bg_files.get(path)
+            if st is None or size < st["offset"]:
+                st = _bg_files[path] = {"offset": 0, "calls": {}, "tasks": {}, "ended": set()}
+            if size > st["offset"]:
+                with path.open("rb") as f:
+                    f.seek(st["offset"])
+                    for line in f:
+                        if not line.endswith(b"\n"):
+                            break  # 쓰는 도중인 줄 — 다음에 다시 읽는다
+                        st["offset"] += len(line)
+                        if any(m in line for m in _BG_MARKS):
+                            try:
+                                _bg_record(json.loads(line), st)
+                            except ValueError:
+                                pass
+        except OSError:
+            return []
+        for tid in st["ended"] & st["tasks"].keys():
+            del st["tasks"][tid]
+        tasks = list(st["tasks"].items())
+    # Claude 프로세스가 뜨기 전에 시작한 작업은 앞 프로세스와 함께 끝났다(resume 한 세션).
+    since = reg.get("startedAt") or 0
+    return [
+        {"kind": t["kind"], "label": t["label"], "startedAt": t["startedAt"]}
+        for tid, t in tasks
+        if t["startedAt"] >= since and (not t["teammate"] or _teammate_busy(path.with_suffix("") / "subagents" / f"agent-{tid}.jsonl"))
+    ]
 
 
 # ── shortly 요약 ──────────────────────────────────────────
@@ -1048,6 +1178,8 @@ def queue() -> dict:
                 "fresh": fresh,
                 # Claude Code 세션 id(등록 파일의 sessionId) — 작업 현황판의 owner.session_id 와 같으면 그 작업의 담당 세션이다.
                 "claudeSessionId": claude_sid,
+                # 지금 도는 백그라운드 작업(background_tasks) — 세션 카드 제목 옆에 개수와 목록으로 보인다.
+                "background": background_tasks(*reg) if reg else [],
                 "updatedAt": a.get("updatedAt") or 0,
                 "handle": handle,
             }

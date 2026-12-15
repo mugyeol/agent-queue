@@ -19,6 +19,7 @@ Orca CLI 를 그대로 부른다.
 - 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 - 작업 현황 /taskboard 스킬이 쓰는 ~/docs/agent/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
+- 사용률 Claude·Codex 한도 사용률은 orca account list 의 rateLimits 에서 읽는다(usage)
 - 빈 세션 첫 요청 없이 연 세션은 터미널 화면에 Claude Code 입력줄이 보일 때만 보낼 수 있는 세션으로 싣는다(fresh_session)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
@@ -1071,6 +1072,41 @@ def queue() -> dict:
     return {"items": items, "workspaces": workspaces, "worktrees": worktrees}
 
 
+# ── Claude·Codex 사용률 ─────────────────────────────────────
+# Orca 상태 줄이 보여 주는 값과 같다. Orca 가 읽어 둔 값을 orca account list 가 rateLimits 로 함께 준다.
+USAGE_TTL_S = 10
+USAGE_WINDOWS = ("session", "weekly", "fableWeekly", "monthly")
+_usage_cache: tuple[float, dict] | None = None
+_usage_lock = threading.Lock()
+
+
+def usage() -> dict:
+    """{providers: [{provider, plan, status, updatedAt, windows: [{key, usedPercent, resetsAt}]}]} — 시각은 ms.
+
+    orca account list 에는 계정 이메일도 들어 있어, 페이지가 쓰는 칸만 골라 준다."""
+    global _usage_cache
+    with _usage_lock:
+        if _usage_cache and time.monotonic() - _usage_cache[0] < USAGE_TTL_S:
+            return _usage_cache[1]
+        limits = orca("account", "list").get("rateLimits") or {}
+        providers = []
+        for name in ("claude", "codex"):
+            r = limits.get(name) or {}
+            providers.append({
+                "provider": name,
+                "plan": r.get("planType"),
+                "status": r.get("status") or "unavailable",
+                "updatedAt": r.get("updatedAt") or None,
+                "windows": [
+                    {"key": k, "usedPercent": r[k]["usedPercent"], "resetsAt": r[k].get("resetsAt")}
+                    for k in USAGE_WINDOWS if r.get(k) and r[k].get("usedPercent") is not None
+                ],
+            })
+        out = {"providers": providers}
+        _usage_cache = (time.monotonic(), out)
+        return out
+
+
 # ── Codex 사이드챗 ─────────────────────────────────────────
 # 서버가 `codex app-server`(Codex 의 JSON-RPC 서버, 표준 입출력) 하나를 띄워 두고 사이드챗 대화를 맡긴다.
 # 지금 대화 id 는 서버가 쥐고 SIDE_STATE_FILE 에 적어 둔다 — 서버를 다시 켜면 thread/resume 으로 잇는다.
@@ -1479,6 +1515,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 — codex 가 없거나 app-server 가 뜨지 않음
                 log("sidechat_error", error=snip(e))
                 return self._json(502, {"error": f"Codex 를 띄우지 못함: {e}"})
+        if self.path == "/api/usage":
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            try:
+                return self._json(200, usage())
+            except Exception as e:  # noqa: BLE001 — Orca 가 꺼져 있거나 CLI 가 실패
+                log("usage_error", error=snip(e))
+                return self._json(502, {"error": str(e)})
         if self.path == "/api/queue":
             if not self._authed():
                 return self._json(403, {"error": "token"})

@@ -99,6 +99,36 @@
     header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
     .actions { margin-left: 0; width: 100%; overflow-x: auto; }
   }
+  /* Claude·Codex 사용률 — 오른쪽 열 맨 위, 머리 줄과 같은 높이. 마우스를 올리거나 키보드 포커스가 오면 자세한 창(.u-pop)이 아래로 열린다. */
+  .rcol { position: relative; }
+  .usage { position: absolute; top: 0; right: 0; z-index: 15; height: calc(var(--head-h) - 8px); display: flex; align-items: center; }
+  .usage[hidden] { display: none; }
+  .u-chip { display: inline-flex; align-items: center; gap: 12px; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent;
+    color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: default; }
+  .usage:hover .u-chip, .u-chip:focus-visible { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+  .u-one { display: inline-flex; align-items: center; gap: 5px; }
+  .usage svg { width: 15px; height: 15px; flex: none; }
+  .usage svg.claude { color: #d97757; }
+  .usage .warn { color: var(--waiting); }
+  .usage .full { color: var(--blocked); }
+  /* 위쪽 여백(padding)까지 창에 넣어, 단추에서 창으로 마우스를 옮기는 동안 닫히지 않게 한다. */
+  .u-pop { display: none; position: absolute; top: 100%; right: 0; width: 320px; max-width: calc(100vw - 32px); }
+  .usage:hover .u-pop, .u-chip:focus-visible + .u-pop { display: block; }
+  .u-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 14px;
+    font-size: 12.5px; line-height: 1.5; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  .u-prov { display: grid; gap: 8px; }
+  .u-head { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+  .u-head .plan { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+  .u-head .at { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+  .u-line { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+  .u-bar { height: 5px; margin: 3px 0 2px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
+  .u-bar i { display: block; height: 100%; border-radius: inherit; background: var(--shortly); }
+  .u-bar i.warn { background: var(--waiting); }
+  .u-bar i.full { background: var(--blocked); }
+  .u-note { font-size: 11.5px; color: var(--muted); }
+  @media (max-width: 760px) {
+    .usage { position: relative; justify-content: flex-end; }
+  }
   /* 잠깐 떴다 사라지는 안내(flash) — 오른쪽 세션 목록 바로 아래. 비면 자리도 차지하지 않는다. */
   .rcol > .flash { flex: none; color: var(--ink); font-size: 13px; line-height: 1.5; padding: 0 4px; }
   .rcol > .flash:empty { display: none; }
@@ -632,6 +662,10 @@
   </div>
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
+    <div class="usage" id="usage" hidden>
+      <button class="u-chip" id="usageChip" type="button" aria-describedby="usagePop"></button>
+      <div class="u-pop" id="usagePop" role="tooltip"><div class="u-box" id="usageBox"></div></div>
+    </div>
     <aside class="next" id="next"></aside>
     <div class="flash" id="flash" role="status"></div>
     <div class="s-grip" id="sideGrip" title="끌어서 사이드챗 높이를 바꿉니다. 두 번 누르면 기본 나눔으로 돌아갑니다"></div>
@@ -1897,6 +1931,63 @@ async function poll() {
   await boardsReq;
   setTimeout(poll, POLL_MS);
 }
+
+// ── Claude·Codex 사용률 ─────────────────────────────────────
+// 서버 /api/usage 가 Orca 가 읽어 둔 값을 준다. 80% 부터 노랑, 90% 부터 빨강은 Orca 상태 줄과 같은 기준이다.
+const USAGE_POLL_MS = 15000;
+const USAGE_NAMES = { claude: "Claude", codex: "Codex" };
+const USAGE_WINDOWS = { session: "5시간 한도", weekly: "주간 한도", fableWeekly: "Fable 주간 한도", monthly: "월간 한도" };
+const USAGE_ICONS = {
+  claude: '<svg class="claude" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></svg>',
+  codex: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/></svg>',
+};
+let usageData = null;
+let usageErr = "";
+const usageLevel = (p) => (p >= 90 ? "full" : p >= 80 ? "warn" : "");
+function resetText(ms) {
+  if (!ms) return "초기화 시각을 모릅니다";
+  const min = Math.ceil((ms - Date.now()) / 60000);
+  if (min <= 0) return "초기화 시각이 지났습니다. Orca 가 새 값을 읽으면 바뀝니다";
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+  const left = d ? `${d}일${h ? ` ${h}시간` : ""}` : h ? `${h}시간${m ? ` ${m}분` : ""}` : `${m}분`;
+  const at = new Date(ms).toLocaleString("ko-KR", { ...(min >= 1440 || new Date(ms).getDate() !== new Date().getDate() ? { month: "numeric", day: "numeric", weekday: "short" } : {}), hour: "numeric", minute: "2-digit" });
+  return `${left} 뒤 초기화 · ${at}`;
+}
+function renderUsage() {
+  const root = document.getElementById("usage");
+  root.hidden = !usageData;
+  if (!usageData) return;
+  const provs = usageData.providers;
+  // 머리 줄 숫자는 5시간 한도다. 5시간 한도가 없는 요금제면 그 요금제의 첫 한도를 쓴다.
+  document.getElementById("usageChip").innerHTML = provs.map((p) => {
+    const w = p.windows[0];
+    const n = w && Math.round(w.usedPercent);
+    return `<span class="u-one">${USAGE_ICONS[p.provider]}<span class="${w ? usageLevel(n) : ""}" aria-label="${USAGE_NAMES[p.provider]} ${w ? `${USAGE_WINDOWS[w.key]} ${n}% 사용` : "사용률 없음"}">${w ? `${n}%` : "–"}</span></span>`;
+  }).join("");
+  document.getElementById("usageBox").innerHTML = provs.map((p) => {
+    const rows = p.windows.map((w) => {
+      const n = Math.round(w.usedPercent), lv = usageLevel(n);
+      return `<div><div class="u-line"><span>${USAGE_WINDOWS[w.key]}</span><span class="${lv}">${n}% 사용</span></div>
+        <div class="u-bar"><i class="${lv}" style="width:${Math.min(100, Math.max(0, n))}%"></i></div>
+        <div class="u-note">${esc(resetText(w.resetsAt))}</div></div>`;
+    }).join("");
+    const bad = p.status === "error" || p.status === "unavailable";
+    const note = !p.windows.length ? "Orca 에 사용률이 없습니다. Orca 에서 로그인 상태를 확인하세요"
+      : bad ? "Orca 가 새 값을 읽지 못해 마지막으로 읽은 값을 보입니다" : "";
+    return `<section class="u-prov"><div class="u-head">${USAGE_ICONS[p.provider]}<span>${USAGE_NAMES[p.provider]}</span>${p.plan ? `<span class="plan">${esc(p.plan.replace(/_/g, " "))}</span>` : ""}${p.updatedAt ? `<span class="at">${esc(ago(p.updatedAt))} 읽음</span>` : ""}</div>${rows}${note ? `<div class="u-note">${note}</div>` : ""}</section>`;
+  }).join("") + (usageErr ? `<div class="u-note full">사용률을 새로 못 읽음: ${esc(usageErr)}</div>` : "");
+}
+async function pollUsage() {
+  try {
+    usageData = await api("/api/usage");
+    usageErr = "";
+  } catch (e) {
+    usageErr = e.message;
+  }
+  renderUsage();
+  setTimeout(pollUsage, USAGE_POLL_MS);
+}
+void pollUsage();
 
 // ── 새 세션·resume 창 ─────────────────────────────────────────
 const LAST_REPO_KEY = "claude-queue:last-repo";

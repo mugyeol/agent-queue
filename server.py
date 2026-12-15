@@ -411,6 +411,11 @@ def registration(title: str, cwd: str, regs: list[tuple[Path, dict]] | None = No
     found = [(h, r) for h, r in (live_registrations() if regs is None else regs) if r.get("name") == title]
     if len(found) > 1:
         found = [(h, r) for h, r in found if r.get("cwd") == cwd]
+    # 같은 Claude 세션을 두 프로세스가 등록한 경우(예: 다른 설정 폴더에서 resume 했는데 옛 프로세스가 아직 떠 있음) —
+    # 세션 id 가 하나뿐이면 같은 세션이니, 대화 파일이 있는 설정 폴더 쪽을 고른다.
+    if len(found) > 1 and len({r.get("sessionId") for _, r in found}) == 1:
+        sid = found[0][1].get("sessionId")
+        found = [next(((h, r) for h, r in found if any((h / "projects").glob(f"*/{sid}.jsonl"))), found[0])]
     return found[0] if len(found) == 1 else None
 
 

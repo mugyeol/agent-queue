@@ -18,7 +18,7 @@ Orca CLI 를 그대로 부른다.
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
 - 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
-- 작업 현황 /taskboard 스킬이 쓰는 ~/.claude/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
+- 작업 현황 /taskboard 스킬이 쓰는 ~/docs/agent/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
 - 빈 세션 첫 요청 없이 연 세션은 터미널 화면에 Claude Code 입력줄이 보일 때만 보낼 수 있는 세션으로 싣는다(fresh_session)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import importlib.util
 import json
 import os
 import pty
@@ -824,12 +825,17 @@ def repo_index() -> tuple[dict[str, int], dict[str, str]]:
 
 
 # ── 작업 현황판(/taskboard) ─────────────────────────────────
-# /taskboard 스킬(tb.py)이 쓰는 보드 파일을 읽는다 — 보드 하나에 파일 하나(~/.claude/taskboard/boards/<id>.json).
+# /taskboard 스킬(tb.py)이 쓰는 보드 파일을 읽는다 — 보드 하나에 파일 하나(~/docs/agent/taskboard/boards/<id>.json).
 # 쓰기는 사람이 누른 상태 바꾸기(set_task_status)뿐이고, 그것도 tb.py 를 불러 한다.
 # 작업 상태는 담당 세션이 스킬로 바꾸고, 페이지는 폴링마다 요약(/api/taskboards)을 받아 탭 배지·보드 알약·카드 머리의
 # 작업 칩을 그린다. 보드 전체(/api/taskboards/<id>)는 작업 현황 탭이 그 보드를 그릴 때만 받는다.
 # 파일마다 (mtime_ns, size) 가 그대로면 지난번 읽은 값을 쓴다. 쓰는 도중에 읽어 JSON 이 깨져 있으면 직전에 읽은 값을 쓴다.
-TASKBOARD_DIR = Path.home() / ".claude" / "taskboard" / "boards"
+# 보드 파일 폴더와 쓰기 창구는 이 레포의 taskboard/tb.py 가 정한다 — 서버는 그 값을 그대로 가져다 쓴다.
+TB_CLI = Path(__file__).resolve().parent / "taskboard" / "tb.py"
+_tb_spec = importlib.util.spec_from_file_location("tb", TB_CLI)
+_tb = importlib.util.module_from_spec(_tb_spec)
+_tb_spec.loader.exec_module(_tb)
+TASKBOARD_DIR = _tb.BOARDS
 # 보드 id 는 파일 이름으로 쓰므로, 이 모양일 때만 받아 보드 폴더 밖 파일을 읽지 못하게 한다.
 _BOARD_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 TASK_STATES = ("todo", "wait", "doing", "ask", "check", "done")
@@ -920,7 +926,6 @@ def taskboard(board_id: str) -> dict | None:
     return entry[1] if entry else None
 
 
-TB_CLI = Path.home() / ".claude" / "skills" / "taskboard" / "tb.py"
 TASK_STATUSES = {"todo", "doing", "wait", "ask", "check", "done"}
 
 

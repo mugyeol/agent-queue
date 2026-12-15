@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
+<title>작업 현황</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f7f5; --card: #fff; --col: #ecece8; --ink: #1d1d1f; --muted: #6b6b70; --line: #e4e4e0;
+    --todo: #8a8a8f; --doing: #2f6fdf; --wait: #b7791f; --ask: #c0392b; --check: #7b4fd6; --done: #23864a;
+    --link: #2f6fdf; --link-bg: #f3f7fe; --link-line: #cfdcf5; --commit-bg: #f4f4f2; --commit-ink: #444;
+    --todo-bg: #fff8e6; --todo-line: #f0dca8; --owner-bg: #f1f1ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a; --card: #222226; --col: #1d1d21; --ink: #ececef; --muted: #9a9aa2; --line: #34343a;
+      --todo: #7d7d85; --doing: #5b8ff0; --wait: #d19a3c; --ask: #e2604f; --check: #9c78ea; --done: #3aa865;
+      --link: #8fb3f7; --link-bg: #1f2a3d; --link-line: #2f4166; --commit-bg: #2a2a2f; --commit-ink: #c9c9cf;
+      --todo-bg: #3a3020; --todo-line: #5e4c27; --owner-bg: #2b2b31;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+  main { max-width: 1440px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; overflow-wrap: anywhere; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  .chip b { margin-left: 4px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-bottom: 24px; display: flex; }
+  .bar span { display: block; height: 100%; }
+  .order { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin-bottom: 20px; font-size: 14px; }
+  .order h2 { font-size: 14px; margin: 0 0 6px; color: var(--muted); font-weight: 600; }
+  .order ul { margin: 0; padding-left: 18px; }
+  .empty { background: var(--card); border: 1px dashed var(--line); border-radius: 10px; padding: 20px; color: var(--muted); }
+  .board { display: grid; grid-template-columns: repeat(4, minmax(240px, 1fr)); gap: 14px; align-items: start; }
+  @media (max-width: 900px) { .board { grid-template-columns: 1fr; } }
+  .col { background: var(--col); border-radius: 12px; padding: 10px; min-height: 120px; min-width: 0; }
+  .col h2 { font-size: 14px; margin: 2px 4px 10px; display: flex; justify-content: space-between; }
+  .col h2 span { color: var(--muted); font-weight: 500; }
+  .col .hint { color: var(--muted); font-size: 12px; margin: -6px 4px 10px; }
+  .task { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--todo);
+    border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; font-size: 14px; overflow-wrap: anywhere; }
+  .task header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .num { font-weight: 700; font-size: 17px; min-width: 28px; }
+  .title { font-weight: 600; font-size: 15px; flex: 1; min-width: 0; }
+  .badge { font-size: 12px; font-weight: 600; color: #fff; border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  .owner { background: var(--owner-bg); border-radius: 6px; padding: 0 6px; color: var(--ink); }
+  .req { color: var(--muted); font-size: 13px; margin: 6px 0 0; white-space: pre-wrap; }
+  .result { margin: 8px 0 0; font-size: 14px; }
+  .result ul { margin: 4px 0 0; padding-left: 18px; }
+  .user-todo { margin-top: 8px; font-size: 13px; background: var(--todo-bg); border: 1px solid var(--todo-line); border-radius: 6px; padding: 6px 10px; }
+  .links { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .links a { font-size: 13px; text-decoration: none; color: var(--link); border: 1px solid var(--link-line); background: var(--link-bg);
+    border-radius: 6px; padding: 2px 8px; max-width: 100%; }
+  .links a.commit { color: var(--commit-ink); border-color: var(--line); background: var(--commit-bg); font-family: ui-monospace, Menlo, monospace; }
+  .s-todo { border-left-color: var(--todo); } .b-todo { background: var(--todo); }
+  .s-doing { border-left-color: var(--doing); } .b-doing { background: var(--doing); }
+  .s-wait { border-left-color: var(--wait); } .b-wait { background: var(--wait); }
+  .s-ask { border-left-color: var(--ask); } .b-ask { background: var(--ask); }
+  .s-check { border-left-color: var(--check); } .b-check { background: var(--check); }
+  .s-done { border-left-color: var(--done); } .b-done { background: var(--done); }
+  details summary { cursor: pointer; }
+  footer { color: var(--muted); font-size: 12px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="h-title">작업 현황</h1>
+  <div class="sub" id="h-sub"></div>
+  <div class="summary" id="summary"></div>
+  <div class="bar" id="bar"></div>
+  <div id="order"></div>
+  <section id="tasks" class="board"></section>
+  <footer id="foot">이 페이지는 30초마다 새로 읽힙니다.</footer>
+</main>
+
+<!--
+  이 파일은 데이터가 없는 화면이다. 데이터는 ~/.claude/taskboard/boards/<board_id>.json 에 있고,
+  `tb.py render <board_id>` 가 그 JSON 을 아래 빈 script 에 넣은 사본(~/.claude/taskboard/html/<board_id>.html)을 만든다.
+  http 로 띄울 때는 빈 채로 두고 ?src=<JSON 주소> 를 붙여 열어도 된다.
+-->
+<script id="board" type="application/json"></script>
+<script>
+  const LABEL = { todo: "대기", doing: "진행 중", wait: "앞 작업 기다림", ask: "답 필요", check: "확인 필요", done: "완료" };
+  const COLOR = { todo: "--todo", doing: "--doing", wait: "--wait", ask: "--ask", check: "--check", done: "--done" };
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  // ISO 8601 시각을 「12-14 16:39」처럼 짧게 보인다. 형식이 다르면 받은 글을 그대로 쓴다.
+  const when = s => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(s || "");
+    return m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : (s || "");
+  };
+  const $ = id => document.getElementById(id);
+
+  function draw(b) {
+    const tasks = b.tasks || [];
+    document.title = b.title || "작업 현황";
+    $("h-title").textContent = b.title || "작업 현황";
+    $("h-sub").textContent = `보드 ${b.id} · 만든 시각 ${when(b.created_at)} · 마지막 갱신 ${when(b.updated_at)}`;
+
+    const counts = {};
+    tasks.forEach(t => counts[t.status] = (counts[t.status] || 0) + 1);
+    const order = ["done", "check", "doing", "ask", "wait", "todo"];
+    $("summary").innerHTML = `<span class="chip">전체<b>${tasks.length}</b></span>` +
+      order.filter(s => counts[s]).map(s => `<span class="chip">${LABEL[s]}<b>${counts[s]}</b></span>`).join("");
+    const css = getComputedStyle(document.documentElement);
+    $("bar").innerHTML = order.filter(s => counts[s]).map(s =>
+      `<span title="${LABEL[s]} ${counts[s]}" style="width:${100 * counts[s] / tasks.length}%;background:${css.getPropertyValue(COLOR[s])}"></span>`).join("");
+
+    // order 는 문장 하나(줄바꿈으로 여러 줄)나 문장 목록을 받는다.
+    const lines = Array.isArray(b.order) ? b.order : String(b.order || "").split("\n");
+    const ol = lines.map(s => s.trim()).filter(Boolean);
+    $("order").innerHTML = ol.length
+      ? `<div class="order"><h2>진행 순서</h2><ul>${ol.map(o => `<li>${esc(o)}</li>`).join("")}</ul></div>` : "";
+
+    const card = t => {
+      const dep = (t.depends_on || []).length ? `<span>${esc(t.depends_on.join(", "))}번이 끝난 뒤 진행</span>` : "";
+      const o = t.owner || {};
+      const owner = o.label || o.session_id
+        ? `<span class="owner" title="${esc(`세션 ${o.session_id || "없음"}\n작업 디렉터리 ${o.cwd || "-"}`)}">담당: ${esc(o.label || o.session_id)}</span>` : "";
+      const upd = t.updated_at ? `<span>갱신 ${esc(when(t.updated_at))}</span>` : "";
+      const res = Array.isArray(t.result) ? t.result : (t.result ? [t.result] : []);
+      const links = (t.links || []).filter(l => l.label).map(l => l.kind === "commit"
+        ? `<a class="commit" ${l.href ? `href="${esc(l.href)}" target="_blank"` : ""}>${esc(l.label)}</a>`
+        : `<a href="${esc(l.href)}" target="_blank">${esc(l.label)}</a>`).join("");
+      const body = `${t.request ? `<p class="req">${esc(t.request)}</p>` : ""}${res.length ? `<div class="result"><ul>${res.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}`;
+      // 완료 카드는 접어 두고 첫 결과 한 줄만 보인다.
+      const shown = t.status === "done" && body
+        ? `<details><summary class="req">${esc(res[0] || t.request || "내용 보기")}</summary>${body}</details>` : body;
+      return `<article class="task s-${esc(t.status)}">
+        <header><span class="num">${esc(t.id)}.</span><span class="title">${esc(t.title)}</span>
+          <span class="badge b-${esc(t.status)}">${esc(LABEL[t.status] || t.status)}</span></header>
+        <div class="meta">${owner}${dep}${upd}</div>
+        ${shown}
+        ${t.user_todo ? `<div class="user-todo">사용자가 할 일: ${esc(t.user_todo)}</div>` : ""}
+        ${links ? `<div class="links">${links}</div>` : ""}
+      </article>`;
+    };
+    // 칸반 열: 상태 여섯 가지를 네 열로 묶는다. 카드의 딱지는 정확한 상태를 보인다.
+    const COLUMNS = [
+      { name: "대기", hint: "시작 전이거나 앞 작업을 기다림", states: ["todo", "wait"] },
+      { name: "진행 중", hint: "담당 세션이 하고 있음", states: ["doing"] },
+      { name: "사용자 차례", hint: "답이나 확인이 필요함", states: ["ask", "check"] },
+      { name: "완료", hint: "", states: ["done"] },
+    ];
+    $("tasks").innerHTML = COLUMNS.map(c => {
+      const ts = tasks.filter(t => c.states.includes(t.status));
+      return `<div class="col"><h2>${c.name}<span>${ts.length}</span></h2>
+        ${c.hint ? `<p class="hint">${c.hint}</p>` : ""}${ts.map(card).join("")}</div>`;
+    }).join("");
+  }
+
+  function empty(msg) {
+    $("bar").remove();
+    $("tasks").outerHTML = `<div class="empty">${esc(msg)}</div>`;
+  }
+
+  const raw = $("board").textContent.trim();
+  const src = new URLSearchParams(location.search).get("src");
+  if (raw) {
+    draw(JSON.parse(raw));
+  } else if (src) {
+    fetch(src, { cache: "no-store" }).then(r => r.json()).then(draw)
+      .catch(e => empty(`보드 데이터를 읽지 못했습니다(${src}): ${e}`));
+  } else {
+    empty("보드 데이터가 없습니다. tb.py render <보드 id> 로 만든 사본(~/.claude/taskboard/html/<보드 id>.html)을 여세요.");
+  }
+</script>
+</body>
+</html>

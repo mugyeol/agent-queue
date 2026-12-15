@@ -94,11 +94,11 @@ lsof -nP -iTCP:8766 -sTCP:LISTEN
 
 ## 작업 현황
 
-/taskboard 스킬이 쓰는 `~/.claude/taskboard/boards/<보드 id>.json` 을 서버가 읽어 그립니다. 작업 상태는 담당 세션이 스킬로 바꿉니다. 클큐가 쓰는 것은 사람이 누른 상태 바꾸기 하나입니다.
+/taskboard 스킬이 쓰는 `~/docs/agent/taskboard/boards/<보드 id>.json` 을 서버가 읽어 그립니다. 작업 상태는 담당 세션이 스킬로 바꿉니다. 클큐가 쓰는 것은 사람이 누른 상태 바꾸기 하나입니다.
 
 - 보드 알약 줄 오른쪽 끝의 「전체 보드 합쳐 보기」는 모든 보드의 작업을 칸반 하나로 합쳐 보여 줍니다. 카드마다 위에 보드 이름이 붙습니다. 다 끝나고 3일 넘게 바뀌지 않은 보드는 빼고, 화면 위 「끝난 지 3일 넘은 보드도 보기」를 켜면 넣습니다(브라우저에 기억).
 - 「내 차례 모아 보기」 카드와 작업 상세 창의 「완료 처리」는 그 작업을 done 으로 바꿉니다. 완료한 작업의 상세 창에서는 「완료 취소」로 check(확인 필요)로 되돌립니다.
-- 서버는 `POST /api/taskboards/status`(`{board, task, status}`)를 받아 `tb.py update <보드> <번호> --status <상태>` 를 부릅니다. 보드 파일 잠금과 원자적 쓰기는 tb.py 가 맡습니다.
+- 서버는 `POST /api/taskboards/status`(`{board, task, status}`)를 받아 `taskboard/tb.py update <보드> <번호> --status <상태>` 를 부릅니다. 보드 파일 잠금과 원자적 쓰기는 tb.py 가 맡습니다.
 - 이때 `CLAUDE_CODE_SESSION_ID` 를 지우고 불러 사람이 바꾼 것으로 칩니다. 그래서 담당 검사에 걸리지 않고, 담당 세션은 그대로 남습니다.
 
 - 「내 차례 모아 보기」는 모든 보드에서 답 필요(ask)·확인 필요(check) 작업만 모읍니다.
@@ -154,6 +154,7 @@ lsof -nP -iTCP:8766 -sTCP:LISTEN
 
 - `server.py` 는 HTTP 서버입니다. Orca 명령줄 도구를 불러 세션 목록을 읽고, 답·키 입력을 터미널로 보냅니다.
 - `index.html` 은 페이지입니다. 서버가 열 때 요청 토큰을 끼워 내려 줍니다.
+- `taskboard/` 는 /taskboard 스킬이 부르는 보드 쓰기 명령(`tb.py`)과 보드 한 장짜리 HTML 틀(`template.html`)입니다. 스킬 설명(`SKILL.md`)은 두 맥에서 함께 쓰려고 iCloud 의 `~/.claude/skills/taskboard/` 에 있고, 보드 데이터는 `~/docs/agent/taskboard/`(`boards/`·`html/`·`locks/`)에 있습니다.
 - `vendor/` 는 페이지가 쓰는 라이브러리입니다. npm 에서 받은 파일을 그대로 두었습니다: `@xterm/xterm` 5.5.0(`xterm.js`·`xterm.css`), `@xterm/addon-fit` 0.10.0(`addon-fit.js`), `marked` 12.0.2, `dompurify` 3.1.6(`purify.min.js`).
 - `.token` 은 요청 토큰입니다. 처음 켤 때 만들고 다시 켜도 그대로 씁니다. 지우면 다음에 켤 때 새로 만들어지고, 열어 둔 페이지는 새로고침해야 다시 동작합니다. git 에 올리지 않습니다.
 - `logs/queueing-YYYY-MM-DD.jsonl` 은 서버와 페이지에서 일어난 일을 한 줄에 하나씩 적은 기록입니다. git 에 올리지 않습니다.

@@ -2384,7 +2384,7 @@ function refreshBoardView() {
   }
   renderBoardPills();
   if (!boardSummary.length) {
-    draw("empty", '<div class="bnote">작업 현황판이 없습니다. /taskboard 로 만든 보드(~/.claude/taskboard/boards)가 생기면 여기에 나옵니다.</div>');
+    draw("empty", '<div class="bnote">작업 현황판이 없습니다. /taskboard 로 만든 보드(~/docs/agent/taskboard/boards)가 생기면 여기에 나옵니다.</div>');
     return;
   }
   const ids = boardSel === MINE ? sortedBoards().filter((b) => turnCountOf(b) > 0).map((b) => b.id)

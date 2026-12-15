@@ -40,7 +40,7 @@
   .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
   .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-  /* 보기 — 답 기다리는 세션(#viewQueue)과 작업 현황(#viewBoard) 가운데 하나만 보인다(setView). */
+  /* 보기 — 답변 대기(#viewQueue)과 작업 현황(#viewBoard) 가운데 하나만 보인다(setView). */
   .view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .view[hidden] { display: none; }
   /* 카드 높이는 내용만큼. 본문이 칸보다 길면 본문만 스크롤하고 답 쓰는 칸은 카드 아래에 남는다. */
@@ -463,7 +463,7 @@
   .drow .num { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; min-width: 22px; }
   .drow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drow .at { flex: none; color: var(--muted); font-size: 12px; }
-  /* 내 차례 모아 보기 — 모든 보드의 답 필요·확인 필요 작업을 보드별로 넓은 카드로 */
+  /* 모아 보기 — 모든 보드의 답 필요·확인 필요 작업을 보드별로 넓은 카드로 */
   .mine-group + .mine-group { margin-top: 18px; }
   .mine-group h3 { font-size: 13px; color: var(--muted); margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; }
   .mine-group h3 button { font: inherit; font-size: 12.5px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
@@ -480,7 +480,7 @@
   .bgo { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-size: 13px;
     cursor: pointer; white-space: nowrap; }
   .bgo.ghost { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
-  /* 내 차례 모아 보기 — 카드가 모두 내 차례라 카드마다 주황을 되풀이하지 않는다(주황은 머리 줄 탭 배지에만).
+  /* 모아 보기 — 카드가 모두 내 차례라 카드마다 주황을 되풀이하지 않는다(주황은 머리 줄 탭 배지에만).
      카드의 채운 단추는 「완료 처리」 하나, 「담당 세션 열기」는 테두리 단추. */
   /* 카드가 보드 바탕(--panel) 위에 바로 놓여 같은 색이면 경계가 사라진다 — 바탕보다 한 단 밝은 면과 또렷한 1px 테두리로 띄운다.
      왼쪽 굵은 띠는 내 차례 보기에선 뜻이 없어 다른 변과 같은 굵기로 맞춘다. */
@@ -568,7 +568,7 @@
       <h1>클큐</h1>
       <div class="vtabs" role="tablist" aria-label="보기">
         <button class="vtab" role="tab" id="tabQueue" aria-selected="true" type="button"
-          title="Claude 가 답을 마치고 내 답을 기다리는 세션을 하나씩 띄웁니다(⌃B 로 보기를 바꿉니다). 숫자는 답을 기다리는 세션 수입니다">답 기다리는 세션 <span class="cnt" id="qCount">0</span></button>
+          title="Claude 가 답을 마치고 내 답을 기다리는 세션을 하나씩 띄웁니다(⌃B 로 보기를 바꿉니다). 숫자는 답을 기다리는 세션 수입니다">답변 대기 <span class="cnt" id="qCount">0</span></button>
         <button class="vtab" role="tab" id="tabBoard" aria-selected="false" type="button"
           title="/taskboard 로 만든 작업 현황판을 봅니다(⌃B). 주황 숫자는 내 답이나 확인을 기다리는 작업 수입니다">작업 현황 <span class="turn" id="turnCount" hidden></span></button>
       </div>
@@ -594,7 +594,7 @@
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>S</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
-        <div><span>보기 바꾸기(답 기다리는 세션 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
+        <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션</span><kbd>⌃</kbd><kbd>N</kbd></div>
         <div><span>resume</span><kbd>⌃</kbd><kbd>R</kbd></div>
@@ -845,7 +845,7 @@ let loggedFront;
 let frozenKey = null;
 let lastPollErr = "";
 
-// 작업 현황 보기에 있었으면 답 기다리는 세션 보기로 돌아온다. 뺀 워크스페이스의 세션이면 카드로만 띄운다(outsideId).
+// 작업 현황 보기에 있었으면 답변 대기 보기로 돌아온다. 뺀 워크스페이스의 세션이면 카드로만 띄운다(outsideId).
 function selectRow(it, reason = "click") {
   selectReason = reason;
   currentId = it.id;
@@ -854,12 +854,19 @@ function selectRow(it, reason = "click") {
   render();
 }
 
-// Ctrl+1–8 은 목록의 1–8 번째 줄, Ctrl+9 는 마지막 줄. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// Ctrl+1–8 은 목록의 1–8 번째 줄, Ctrl+9 는 마지막 줄(작업 현황 보기에서는 답변 대기 보기로 돌아오기만 한다). 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 // 터미널 패널이 열려 있으면 ⌃1–9 는 셸 탭을 고른다(터미널 쪽 처리).
 document.addEventListener("keydown", (e) => {
   if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen() || termOpenNow()) return;
   const m = /^Digit([1-9])$/.exec(e.code);
-  if (!m || !rowOrder.length) return;
+  if (!m) return;
+  // 작업 현황 보기에서는 줄을 고르지 않고 답변 대기 보기로만 돌아온다 — 보던 카드를 그대로 둔다.
+  if (view !== "queue") {
+    e.preventDefault();
+    setView("queue");
+    return;
+  }
+  if (!rowOrder.length) return;
   e.preventDefault();
   const k = Number(m[1]);
   const entry = k === 9 ? rowOrder[rowOrder.length - 1] : rowOrder[k - 1];
@@ -1648,7 +1655,7 @@ document.addEventListener("keydown", (e) => {
   if (view === "queue") dequeue();
 });
 
-// ⌃B — 보기 바꾸기(답 기다리는 세션 ↔ 작업 현황). 터미널에 포커스가 있으면 이 키는 셸로 간다(readline 의 한 글자 뒤로,
+// ⌃B — 보기 바꾸기(답변 대기 ↔ 작업 현황). 터미널에 포커스가 있으면 이 키는 셸로 간다(readline 의 한 글자 뒤로,
 // tmux 의 접두 키) — 터미널 패널이 키를 여기로 넘기지 않는다(termEl 의 stopPropagation).
 document.addEventListener("keydown", (e) => {
   if (e.code !== "KeyB" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
@@ -2066,12 +2073,13 @@ function wireAttachments(frontEl, front, ta) {
 }
 
 // ── 보기 전환과 작업 현황 ─────────────────────────────────────
-// 머리 줄의 두 탭 — 「답 기다리는 세션」(카드, #viewQueue)과 「작업 현황」(#viewBoard). 고른 탭과 보드는 브라우저에 기억한다.
+// 머리 줄의 두 탭 — 「답변 대기」(카드, #viewQueue)과 「작업 현황」(#viewBoard). 고른 탭과 보드는 브라우저에 기억한다.
 // 작업 현황은 /taskboard 스킬이 쓰는 보드 파일을 서버가 읽어 준 것(/api/taskboards)을 그리기만 한다 — 쓰는 길은 없다.
 // 작업 상태는 담당 세션이 스킬로 바꾸고, 여기서는 담당 세션을 열거나(selectRow) 닫힌 담당 세션을 이어 연다(/api/resume).
 const VIEW_KEY = "claude-queue:view";
 const BOARD_KEY = "claude-queue:board";
-const MINE = "__mine";  // 「내 차례 모아 보기」
+const MINE = "__mine";  // 「모아 보기」
+const COMMON = "common";  // 「익명 작업」 — 지시 줄 앞에 「- 」를 붙여 맡긴 작업이 모이는 보드
 const ALL = "__all";    // 「전체 보드 합쳐 보기」 — 모든 보드의 작업을 칸반 하나로
 const SHOW_ENDED_KEY = "claude-queue:board-show-ended";
 let showEnded = loadJson(SHOW_ENDED_KEY, false) === true; // 합쳐 보기에 다 끝나고 3일 넘게 안 바뀐 보드도 넣을지
@@ -2177,7 +2185,7 @@ function ownerLine(t) {
 function ownerButton(t) {
   const s = ownerSession(t);
   if (s) {
-    return `<button type="button" class="bgo" data-session="${esc(s.id)}" title="「답 기다리는 세션」 탭으로 돌아가 이 세션의 카드를 띄웁니다">${t.status === "ask" ? "담당 세션에서 답하기" : "담당 세션 열기"}</button>`;
+    return `<button type="button" class="bgo" data-session="${esc(s.id)}" title="「답변 대기」 탭으로 돌아가 이 세션의 카드를 띄웁니다">${t.status === "ask" ? "담당 세션에서 답하기" : "담당 세션 열기"}</button>`;
   }
   if (!t.owner?.session_id) return "";
   return `<button type="button" class="bgo ghost" data-resume="${esc(t.owner.session_id)}" data-label="${esc(t.owner.label || "")}" title="닫힌 세션을 claude --resume 으로 다시 엽니다">세션 이어 열기(resume)</button>`;
@@ -2285,7 +2293,7 @@ function boardHtml(id, b) {
       </details>` : ""}
     </div>`;
 }
-// 내 차례 모아 보기 — 모든 보드의 답 필요·확인 필요 작업. 보드 전체를 아직 못 받았으면 요약(turn)의 번호·제목만 그린다.
+// 모아 보기 — 모든 보드의 답 필요·확인 필요 작업. 보드 전체를 아직 못 받았으면 요약(turn)의 번호·제목만 그린다.
 function mineHtml() {
   const groups = sortedBoards().filter((b) => turnCountOf(b) > 0).map((s) => {
     const full = boardFull.get(s.id)?.data;
@@ -2305,7 +2313,7 @@ function mineHtml() {
         <button type="button" class="bgo ghost" data-b="${esc(bid)}" data-detail="${esc(t.id)}">작업 자세히</button>
         ${ownerButton(t)}${full(bid) ? statusButton(bid, t) : ""}</div></div>`;
   };
-  return `<div class="bhead"><div class="top"><span class="bt">내 차례 모아 보기</span><span class="bm">모든 보드에서 내 답이나 확인을 기다리는 작업 ${total}개</span></div></div>
+  return `<div class="bhead"><div class="top"><span class="bt">모아 보기</span><span class="bm">모든 보드에서 내 답이나 확인을 기다리는 작업 ${total}개</span></div></div>
     <div class="bbody">${groups.length
       ? groups.map((g) => `<div class="mine-group"><h3>${esc(g.title)} <button type="button" data-open="${esc(g.s.id)}">보드 전체 보기</button></h3>
         ${g.tasks.map((t) => card(g.s.id, t)).join("")}</div>`).join("")
@@ -2338,12 +2346,13 @@ function selectBoard(id) {
 }
 function renderBoardPills() {
   const bar = document.getElementById("boards");
-  const list = sortedBoards();
+  // 모아 보기 → 익명 작업(common) → 이름 있는 보드들 → 전체 보드 합쳐 보기 순으로 놓는다.
+  const list = sortedBoards().sort((x, y) => (y.id === COMMON) - (x.id === COMMON));
   const total = list.reduce((k, b) => k + turnCountOf(b), 0);
   const sig = JSON.stringify([boardSel, showEnded, list.map((b) => [b.id, b.title, b.counts, endedBoard(b)]), boardsErr]);
   if (bar.dataset.sig === sig) return;
   bar.dataset.sig = sig;
-  bar.innerHTML = `<button type="button" class="bpill mine" data-id="${MINE}" aria-pressed="${boardSel === MINE}" title="모든 보드에서 내 답이나 확인을 기다리는 작업만 모아 봅니다"><span class="nm">내 차례 모아 보기</span><span class="turn">${total}</span></button>`
+  bar.innerHTML = `<button type="button" class="bpill mine" data-id="${MINE}" aria-pressed="${boardSel === MINE}" title="모든 보드에서 내 답이나 확인을 기다리는 작업만 모아 봅니다"><span class="nm">모아 보기</span><span class="turn">${total}</span></button>`
     + list.map((b) => {
       const n = turnCountOf(b);
       const ended = endedBoard(b);
@@ -2477,11 +2486,8 @@ async function openDetail(bid, tid) {
     wireStatusButtons(panel);
   }, "dpanel");
 }
-// 카드 머리의 작업 칩을 누르면 — 작업 현황 탭으로 가서 그 보드를 고르고 그 작업의 상세 창을 연다.
+// 카드 머리의 작업 칩을 누르면 — 탭은 그대로 두고 그 작업의 상세 창만 띄운다. 답하면서 작업을 참고하려고 여는 창이다.
 function openTask(bid, tid) {
-  boardSel = bid;
-  saveJson(BOARD_KEY, bid);
-  setView("board");
   void openDetail(bid, tid);
 }
 
@@ -2502,7 +2508,7 @@ function fillOwned(frontEl, it) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = `${label(t.status)} · ${t.id}번`;
-    btn.title = `이 세션이 담당한 작업입니다. ${b.title}의 ${t.id}번 「${t.title}」. 누르면 작업 현황에서 이 작업을 엽니다`;
+    btn.title = `이 세션이 담당한 작업입니다. ${b.title}의 ${t.id}번 「${t.title}」. 누르면 이 작업의 상세 창을 띄웁니다`;
     btn.addEventListener("click", () => {
       plog("task_chip", { board: b.id, task: t.id });
       openTask(b.id, t.id);

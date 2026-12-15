@@ -91,8 +91,8 @@
     color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
   .vtab:hover { color: var(--ink); }
   .vtab[aria-selected="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
-  .vtab .cnt { font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; border: 1px solid; }
-  .vtab .cnt { color: var(--muted); border-color: color-mix(in oklab, var(--muted) 55%, transparent); background: transparent; }
+  .vtab .cnt, .term-btn .cnt { font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; border: 1px solid; }
+  .vtab .cnt, .term-btn .cnt { color: var(--muted); border-color: color-mix(in oklab, var(--muted) 55%, transparent); background: transparent; }
   @media (max-width: 760px) {
     header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
     .actions { margin-left: 0; width: 100%; overflow-x: auto; }
@@ -206,9 +206,6 @@
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
   /* ── 터미널 패널 ── 화면 아래 전체 폭. 위 가장자리를 끌어 높이를 바꾼다. 터미널은 테마와 상관없이 어둡게 그린다. */
-  .term-btn .live { font-size: 11.5px; line-height: 16px; padding: 0 7px; border-radius: 99px; color: var(--shortly);
-    background: color-mix(in oklab, var(--shortly) 16%, var(--panel)); }
-  .term-btn .live[hidden] { display: none; }
   .term-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   #term { --term-bg: #0f0f0e; flex: none; height: var(--term-h, clamp(200px, 36vh, 380px)); display: flex; flex-direction: column;
     background: var(--term-bg); border-top: 1px solid var(--line); position: relative; }
@@ -577,7 +574,7 @@
         <button class="hbtn" id="newBtn" type="button" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N)">+ 새 세션</button>
         <button class="hbtn" id="resumeBtn" type="button" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume</button>
         <button class="hbtn term-btn" id="termBtn" type="button" aria-pressed="false"
-          title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다">터미널 <span class="live" id="termLive" hidden></span></button>
+          title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다. 숫자는 실행 중인 셸 수입니다">터미널 <span class="cnt" id="termLive">0</span></button>
         <button class="hbtn" id="sideBtn" type="button" aria-pressed="false"
           title="오른쪽 목록 아래에 Codex 사이드챗을 열고 닫습니다(⌃'). 클큐 서버가 띄운 Codex 와 대화합니다">Codex</button>
         <button class="hbtn icon" id="kbdHelp" type="button" aria-expanded="false" aria-controls="kbdPop" aria-label="단축키 보기"
@@ -2563,9 +2560,7 @@ function termOpenNow() {
 }
 function updateTermButton() {
   const n = [...shells.values()].filter((sh) => sh.alive).length;
-  const live = document.getElementById("termLive");
-  live.hidden = n === 0;
-  live.textContent = `셸 ${n}개 실행 중`;
+  document.getElementById("termLive").textContent = String(n);
   termBtn.setAttribute("aria-pressed", String(termOpenNow()));
   document.getElementById("termEmpty").hidden = shells.size > 0;
 }

@@ -118,6 +118,8 @@
   .panel .msg { font-size: 12.5px; color: var(--muted); }
   .panel .msg.bad { color: var(--blocked); }
   .panel .row2 .attach-btn.hbtn { height: 32px; color: var(--muted); }
+  /* 새 세션 창의 첫 요청 칸 — 긴 요청을 붙여 넣어도 한눈에 보이게 기본 칸(86px)보다 크게 연다. */
+  .panel textarea.first-req { min-height: 220px; }
   .panel .row2 .attach-btn.hbtn:hover { color: var(--accent); }
   .rchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .rchip { font: inherit; font-size: 12px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 99px;
@@ -1802,7 +1804,7 @@ function openNewSession(preferPath) {
     panel.innerHTML = `
       <h2>새 세션</h2>
       <div class="row2"><span>프로젝트</span><select></select></div>
-      <textarea placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
+      <textarea class="first-req" placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
       <div class="atts"></div>
       <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg"></span></div>`;
     const select = panel.querySelector("select");

@@ -577,7 +577,7 @@
 <body>
 <div id="toast" hidden role="status"><div class="tt"></div><div class="tp"></div></div>
 <div class="page">
-  <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션을 카드로 엽니다(체크를 푼 워크스페이스도 열리지만 대기 순서에는 넣지 않습니다)">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div></nav>
+  <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션을 세션 카드로 엽니다(체크를 푼 워크스페이스도 열리지만 대기 순서에는 넣지 않습니다)">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div></nav>
   <div class="center">
     <header class="qh">
       <h1>클큐</h1>
@@ -602,10 +602,10 @@
       <div class="kbd-pop" id="kbdPop" hidden role="dialog" aria-label="단축키">
         <div class="kh">답 쓰는 칸</div>
         <div><span>보내기</span><kbd>Enter</kbd></div>
-        <div><span>보내고 이 카드에서 대기</span><kbd>⌥</kbd><kbd>Enter</kbd></div>
+        <div><span>보내고 이 세션 카드에서 대기</span><kbd>⌥</kbd><kbd>Enter</kbd></div>
         <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
         <div><span>답 멈추기(답을 만드는 중인 세션)</span><kbd>Esc</kbd></div>
-        <div class="kh">카드와 대기 순서</div>
+        <div class="kh">세션 카드와 대기 순서</div>
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>S</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
@@ -644,7 +644,7 @@
   <div class="grip" id="termGrip" title="끌어서 터미널 높이를 바꿉니다"></div>
   <div class="tbar">
     <div class="tabs" id="termTabs"></div>
-    <button class="newtab" type="button" id="termNew" title="지금 카드 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 카드가 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
+    <button class="newtab" type="button" id="termNew" title="지금 세션 카드에 띄운 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 띄운 세션이 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
       <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
@@ -1028,7 +1028,7 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
           : front.fresh ? "첫 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)"
-          : "답을 쓰고 Enter (⌥Enter 는 보내고 이 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
+          : "답을 쓰고 Enter (⌥Enter 는 보내고 이 세션 카드에서 대기, 줄바꿈은 Shift+Enter)"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
         <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
@@ -1214,7 +1214,7 @@ function renderList(all) {
   rowOrder = [];
   const h = document.createElement("h2");
   h.textContent = "대기 순서";
-  h.title = "급한 창(권한 확인·선택지 질문)과 새 답이 온 세션, 첫 요청을 기다리는 빈 세션이 앞에 오고, 답을 보내거나 dequeue 한 세션은 맨 뒤로 갑니다. 지금 카드에 띄운 세션은 흰 바탕으로 표시합니다";
+  h.title = "급한 창(권한 확인·선택지 질문)과 새 답이 온 세션, 첫 요청을 기다리는 빈 세션이 앞에 오고, 답을 보내거나 dequeue 한 세션은 맨 뒤로 갑니다. 지금 세션 카드에 띄운 세션은 흰 바탕으로 표시합니다";
   nextEl.appendChild(h);
   if (!list.length && !opening.length) {
     const none = document.createElement("div");
@@ -1838,7 +1838,7 @@ async function act(kind, it, text, n, { stay = false } = {}) {
     // 이미 working 인 세션은 카드 내용이 안 바뀌어 다시 그리지 않으니, 입력칸·첨부를 비우려고 강제로 다시 그린다.
     frontKey = "";
     render();
-    setStatus("보냈습니다 — 이 카드에서 답을 기다립니다 (⌃S 로 넘기기 · Esc 로 답 멈추기)");
+    setStatus("보냈습니다 — 이 세션 카드에서 답을 기다립니다 (⌃S 로 넘기기 · Esc 로 답 멈추기)");
   } else if (!onFront) {
     render();
   } else {
@@ -2321,7 +2321,7 @@ function ownerLine(t) {
 function ownerButton(t) {
   const s = ownerSession(t);
   if (s) {
-    return `<button type="button" class="bgo" data-session="${esc(s.id)}" title="「답변 대기」 탭으로 돌아가 이 세션의 카드를 띄웁니다">${t.status === "ask" ? "담당 세션에서 답하기" : "담당 세션 열기"}</button>`;
+    return `<button type="button" class="bgo" data-session="${esc(s.id)}" title="「답변 대기」 탭으로 돌아가 이 세션을 세션 카드에 띄웁니다">${t.status === "ask" ? "담당 세션에서 답하기" : "담당 세션 열기"}</button>`;
   }
   if (!t.owner?.session_id) return "";
   return `<button type="button" class="bgo ghost" data-resume="${esc(t.owner.session_id)}" data-label="${esc(t.owner.label || "")}" title="닫힌 세션을 claude --resume 으로 다시 엽니다">세션 이어 열기(resume)</button>`;

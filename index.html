@@ -400,9 +400,8 @@
   .bpill[aria-pressed="true"] { background: var(--panel); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .bpill .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .bpill .prog { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .bpill .turn { flex: none; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; color: #fff;
-    background: var(--turn); border: 1px solid var(--turn); }
-  .bpill.mine .nm { color: var(--turn); }
+  .bpill .turn { flex: none; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; color: var(--ink);
+    background: transparent; border: 1px solid var(--line); }
   .bpill.ended { opacity: .6; }
   .bpanel { flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex;
     flex-direction: column; overflow: hidden; }
@@ -468,6 +467,14 @@
   .bgo { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-size: 13px;
     cursor: pointer; white-space: nowrap; }
   .bgo.ghost { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
+  /* 내 차례 모아 보기 — 카드가 모두 내 차례라 카드마다 주황을 되풀이하지 않는다(주황은 머리 줄 탭 배지에만).
+     카드의 채운 단추는 「완료 처리」 하나, 「담당 세션 열기」는 테두리 단추. */
+  .mcard { border-left-color: var(--line) !important; }
+  .mcard .sbadge { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .mcard .ask { background: var(--bg) !important; }
+  .mcard .ask .k { color: var(--muted) !important; }
+  .mcard .bgo[data-session] { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
+  .mcard .bgo.done-btn { background: var(--accent); border-color: var(--accent); }
   .bgo:disabled { opacity: .5; cursor: default; }
   /* 작업 상세 창 — 새 세션·resume 창과 같은 자리(#panel)에 띄운다. 위 띠 색이 작업 상태 색(--sc)이다. */
   .panel.dpanel { width: min(680px, 100%); max-height: 84vh; border-top: 4px solid var(--sc, var(--line)); gap: 14px; }

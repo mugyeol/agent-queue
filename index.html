@@ -668,7 +668,7 @@ function saveExcluded() {
 }
 // 워크스페이스 고유 색 — 상태 색(done 주황·working 초록·waiting 노랑·blocked 빨강)과 헷갈리지 않는 색만 쓴다. 이름 해시로 팔레트 칸을 고르고, 지금 보이는 워크스페이스끼리 겹치면 다음 빈 칸으로 민다.
 // 같은 이름은 늘 같은 색이 나오도록 이름 순으로 배정한다(새 워크스페이스가 생겨도 겹치지 않는 한 기존 색은 그대로다).
-const WS_PALETTE = ["#3b82f6", "#a855f7", "#e0457b", "#0ea5c6", "#6366f1", "#94a3b8", "#c026d3"];
+const WS_PALETTE = ["#3b82f6", "#a855f7", "#e0457b", "#0ea5c6", "#6366f1", "#94a3b8", "#a67c52"];
 let wsColors = new Map();
 function hashName(s) {
   let h = 2166136261;

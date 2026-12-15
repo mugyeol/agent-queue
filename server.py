@@ -18,7 +18,7 @@ Orca CLI 를 그대로 부른다.
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
 - 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
-- 작업 현황 /taskboard 스킬이 쓰는 ~/.claude/taskboard/boards/<id>.json 을 읽기만 해서 /api/taskboards 로 준다(taskboards)
+- 작업 현황 /taskboard 스킬이 쓰는 ~/.claude/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
 - 빈 세션 첫 요청 없이 연 세션은 터미널 화면에 Claude Code 입력줄이 보일 때만 보낼 수 있는 세션으로 싣는다(fresh_session)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
@@ -819,7 +819,8 @@ def repo_index() -> tuple[dict[str, int], dict[str, str]]:
 
 
 # ── 작업 현황판(/taskboard) ─────────────────────────────────
-# /taskboard 스킬(tb.py)이 쓰는 보드 파일을 읽기만 한다 — 보드 하나에 파일 하나(~/.claude/taskboard/boards/<id>.json).
+# /taskboard 스킬(tb.py)이 쓰는 보드 파일을 읽는다 — 보드 하나에 파일 하나(~/.claude/taskboard/boards/<id>.json).
+# 쓰기는 사람이 누른 상태 바꾸기(set_task_status)뿐이고, 그것도 tb.py 를 불러 한다.
 # 작업 상태는 담당 세션이 스킬로 바꾸고, 페이지는 폴링마다 요약(/api/taskboards)을 받아 탭 배지·보드 알약·카드 머리의
 # 작업 칩을 그린다. 보드 전체(/api/taskboards/<id>)는 작업 현황 탭이 그 보드를 그릴 때만 받는다.
 # 파일마다 (mtime_ns, size) 가 그대로면 지난번 읽은 값을 쓴다. 쓰는 도중에 읽어 JSON 이 깨져 있으면 직전에 읽은 값을 쓴다.
@@ -912,6 +913,21 @@ def taskboard(board_id: str) -> dict | None:
     path = TASKBOARD_DIR / f"{board_id}.json"
     entry = read_board(path) if path.is_file() else None
     return entry[1] if entry else None
+
+
+TB_CLI = Path.home() / ".claude" / "skills" / "taskboard" / "tb.py"
+TASK_STATUSES = {"todo", "doing", "wait", "ask", "check", "done"}
+
+
+def set_task_status(board_id: str, task_id: int, status: str) -> None:
+    """작업 하나의 상태를 사람이 바꾼다(작업 현황 탭의 「완료」·「되돌리기」). 보드 파일은 tb.py 로만 쓴다 —
+    tb.py 가 잠금 파일과 임시 파일 rename 으로 담당 세션의 쓰기와 겹치지 않게 한다.
+    CLAUDE_CODE_SESSION_ID 를 지워 세션 밖(사람)으로 부르므로 담당 검사에 걸리지 않고, 담당은 그대로 남는다."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    r = subprocess.run([sys.executable, "-I", str(TB_CLI), "update", board_id, str(task_id), "--status", status],
+                       env=env, capture_output=True, text=True, timeout=15)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"tb.py 종료 코드 {r.returncode}")
 
 
 def queue() -> dict:
@@ -1450,6 +1466,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "event"})
             fields = {str(k)[:30]: (snip(v) if isinstance(v, str) else v) for k, v in list(body.items())[:12]}
             log(event, src="page", **fields)
+            return self._json(200, {"ok": True})
+        if self.path == "/api/taskboards/status":
+            # 작업 현황 탭에서 사람이 작업 상태를 바꾼다(완료 처리·되돌리기). 다른 칸은 고치지 않는다.
+            board_id, status = str(body.get("board") or ""), str(body.get("status") or "")
+            try:
+                task_id = int(body.get("task"))
+            except (TypeError, ValueError):
+                return self._json(400, {"error": "task"})
+            if not _BOARD_ID.match(board_id) or status not in TASK_STATUSES:
+                return self._json(400, {"error": "board·status"})
+            try:
+                set_task_status(board_id, task_id, status)
+            except Exception as e:
+                log("task_status_error", board=board_id, task=task_id, status=status, error=snip(e))
+                return self._json(500, {"error": str(e)})
+            log("task_status", board=board_id, task=task_id, status=status)
             return self._json(200, {"ok": True})
         if self.path == "/api/open":
             return self._open(str(body.get("url") or ""))

@@ -97,7 +97,7 @@
     header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
     .actions { margin-left: 0; width: 100%; overflow-x: auto; }
   }
-  /* 새 세션·resume 을 연 뒤의 안내 — 오른쪽 세션 목록 바로 아래. 비면 자리도 차지하지 않는다. */
+  /* 잠깐 떴다 사라지는 안내(flash) — 오른쪽 세션 목록 바로 아래. 비면 자리도 차지하지 않는다. */
   .rcol > .flash { flex: none; color: var(--ink); font-size: 13px; line-height: 1.5; padding: 0 4px; }
   .rcol > .flash:empty { display: none; }
   /* 새 세션·resume 창 — 화면 위에 띄운다. 배경을 누르거나 Esc 로 닫는다. */
@@ -338,6 +338,14 @@
   .card-head .st-dot { flex: none; width: 9px; height: 9px; margin-right: 0; align-self: center; }
   @keyframes st-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
   @media (prefers-reduced-motion: reduce) { .st-dot.working { animation: none; } }
+  /* 여는 중인 세션(opening) — 세션 줄과 같은 모양에 상태 점 대신 도는 고리를 둔다. 세션이 목록에 들어오면 사라진다. */
+  .next .row.opening { cursor: default; }
+  .next .row.opening:hover { background: transparent; }
+  .next .row.opening .nt { color: var(--muted); }
+  .next .row.opening .spin { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 50%;
+    border: 1.5px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  .next .row.opening.late .sub { white-space: normal; flex-wrap: wrap; }
+  @media (prefers-reduced-motion: reduce) { .next .row.opening .spin { animation: none; } }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
   /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래에선 카드 위 한 줄(.filters).
      켜 둔 워크스페이스의 세션만 대기 순서에 넣는다(excluded). 점·체크 색이 그 워크스페이스의 고유 색(wsColor)이다. */
@@ -1079,7 +1087,62 @@ const DOT_TITLE = { done: "done — 답을 마쳤습니다", waiting: "waiting �
 // 폴링(2초)마다 다시 만들면 마우스·키보드 포커스가 풀리므로, 줄의 짜임이 바뀔 때만 다시 만든다(listSig).
 // 「n초 전」 같은 시각 글은 짜임에 넣지 않고 그 자리에서 고친다(tailOf).
 let listSig = "";
+// 여는 중인 세션 — 새 세션·resume 을 누른 뒤 Orca 세션 목록에 들어올 때까지 오른쪽 목록 맨 아래에 줄로 보인다.
+// 서버가 돌려준 터미널 handle 이 세션의 handle 과 같으면 들어온 것이다. [{handle, title, workspace, at}]
+let opening = [];
+// 이만큼 지나도 안 들어오면 Orca 에서 확인하라고 알린다(실측으로는 1–5초면 들어온다). 그 뒤에 들어와도 줄은 사라진다.
+const OPENING_LATE_MS = 30000;
+// res — /api/launch(outcome.handle)·/api/resume(terminal.handle)의 응답. path — 그 세션을 연 프로젝트 폴더.
+function addOpening(res, title, path, fallbackName = "") {
+  const handle = res?.outcome?.handle ?? res?.terminal?.handle;
+  if (!handle) {
+    flash(`「${title}」 세션을 열었습니다`);
+    return;
+  }
+  const workspace = worktrees.find((w) => w.path === path)?.name ?? workspaces.find((w) => w.repoPath === path)?.name ?? fallbackName;
+  opening.push({ handle, title, workspace, at: Date.now() });
+  render();
+  document.querySelector("#next .row.opening:last-child")?.scrollIntoView({ block: "nearest" });
+}
+// 목록에 들어온 세션의 「여는 중」 줄을 뺀다. 뺀 워크스페이스의 세션은 대기 순서에 안 나오므로 어디서 여는지 알린다.
+function settleOpening() {
+  opening = opening.filter((o) => {
+    const it = items.find((x) => x.handle === o.handle);
+    if (!it) return true;
+    plog("opening_done", { id: it.id.slice(0, 8), ms: Date.now() - o.at });
+    if (excluded.has(it.workspace)) flash(`「${o.title}」 세션이 열렸습니다. ${it.workspace} 는 대기 순서에서 뺀 워크스페이스라 목록에 나오지 않습니다`);
+    return false;
+  });
+}
+function openingRow(o, late) {
+  const row = document.createElement("div");
+  row.className = late ? "row opening late" : "row opening";
+  row.style.setProperty("--ws", wsColor(o.workspace));
+  row.innerHTML = '<div class="txt"><div class="nt"></div><div class="sub"><span class="wsd"></span><span class="wsn"></span><span class="tail"></span></div></div><span class="rend"></span>';
+  const mark = document.createElement("span");
+  mark.className = late ? "st-dot closed" : "spin";
+  row.querySelector(".nt").append(mark, o.title);
+  row.querySelector(".wsn").textContent = o.workspace;
+  row.querySelector(".tail").textContent = late ? "· 아직 안 열렸습니다. Orca 에서 확인하세요" : "· 세션 여는 중…";
+  row.title = o.title;
+  if (late) {
+    const rx = document.createElement("button");
+    rx.type = "button";
+    rx.className = "rx";
+    rx.textContent = "×";
+    rx.title = "이 줄 지우기(터미널은 닫지 않습니다)";
+    rx.setAttribute("aria-label", rx.title);
+    rx.addEventListener("click", () => {
+      opening = opening.filter((x) => x !== o);
+      render();
+    });
+    row.querySelector(".rend").appendChild(rx);
+  }
+  return row;
+}
 function renderList(all) {
+  settleOpening();
+  const isLate = (o) => Date.now() - o.at > OPENING_LATE_MS;
   const nextEl = document.getElementById("next");
   const list = inQueueOrder(all);
   const flags = (it) =>
@@ -1089,6 +1152,7 @@ function renderList(all) {
   const isCur = (it) => view === "queue" && it.id === currentId;
   const sig = list
     .map((it) => [it.id, titleOf(it), dotClass(it), it.workspace, wsColor(it.workspace), flags(it), isCur(it), !!it.handle].join("\u0001"))
+    .concat(opening.map((o) => ["opening", o.handle, isLate(o), wsColor(o.workspace)].join("\u0001")))
     .join("\u0002");
   if (sig === listSig && nextEl.childElementCount) {
     // 그대로 둔 줄에 최신 세션 값을 다시 이어 두고(⌃1–9 가 이 값을 쓴다) 시각 글만 고친다.
@@ -1107,7 +1171,7 @@ function renderList(all) {
   h.textContent = "대기 순서";
   h.title = "급한 창(권한 확인·선택지 질문)과 새 답이 온 세션, 첫 요청을 기다리는 빈 세션이 앞에 오고, 답을 보내거나 dequeue 한 세션은 맨 뒤로 갑니다. 지금 카드에 띄운 세션은 흰 바탕으로 표시합니다";
   nextEl.appendChild(h);
-  if (!list.length) {
+  if (!list.length && !opening.length) {
     const none = document.createElement("div");
     none.className = "none";
     none.textContent = "없음";
@@ -1162,6 +1226,8 @@ function renderList(all) {
     rowOrder.push({ it, row });
     nextEl.appendChild(row);
   });
+  // 「여는 중」 줄은 세션 줄 뒤에 둔다 — 위 rowOrder 가 세션 줄을 순번으로 찾고, ⌃1–9 도 세션만 고른다.
+  for (const o of opening) nextEl.appendChild(openingRow(o, isLate(o)));
 }
 
 // 질문 창을 카드에 그린다 — 선택지를 누르면 서버가 그 터미널에 ↑/↓·Enter 를 보낸다(/api/choose).
@@ -1890,11 +1956,11 @@ function openNewSession(preferPath) {
       msg.className = "msg";
       msg.textContent = "여는 중…";
       try {
-        await api("/api/launch", { repoPath: select.value, prompt: ta.value, images: imgs.map((a) => a.path) });
+        const res = await api("/api/launch", { repoPath: select.value, prompt: ta.value, images: imgs.map((a) => a.path) });
         try { localStorage.setItem(LAST_REPO_KEY, select.value); } catch {}
         plog("launch_clicked", { repo: select.options[select.selectedIndex].textContent, images: imgs.length });
         closePanel();
-        flash("새 세션을 열었습니다 — Orca 에 뜨면 목록에 나옵니다");
+        addOpening(res, ta.value.trim().split("\n")[0].slice(0, 80) || "새 세션", select.value, select.options[select.selectedIndex].textContent);
       } catch (e) {
         msg.className = "msg bad";
         msg.textContent = `열지 못함: ${e.message}`;
@@ -1966,10 +2032,10 @@ function openResume(preferPath) {
           msg.className = "msg";
           msg.textContent = `「${x.title}」 여는 중…`;
           try {
-            await api("/api/resume", { sessionId: x.sessionId });
+            const res = await api("/api/resume", { sessionId: x.sessionId });
             plog("resume_clicked", { session: x.sessionId.slice(0, 8), title: x.title, project: x.project });
             closePanel();
-            flash(`「${x.title}」을 이어 열었습니다 — Orca 에 뜨면 목록에 나옵니다`);
+            addOpening(res, x.title, x.projectPath, x.project);
           } catch (e) {
             msg.className = "msg bad";
             msg.textContent = `열지 못함: ${e.message}`;
@@ -2213,10 +2279,10 @@ function wireOwnerButtons(root) {
     x.disabled = true;
     const name = x.dataset.label || "담당";
     try {
-      await api("/api/resume", { sessionId: x.dataset.resume });
+      const res = await api("/api/resume", { sessionId: x.dataset.resume });
       plog("board_resume_clicked", { session: x.dataset.resume.slice(0, 8), label: name });
       if (panelOpen()) closePanel();
-      flash(`「${name}」 세션을 이어 열었습니다 — Orca 에 뜨면 목록에 나옵니다`);
+      addOpening(res, name, (res.terminal?.worktreeId || "").split("::")[1]);
     } catch (e) {
       flash(`「${name}」 세션을 이어 열지 못함: ${e.message}`);
       x.disabled = false;

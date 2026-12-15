@@ -800,6 +800,28 @@ def worker_marks() -> set[str]:
     return marks
 
 
+# 작업 폴더 → 워크스페이스 이름 — orca worktree list 의 displayName 이 Orca 사이드바의 워크스페이스 이름이다.
+# 작업 현황판의 담당 세션이 닫혀 있어도 그 세션의 작업 폴더(owner.cwd)로 워크스페이스를 찾게 페이지에 준다.
+_worktree_cache: tuple[float, list[dict]] = (0.0, [])
+
+
+def worktree_names() -> list[dict]:
+    """[{path, name}] — 못 읽으면 지난 값을 그대로 쓴다. repo_index 와 같은 주기로 다시 읽는다."""
+    global _worktree_cache
+    now = time.monotonic()
+    if now - _worktree_cache[0] < REPO_ORDER_TTL_S:
+        return _worktree_cache[1]
+    rows = _worktree_cache[1]
+    try:
+        data = orca("worktree", "list")
+        wts = data.get("worktrees") if isinstance(data, dict) else data
+        rows = [{"path": w["path"], "name": w["displayName"]} for w in wts or [] if w.get("path") and w.get("displayName")]
+    except Exception:  # noqa: BLE001
+        pass
+    _worktree_cache = (now, rows)
+    return rows
+
+
 # 프로젝트(repo) 순서와 폴더 — orca repo list 가 돌려주는 순서가 Orca 사이드바의 프로젝트 순서다. 워크스페이스를 이 순서로
 # 놓고, 워크스페이스의 「+」(새 세션)가 그 프로젝트 폴더를 골라 둔 채 새 세션 창을 열도록 폴더도 함께 준다.
 REPO_ORDER_TTL_S = 10
@@ -1025,7 +1047,7 @@ def queue() -> dict:
         {"name": ws, "working": n, "repoPath": ws_repo.get(ws, (0, None))[1]}
         for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))
     ]
-    return {"items": items, "workspaces": workspaces}
+    return {"items": items, "workspaces": workspaces, "worktrees": worktree_names()}
 
 
 # ── Codex 사이드챗 ─────────────────────────────────────────

@@ -448,6 +448,7 @@
   .task .pv { margin-top: 6px; font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .task .pv b { color: var(--sc); font-size: 12px; margin-right: 4px; }
   .task .own { margin-top: 6px; font-size: 12px; color: var(--muted); display: flex; align-items: center; min-width: 0; }
+  .task .own .ow, .mcard .own .ow, .ownbox .ow { flex: none; color: var(--ws); font-weight: 600; margin-right: 6px; }
   .task .own .l, .mcard .own .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sbadge { font-size: 11px; font-weight: 700; line-height: 17px; padding: 0 7px; border-radius: 99px; color: #fff; background: var(--sc); white-space: nowrap; }
   .sbadge.soft { color: var(--muted); background: transparent; border: 1px solid var(--line); }
@@ -643,6 +644,8 @@ const POLL_MS = 2000;
 let items = [];
 // 워크스페이스 목록 — [{name, working}]. 토글 이름으로만 쓰고, 수는 items 에서 센다.
 let workspaces = [];
+// 작업 폴더 → 워크스페이스 이름(orca worktree list). 닫힌 담당 세션의 워크스페이스를 작업 폴더로 찾는다(ownerWorkspace).
+let worktrees = [];
 // 끈 워크스페이스 — 이 브라우저에만 남는다. 새로 생긴 워크스페이스는 켜진 채로 나온다.
 const EXCLUDED_KEY = "claude-queue:excluded-workspaces";
 const excluded = new Set(loadExcluded());
@@ -1753,6 +1756,7 @@ async function poll() {
     const data = await api("/api/queue");
     items = data.items;
     workspaces = data.workspaces || [];
+    worktrees = data.worktrees || [];
     assignWsColors([...workspaces.map((w) => w.name), ...items.map((it) => it.workspace)]);
     syncOrder(items);
     loaded = true;
@@ -2172,12 +2176,24 @@ function ownerSession(t) {
   const sid = t?.owner?.session_id;
   return sid ? pool().find((it) => it.claudeSessionId === sid) ?? null : null;
 }
+// 담당 세션의 워크스페이스 — 열려 있으면 그 세션의 것, 닫혔으면 작업 폴더(owner.cwd)를 품는 가장 긴 Orca 폴더의 이름.
+function ownerWorkspace(t, s) {
+  if (s?.workspace) return s.workspace;
+  const cwd = t.owner?.cwd || "";
+  let best = null;
+  for (const w of worktrees) {
+    if ((cwd === w.path || cwd.startsWith(w.path + "/")) && (!best || w.path.length > best.path.length)) best = w;
+  }
+  return best?.name ?? null;
+}
 function ownerLine(t) {
   if (!t.owner) return '<span class="l">담당 없음</span>';
   const s = ownerSession(t);
   const name = t.owner.label || "이름 없는 세션";
   const st = s ? (s.fresh ? "빈 세션" : s.state) : "세션 닫힘";
-  return `<span class="st-dot ${s ? dotClass(s) : "closed"}"></span><span class="l">${esc(name)} · ${esc(st)}</span>`;
+  const ws = ownerWorkspace(t, s);
+  const wsHtml = ws ? `<span class="ow" style="--ws:${wsColor(ws)}" title="담당 세션의 워크스페이스">${esc(ws)}</span>` : "";
+  return `<span class="st-dot ${s ? dotClass(s) : "closed"}"></span>${wsHtml}<span class="l">${esc(name)} · ${esc(st)}</span>`;
 }
 function ownerButton(t) {
   const s = ownerSession(t);

@@ -755,8 +755,10 @@ function inQueueOrder(list) {
 }
 // 답을 보낸 세션: id → 보낼 때의 {updatedAt, message, state}. 새 답(글이나 상태가 바뀜)이 오면 다시 넣는다.
 const handled = new Map();
-// 닫은 세션 — 다시 넣지 않는다.
-const closed = new Set();
+// 닫은 세션: id → 닫은 터미널 handle. resume 하면 같은 id 로 돌아오지만 handle 은 새로 생기므로, handle 이 다르면 다시 보인다.
+// 닫은 직후에는 터미널이 먼저 사라져 handle 이 빈 채로 목록에 잠깐 남는데, 그때도 숨긴다.
+const closed = new Map();
+const isClosed = (it) => closed.has(it.id) && (!it.handle || it.handle === closed.get(it.id));
 const drafts = new Map();
 // 보내는 중이거나 닫는 중인 세션 — 응답을 기다리지 않고 다음 세션으로 넘어가므로, 같은 세션에 두 번 보내지 않게만 막는다.
 const pending = new Set();
@@ -784,7 +786,7 @@ function withSent(it) {
 
 // 닫지 않은 모든 세션(뺀 워크스페이스 포함). 대기 순서에 서는 것은 그 가운데 켜 둔 워크스페이스의 세션이다(render).
 function pool() {
-  return items.filter((it) => !closed.has(it.id)).map(withSent);
+  return items.filter((it) => !isClosed(it)).map(withSent);
 }
 
 function ago(ms) {
@@ -1784,7 +1786,7 @@ async function act(kind, it, text, n, { stay = false } = {}) {
   const onFront = it.id === currentId;
   pending.add(it.id);
   if (kind !== "close") moveToBack(it);
-  if (kind === "close") closed.add(it.id);
+  if (kind === "close") closed.set(it.id, it.handle);
   // working 세션에 보낸 답은 숨기지 않는다 — 아직 답을 만드는 중이라 working 목록에 그대로 둔다.
   else if (it.state !== "working") handled.set(it.id, { updatedAt: it.updatedAt, message: it.message, state: it.state, text });
   drafts.delete(it.id);

@@ -2845,7 +2845,7 @@ function drawSide() {
     d.innerHTML = DOMPurify.sanitize(marked.parse(text), PURIFY);
     box.appendChild(d);
   };
-  if (!entries.length) note(`새 대화입니다. Codex 가 ${"~/git-repos"} 에서 읽기만 허락된 채로 답합니다.`);
+  if (!entries.length) note(`새 대화입니다. Codex 가 홈 폴더(${"~/"})에서 읽기만 허락된 채로 답합니다.`);
   for (const e of entries) {
     if (e.role === "user") {
       const d = document.createElement("div");

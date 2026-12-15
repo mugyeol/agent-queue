@@ -1054,12 +1054,16 @@ def queue() -> dict:
 # 서버가 `codex app-server`(Codex 의 JSON-RPC 서버, 표준 입출력) 하나를 띄워 두고 사이드챗 대화를 맡긴다.
 # 지금 대화 id 는 서버가 쥐고 SIDE_STATE_FILE 에 적어 둔다 — 서버를 다시 켜면 thread/resume 으로 잇는다.
 # 대화 내용은 서버 메모리(entries)에 두고, 페이지는 /api/sidechat 으로 읽는다. 프로세스는 처음 쓸 때 띄운다.
-SIDE_CWD = str(Path.home() / "git-repos")  # Codex 가 일하는 폴더
+SIDE_CWD = str(Path.home())  # Codex 가 일하는 폴더 — 파일을 찾을 때 여기서 시작한다
 CODEX_BIN = shutil.which("codex") or "/opt/homebrew/bin/codex"
 SIDE_STATE_FILE = Path.home() / ".cache" / "queueing" / "sidechat.json"
 SIDE_RPC_TIMEOUT_S = 30
 # 묻고 답하는 용도라 읽기만 허락하고, 사람에게 확인을 구하지 않는다(확인 창을 그릴 곳이 없다).
-SIDE_THREAD_OPTS = {"cwd": SIDE_CWD, "approvalPolicy": "never", "sandbox": "read-only"}
+# developerInstructions 는 Codex 기본 지침과 ~/.codex/AGENTS.md 에 더해 들어간다.
+SIDE_INSTRUCTIONS = "항상 한국어로 답한다. 사용자가 영어로 묻거나 영어 글을 붙여 넣어도 한국어로 답한다. 작업 중간에 알리는 말도 한국어로 쓴다. 코드·명령·고유명사·인용문은 원문 그대로 둔다."
+SIDE_THREAD_OPTS = {
+    "cwd": SIDE_CWD, "approvalPolicy": "never", "sandbox": "read-only", "developerInstructions": SIDE_INSTRUCTIONS,
+}
 
 
 class CodexSide:

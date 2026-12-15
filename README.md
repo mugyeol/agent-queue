@@ -139,7 +139,8 @@ lsof -nP -iTCP:8766 -sTCP:LISTEN
 머리줄의 「Codex」 버튼이나 ⌃' 로 오른쪽 세션 목록 아래에 사이드챗을 열고 닫습니다. 빠르게 묻고 답을 받는 데 씁니다.
 
 - 서버가 `codex app-server`(Codex 의 JSON-RPC 서버) 하나를 처음 쓸 때 띄워 두고 대화합니다. 질문마다 프로세스를 새로 띄우지 않습니다. Orca 터미널은 쓰지 않습니다.
-- Codex 는 `~/git-repos` 에서 읽기만 허락된 채(`sandbox: read-only`, `approvalPolicy: never`)로 답합니다. 파일을 고치거나 확인을 구하는 일은 하지 않습니다.
+- Codex 는 홈 폴더(`~/`)에서 읽기만 허락된 채(`sandbox: read-only`, `approvalPolicy: never`)로 답합니다. 파일을 고치거나 확인을 구하는 일은 하지 않습니다.
+- 한국어로 답하라는 지침(`server.py` 의 `SIDE_INSTRUCTIONS`)을 대화를 열 때 넣습니다. Codex 기본 지침과 `~/.codex/AGENTS.md` 도 함께 들어갑니다.
 - Enter 로 보내고, Shift+Enter 로 줄을 바꾸고, Esc 로 만들던 답을 멈춥니다. 답은 만들어지는 대로 흘러나옵니다.
 - 「새 대화」는 지금 대화를 끝내고 빈 대화를 엽니다(Codex 의 /clear). 지난 대화는 Codex 기록(`~/.codex/sessions/`)에 남습니다. 그 밖의 `/` 명령은 받지 않습니다.
 - 지금 대화 id 는 `~/.cache/queueing/sidechat.json` 에 적어 두어, 서버를 다시 켜도 같은 대화를 잇습니다.

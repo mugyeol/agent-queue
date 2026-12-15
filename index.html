@@ -638,7 +638,7 @@
         <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
         <div><span>답 멈추기(답을 만드는 중인 세션)</span><kbd>Esc</kbd></div>
         <div class="kh">세션 카드와 대기 순서</div>
-        <div><span>dequeue</span><kbd>⌃</kbd><kbd>S</kbd></div>
+        <div><span>dequeue</span><kbd>⌃</kbd><kbd>D</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
@@ -683,7 +683,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 세션 카드에 띄운 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 띄운 세션이 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃S·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃D·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -1050,7 +1050,7 @@ function render() {
         <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span></div>
         <div class="owned"></div>
         <div class="acts">
-          <button class="deq" title="dequeue — 이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃S). 새 답이 오면 다시 앞으로 옵니다">dequeue</button>
+          <button class="deq" title="dequeue — 이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃D). 새 답이 오면 다시 앞으로 옵니다">dequeue</button>
           <button class="x" title="세션 종료(터미널 닫기) — ⌃Q" aria-label="세션 종료">×</button>
         </div>
       </div>
@@ -1118,7 +1118,7 @@ function render() {
     void loadConv(frontEl, front);
     if (!termHasFocus()) ta.focus();
   } else {
-    setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — ⌃S 로 넘기세요");
+    setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — ⌃D 로 넘기세요");
   }
 
   if (!leaving && front) fillShortly(frontEl, front, fresh && !kept);
@@ -1724,7 +1724,7 @@ function leave(kind) {
   }, kind === "dequeue" ? DEQUEUE_MS : LEAVE_MS);
 }
 
-// dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·⌃S). 쓰던 답은 남는다(drafts).
+// dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·⌃D). 쓰던 답은 남는다(drafts).
 const DEQUEUE_MS = 300;
 function dequeue() {
   const it = frontItem;
@@ -1808,9 +1808,9 @@ document.addEventListener("keydown", (e) => {
   document.getElementById(id).click();
 });
 
-// ⌃S — dequeue. 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// ⌃D — dequeue. 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "KeyS" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  if (e.code !== "KeyD" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   if (view === "queue") dequeue();
 });
@@ -1833,7 +1833,7 @@ async function interrupt() {
   const it = frontItem;
   if (!it || leaving || !it.handle || document.getElementById("front").dataset.id !== it.id) return;
   if (it.state !== "working") {
-    setStatus("답을 만드는 중(working)인 세션만 Esc 로 멈춥니다 — 넘기기는 ⌃S");
+    setStatus("답을 만드는 중(working)인 세션만 Esc 로 멈춥니다 — 넘기기는 ⌃D");
     return;
   }
   const now = Date.now();
@@ -1874,7 +1874,7 @@ async function act(kind, it, text, n, { stay = false } = {}) {
     // 이미 working 인 세션은 카드 내용이 안 바뀌어 다시 그리지 않으니, 입력칸·첨부를 비우려고 강제로 다시 그린다.
     frontKey = "";
     render();
-    setStatus("보냈습니다 — 이 세션 카드에서 답을 기다립니다 (⌃S 로 넘기기 · Esc 로 답 멈추기)");
+    setStatus("보냈습니다 — 이 세션 카드에서 답을 기다립니다 (⌃D 로 넘기기 · Esc 로 답 멈추기)");
   } else if (!onFront) {
     render();
   } else {
@@ -2992,7 +2992,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃S·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃D·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
@@ -3114,7 +3114,7 @@ document.getElementById("sideReset").addEventListener("click", async () => {
   void sidePoll();
   sideInput.focus();
 });
-// 사이드챗 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — 사이드챗의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃S·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
+// 사이드챗 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — 사이드챗의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃D·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();

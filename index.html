@@ -282,6 +282,11 @@
   @keyframes card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { #front.entering, .leave-overlay .spin { animation: none; } }
   .idle { flex: 1; display: grid; place-items: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+  /* resume 한 세션이 열리기를 기다리는 카드(frontOpening) */
+  .idle .opening-msg { display: flex; align-items: center; gap: 10px; padding: 0 24px; color: var(--ink); }
+  .idle .opening-msg .spin { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line);
+    border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .idle .opening-msg .spin { animation: none; } }
   .next { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
   .next h2 { font-size: 12px; line-height: 16px; font-weight: 700; color: var(--muted); margin: 0 8px 6px; letter-spacing: .02em;
     cursor: help; align-self: flex-start; }
@@ -341,7 +346,7 @@
   @media (prefers-reduced-motion: reduce) { .st-dot.working { animation: none; } }
   /* 여는 중인 세션(opening) — 세션 줄과 같은 모양에 상태 점 대신 도는 고리를 둔다. 세션이 목록에 들어오면 사라진다. */
   .next .row.opening { cursor: default; }
-  .next .row.opening:hover { background: transparent; }
+  .next .row.opening:not(.current):hover { background: transparent; }
   .next .row.opening .nt { color: var(--muted); }
   .next .row.opening .spin { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 50%;
     border: 1.5px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
@@ -862,6 +867,7 @@ let lastPollErr = "";
 // 작업 현황 보기에 있었으면 답변 대기 보기로 돌아온다. 뺀 워크스페이스의 세션이면 카드로만 띄운다(outsideId).
 function selectRow(it, reason = "click") {
   selectReason = reason;
+  frontOpening = null;
   currentId = it.id;
   outsideId = excluded.has(it.workspace) ? it.id : null;
   if (view !== "queue") setView("queue");
@@ -888,6 +894,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
+  settleOpening();
   const everyone = pool();
   const all = everyone.filter((it) => !excluded.has(it.workspace));
   const q = all.filter((it) => QUEUE_STATES.has(it.state));
@@ -900,7 +907,7 @@ function render() {
   // 지금 카드는 내가 넘기기 전까지 그대로 둔다(dequeue·보내기·닫기·목록 클릭만 바꾼다). 목록에서 빠져도
   // 그린 그대로(frontItem) 둔다. 카드가 비었을 때만 다음 세션을 고른다.
   if (currentId && !all.some((it) => it.id === currentId) && !outside(currentId) && frontItem?.id !== currentId) currentId = null;
-  if (!currentId) {
+  if (!currentId && !frontOpening) {
     // 큐 순서(inQueueOrder)의 맨 앞. 대화 기록이 없는 세션은 보낼 수 없어 건너뛴다.
     const pick = inQueueOrder(all).find((it) => !it.noTranscript) ?? null;
     currentId = pick?.id ?? null;
@@ -912,7 +919,7 @@ function render() {
       id: front?.id?.slice(0, 8) ?? null,
       title: front?.title ?? null,
       state: front?.state ?? null,
-      reason: selectReason ?? (front ? "auto" : "empty"),
+      reason: selectReason ?? (front ? "auto" : frontOpening ? "opening" : "empty"),
     });
     loggedFront = front?.id ?? null;
     selectReason = null;
@@ -931,6 +938,18 @@ function render() {
   let kept = false;
   if (leaving) {
     // 보내기·닫기 전환 중 — 흐려 둔 카드를 그대로 둔다(끝나면 moveOn 이 다음 카드를 그린다).
+  } else if (!front && frontOpening) {
+    // resume 한 세션이 열리기를 기다린다. 폴링마다 다시 그리면 도는 고리가 끊기므로 한 번만 그린다.
+    const key = `opening\n${frontOpening.handle}`;
+    if (frontKey !== key) {
+      frontKey = key;
+      enterNext = false;
+      frontEl.className = "idle";
+      frontEl.dataset.id = "";
+      frontEl.innerHTML = '<div class="opening-msg" role="status"><span class="spin"></span><span></span></div>';
+      frontEl.querySelector(".opening-msg").lastChild.textContent = `「${frontOpening.title}」 세션을 여는 중…`;
+      setNotice("");
+    }
   } else if (!front) {
     frontEl.className = enterNext ? "idle entering" : "idle";
     enterNext = false;
@@ -1097,17 +1116,29 @@ let listSig = "";
 // 여는 중인 세션 — 새 세션·resume 을 누른 뒤 Orca 세션 목록에 들어올 때까지 오른쪽 목록 맨 아래에 줄로 보인다.
 // 서버가 돌려준 터미널 handle 이 세션의 handle 과 같으면 들어온 것이다. [{handle, title, workspace, at}]
 let opening = [];
+// 그 가운데 가운데 카드에 띄울 것 — resume 한 세션. 열릴 때까지 카드에 「여는 중」을 보이고, 열리면 그 세션을 카드에 띄운다.
+// 기다리는 동안 다른 세션을 고르면(selectRow) 비워서, 나중에 열려도 카드를 빼앗지 않는다.
+let frontOpening = null;
 // 이만큼 지나도 안 들어오면 Orca 에서 확인하라고 알린다(실측으로는 1–5초면 들어온다). 그 뒤에 들어와도 줄은 사라진다.
 const OPENING_LATE_MS = 30000;
 // res — /api/launch(outcome.handle)·/api/resume(terminal.handle)의 응답. path — 그 세션을 연 프로젝트 폴더.
-function addOpening(res, title, path, fallbackName = "") {
+// toFront — 가운데 카드에도 띄운다(resume). 쓰던 답은 세션별로 남는다(drafts).
+function addOpening(res, title, path, fallbackName = "", toFront = false) {
   const handle = res?.outcome?.handle ?? res?.terminal?.handle;
   if (!handle) {
     flash(`「${title}」 세션을 열었습니다`);
     return;
   }
   const workspace = worktrees.find((w) => w.path === path)?.name ?? workspaces.find((w) => w.repoPath === path)?.name ?? fallbackName;
-  opening.push({ handle, title, workspace, at: Date.now() });
+  const entry = { handle, title, workspace, at: Date.now() };
+  opening.push(entry);
+  if (toFront) {
+    const ta = document.querySelector("#front textarea");
+    if (ta && currentId) drafts.set(currentId, ta.value);
+    frontOpening = entry;
+    currentId = outsideId = frontItem = null;
+    if (view !== "queue") setView("queue");
+  }
   render();
   document.querySelector("#next .row.opening:last-child")?.scrollIntoView({ block: "nearest" });
 }
@@ -1117,13 +1148,21 @@ function settleOpening() {
     const it = items.find((x) => x.handle === o.handle);
     if (!it) return true;
     plog("opening_done", { id: it.id.slice(0, 8), ms: Date.now() - o.at });
-    if (excluded.has(it.workspace)) flash(`「${o.title}」 세션이 열렸습니다. ${it.workspace} 는 대기 순서에서 뺀 워크스페이스라 목록에 나오지 않습니다`);
+    if (o === frontOpening) {
+      frontOpening = null;
+      currentId = it.id;
+      outsideId = excluded.has(it.workspace) ? it.id : null;
+      selectReason = "resume";
+      enterNext = true;
+    } else if (excluded.has(it.workspace)) flash(`「${o.title}」 세션이 열렸습니다. ${it.workspace} 는 대기 순서에서 뺀 워크스페이스라 목록에 나오지 않습니다`);
     return false;
   });
+  // 오래 안 열리면 카드는 다음 세션에 내준다. 목록의 줄은 남아 Orca 에서 확인하라고 알린다.
+  if (frontOpening && Date.now() - frontOpening.at > OPENING_LATE_MS) frontOpening = null;
 }
 function openingRow(o, late) {
   const row = document.createElement("div");
-  row.className = late ? "row opening late" : "row opening";
+  row.className = `row opening${late ? " late" : ""}${o === frontOpening ? " current" : ""}`;
   row.style.setProperty("--ws", wsColor(o.workspace));
   row.innerHTML = '<div class="txt"><div class="nt"></div><div class="sub"><span class="wsd"></span><span class="wsn"></span><span class="tail"></span></div></div><span class="rend"></span>';
   const mark = document.createElement("span");
@@ -1148,7 +1187,6 @@ function openingRow(o, late) {
   return row;
 }
 function renderList(all) {
-  settleOpening();
   const isLate = (o) => Date.now() - o.at > OPENING_LATE_MS;
   const nextEl = document.getElementById("next");
   const list = inQueueOrder(all);
@@ -1159,7 +1197,7 @@ function renderList(all) {
   const isCur = (it) => view === "queue" && it.id === currentId;
   const sig = list
     .map((it) => [it.id, titleOf(it), dotClass(it), it.workspace, wsColor(it.workspace), flags(it), isCur(it), !!it.handle].join("\u0001"))
-    .concat(opening.map((o) => ["opening", o.handle, isLate(o), wsColor(o.workspace)].join("\u0001")))
+    .concat(opening.map((o) => ["opening", o.handle, isLate(o), o === frontOpening, wsColor(o.workspace)].join("\u0001")))
     .join("\u0002");
   if (sig === listSig && nextEl.childElementCount) {
     // 그대로 둔 줄에 최신 세션 값을 다시 이어 두고(⌃1–9 가 이 값을 쓴다) 시각 글만 고친다.
@@ -2056,7 +2094,7 @@ function openResume(preferPath) {
             const res = await api("/api/resume", { sessionId: x.sessionId });
             plog("resume_clicked", { session: x.sessionId.slice(0, 8), title: x.title, project: x.project });
             closePanel();
-            addOpening(res, x.title, x.projectPath, x.project);
+            addOpening(res, x.title, x.projectPath, x.project, true);
           } catch (e) {
             msg.className = "msg bad";
             msg.textContent = `열지 못함: ${e.message}`;
@@ -2303,7 +2341,7 @@ function wireOwnerButtons(root) {
       const res = await api("/api/resume", { sessionId: x.dataset.resume });
       plog("board_resume_clicked", { session: x.dataset.resume.slice(0, 8), label: name });
       if (panelOpen()) closePanel();
-      addOpening(res, name, (res.terminal?.worktreeId || "").split("::")[1]);
+      addOpening(res, name, (res.terminal?.worktreeId || "").split("::")[1], "", true);
     } catch (e) {
       flash(`「${name}」 세션을 이어 열지 못함: ${e.message}`);
       x.disabled = false;

@@ -846,6 +846,17 @@ def repo_index() -> tuple[dict[str, int], dict[str, str]]:
     return order, paths
 
 
+# 고정 워크스페이스 — 열린 세션이 없어도 왼쪽 목록에 늘 내려 준다. 이름은 Orca 에서 바꿀 수 있어 폴더로 정해 두고,
+# 지금 이름은 orca worktree list 에서 찾는다. 뒤의 이름은 그 목록을 못 읽었을 때만 쓴다.
+PINNED_WORKSPACES = [
+    (str(Path.home() / "git-repos/agent_tutor"), "agent-tutor"),
+    (str(Path.home() / "git-repos/morif"), "morif"),
+    (str(Path.home() / "git-repos/claude-queue"), "클큐"),
+    (str(Path.home() / "git-repos/scheduled-skills"), "schedules"),
+    (str(Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/shared/docs/moo"), "moo"),
+]
+
+
 # ── 작업 현황판(/taskboard) ─────────────────────────────────
 # /taskboard 스킬(tb.py)이 쓰는 보드 파일을 읽는다 — 보드 하나에 파일 하나(~/docs/agent/taskboard/boards/<id>.json).
 # 쓰기는 사람이 누른 상태 바꾸기(set_task_status)뿐이고, 그것도 tb.py 를 불러 한다.
@@ -1042,12 +1053,22 @@ def queue() -> dict:
         )
     items.sort(key=lambda x: x["updatedAt"], reverse=True)
     log_list_changes(items)
+    # 고정 워크스페이스는 세션이 없어도 넣는다(PINNED_WORKSPACES).
+    worktrees = worktree_names()
+    name_of = {w["path"]: w["name"] for w in worktrees}
+    rank_of_path = {p: order.get(rid, len(order)) for rid, p in repo_paths.items()}
+    for path, fallback in PINNED_WORKSPACES:
+        ws = name_of.get(path, fallback)
+        rank = rank_of_path.get(path, len(order))
+        working.setdefault(ws, 0)
+        ws_rank.setdefault(ws, rank)
+        ws_repo.setdefault(ws, (rank, path))
     # 사이드바 프로젝트 순서, 같은 프로젝트 안에서는 이름 순. repoPath 는 그 워크스페이스의 Orca 프로젝트 폴더(없으면 None).
     workspaces = [
         {"name": ws, "working": n, "repoPath": ws_repo.get(ws, (0, None))[1]}
         for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))
     ]
-    return {"items": items, "workspaces": workspaces, "worktrees": worktree_names()}
+    return {"items": items, "workspaces": workspaces, "worktrees": worktrees}
 
 
 # ── Codex 사이드챗 ─────────────────────────────────────────

@@ -119,6 +119,7 @@
   /* 새 세션 창의 첫 요청 칸 — 긴 요청을 붙여 넣어도 한눈에 보이게 기본 칸(86px)보다 크게 연다. */
   .panel textarea.first-req { min-height: 220px; }
   .panel .row2 .attach-btn.hbtn:hover { color: var(--accent); }
+  .panel .row2 .hbtn.alt { height: 32px; }
   .rchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .rchip { font: inherit; font-size: 12px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 99px;
     background: transparent; color: var(--ink); cursor: pointer; }
@@ -380,6 +381,10 @@
   .ws-item .nm { overflow: hidden; text-overflow: ellipsis; }
   .ws-row.off .ws-item { color: var(--muted); }
   .ws-row.off .ws-item .nm { text-decoration: line-through; font-weight: 400; }
+  /* 열린 세션이 없는 워크스페이스 — 흐리게 그리되 누를 수 있다(openWorkspaceChoice). */
+  .ws-row.empty .ws-check, .ws-row.empty .ws-item { opacity: .45; }
+  .ws-row.empty:hover .ws-item, .ws-row.empty:focus-within .ws-item { opacity: .8; }
+  .ws-pill.empty { opacity: .45; }
   .ws-item:hover .nm { text-decoration: underline; text-underline-offset: 3px; }
   /* resume·「+」는 줄 오른쪽 끝에 겹쳐 띄운다 — 평소에는 자리를 차지하지 않아 이름이 끝까지 보이고,
      마우스를 올리거나 키보드 포커스가 오면 이름 끝을 덮고 나온다. 터치 화면에서는 늘 보이게 줄 안에 둔다. */
@@ -1270,6 +1275,20 @@ let wsSig = "";
 function wsTip(name, on) {
   return on ? `${name} 세션을 대기 순서에 넣는 중입니다. 누르면 뺍니다` : `${name} 세션을 대기 순서에서 뺐습니다. 누르면 다시 넣습니다`;
 }
+function emptyTip(name) {
+  return `${name} 에는 지금 열린 세션이 없습니다. 누르면 지난 세션을 이어 열거나 새 세션을 엽니다`;
+}
+// 열린 세션이 없는 워크스페이스를 눌렀을 때 — resume 과 새 세션 가운데 고르면 그 프로젝트를 골라 둔 창으로 넘어간다.
+function openWorkspaceChoice(w) {
+  openPanel((panel) => {
+    panel.innerHTML = `<h2></h2><div class="msg">지금 열린 세션이 없습니다. 지난 세션을 이어 열거나 새 세션을 엽니다.</div>
+      <div class="row2"><button type="button" class="go">↺ resume</button><button type="button" class="hbtn alt">+ 새 세션</button></div>`;
+    panel.querySelector("h2").textContent = w.name;
+    panel.querySelector(".go").addEventListener("click", () => openResume(w.repoPath ?? null));
+    panel.querySelector(".alt").addEventListener("click", () => openNewSession(w.repoPath ?? null));
+    panel.querySelector(".go").focus();
+  });
+}
 function toggleWorkspace(name) {
   if (excluded.has(name)) excluded.delete(name);
   else excluded.add(name);
@@ -1296,17 +1315,17 @@ function renderFilters(everyone) {
   for (const { w, on, top } of rows) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "ws-pill";
+    btn.className = top ? "ws-pill" : "ws-pill empty";
     btn.style.setProperty("--ws", wsColor(w.name));
     btn.setAttribute("aria-pressed", String(on));
-    btn.title = wsTip(w.name, on);
+    btn.title = top ? wsTip(w.name, on) : emptyTip(w.name);
     btn.innerHTML = '<span class="dot"></span><span class="nm"></span>';
     btn.querySelector(".nm").textContent = w.name;
-    btn.addEventListener("click", () => toggleWorkspace(w.name));
+    btn.addEventListener("click", () => (topSessionOf(w.name, pool()) ? toggleWorkspace(w.name) : openWorkspaceChoice(w)));
     pills.appendChild(btn);
 
     const row = document.createElement("div");
-    row.className = on ? "ws-row" : "ws-row off";
+    row.className = `ws-row${on ? "" : " off"}${top ? "" : " empty"}`;
     row.style.setProperty("--ws", wsColor(w.name));
     row.innerHTML = `<button type="button" class="ws-check" role="checkbox">${check}</button><button type="button" class="ws-item"><span class="nm"></span></button><span class="ws-acts"><button type="button" class="ws-act ws-res">↺</button><button type="button" class="ws-act ws-new">+</button></span>`;
     const box = row.querySelector(".ws-check");
@@ -1318,11 +1337,11 @@ function renderFilters(everyone) {
     item.querySelector(".nm").textContent = w.name;
     item.title = top
       ? `${w.name} 세션 가운데 대기 순서 맨 앞인 「${titleOf(top)}」을 엽니다${on ? "" : ". 대기 순서에는 넣지 않습니다"}`
-      : `${w.name} 에는 지금 열린 세션이 없습니다`;
+      : emptyTip(w.name);
     item.addEventListener("click", () => {
       const now = topSessionOf(w.name, pool());
       if (!now) {
-        flash(`${w.name} 에는 지금 열린 세션이 없습니다. 「+」로 새 세션을 열 수 있습니다.`);
+        openWorkspaceChoice(w);
         return;
       }
       selectRow(now, "workspace_name");

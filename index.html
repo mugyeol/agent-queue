@@ -669,7 +669,7 @@
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>D</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
-        <div><span>대기 순서에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
+        <div><span>대기 순서와 그 아래 일시 정지에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션</span><kbd>⌃</kbd><kbd>N</kbd></div>
@@ -949,7 +949,7 @@ function selectRow(it, reason = "click") {
   render();
 }
 
-// Ctrl+1–8 은 목록의 1–8 번째 줄, Ctrl+9 는 마지막 줄(작업 현황 보기에서는 답변 대기 보기로 돌아오기만 한다). 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// Ctrl+1–8 은 대기 순서에 일시 정지 목록을 이은 순서로 1–8 번째 줄, Ctrl+9 는 마지막 줄(작업 현황 보기에서는 답변 대기 보기로 돌아오기만 한다). 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 // 터미널 패널이 열려 있으면 ⌃1–9 는 셸 탭을 고른다(터미널 쪽 처리).
 document.addEventListener("keydown", (e) => {
   if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen() || termOpenNow()) return;
@@ -1325,26 +1325,27 @@ function openingRow(o, late) {
   }
   return row;
 }
-// all — 대기 순서에 서는 세션, held — 일시 정지한 세션(대기 순서 아래에 따로 보이고 ⌃1–9 로는 고르지 않는다).
+// all — 대기 순서에 서는 세션, held — 일시 정지한 세션(대기 순서 아래에 따로 보이고 ⌃1–9 번호는 대기 순서에 이어서 붙는다).
 function renderList(all, held) {
   const isLate = (o) => Date.now() - o.at > OPENING_LATE_MS;
   const nextEl = document.getElementById("next");
   const list = inQueueOrder(all);
   const heldList = inQueueOrder(held);
+  const rowsAll = [...list, ...heldList];
   const flags = (it) =>
     (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
     (hasNewReply(it) ? " · 새 답" : "");
   const tailOf = (it) => `· ${ago(it.updatedAt)}${flags(it)}`;
   const isCur = (it) => view === "queue" && it.id === currentId;
-  const sig = [...list, ...heldList]
+  const sig = rowsAll
     .map((it) => [it.id, paused.has(it.id), titleOf(it), dotClass(it), it.workspace, wsColor(it.workspace), flags(it), isCur(it), !!it.handle].join("\u0001"))
     .concat(opening.map((o) => ["opening", o.handle, isLate(o), o === frontOpening, wsColor(o.workspace)].join("\u0001")))
     .join("\u0002");
   if (sig === listSig && nextEl.childElementCount) {
     // 그대로 둔 줄에 최신 세션 값을 다시 이어 두고(⌃1–9 가 이 값을 쓴다) 시각 글만 고친다.
     const rows = [...nextEl.querySelectorAll(".row:not(.opening)")];
-    rowOrder = list.map((it, i) => ({ it, row: rows[i] }));
-    [...list, ...heldList].forEach((it, i) => {
+    rowOrder = rowsAll.map((it, i) => ({ it, row: rows[i] }));
+    rowsAll.forEach((it, i) => {
       const tail = rows[i]?.querySelector(".sub .tail");
       if (tail && tail.textContent !== tailOf(it)) tail.textContent = tailOf(it);
     });
@@ -1408,12 +1409,14 @@ function renderList(all, held) {
     nextEl.appendChild(row);
     return row;
   };
-  list.forEach((it, i) => {
-    // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도).
-    const last = i === list.length - 1;
+  const numberedRow = (it) => {
+    // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도). 일시 정지 줄은 대기 순서의 번호를 잇는다.
+    const i = rowOrder.length;
+    const last = i === rowsAll.length - 1;
     const label = i < 8 ? `⌃${i + 1}` : last ? "⌃9" : "";
     rowOrder.push({ it, row: sessionRow(it, last && i < 8 ? `${label} ⌃9` : label) });
-  });
+  };
+  list.forEach(numberedRow);
   // 「여는 중」 줄은 대기 순서의 세션 줄 뒤에 둔다 — ⌃1–9 는 세션만 고른다.
   for (const o of opening) nextEl.appendChild(openingRow(o, isLate(o)));
   if (!heldList.length) return;
@@ -1422,7 +1425,7 @@ function renderList(all, held) {
   hh.textContent = "일시 정지";
   hh.title = "새 답이나 권한 확인이 와도 세션 카드로 저절로 올라오지 않는 세션입니다. 눌러서 읽어도 여기에 남고, 답을 보내거나 세션 카드의 ▶(일시 정지 해제)를 누르면 대기 순서로 돌아갑니다";
   nextEl.appendChild(hh);
-  for (const it of heldList) sessionRow(it, "");
+  heldList.forEach(numberedRow);
 }
 
 // 질문 창을 카드에 그린다 — 선택지를 누르면 서버가 그 터미널에 ↑/↓·Enter 를 보낸다(/api/choose).

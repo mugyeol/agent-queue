@@ -140,8 +140,30 @@
     border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
   .panel h2 { font-size: 16px; margin: 0; }
   .panel .row2 { display: flex; gap: 8px; align-items: center; }
-  .panel select { height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink);
-    font: inherit; padding: 0 8px; }
+  /* 새 세션 창 — 프로젝트 고르기(.np)와 첫 요청 쓰기(.nr) 가운데 하나만 보인다. 이어질 글자(.ghost)는 입력칸 뒤에 흐리게 깐다. */
+  .np, .nr { display: flex; flex-direction: column; gap: 12px; }
+  .np[hidden], .nr[hidden] { display: none; }
+  .np .pick { position: relative; height: 42px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .np .pick:focus-within { border-color: var(--accent); }
+  .np .pick input, .np .ghost { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 12px; font: inherit; line-height: 40px;
+    white-space: pre; overflow: hidden; }
+  .np .pick input { border: 0; outline: 0; background: transparent; color: var(--ink); }
+  .np .ghost { color: var(--muted); pointer-events: none; }
+  .np .ghost i { visibility: hidden; font-style: normal; }
+  .np .opts { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow: auto; }
+  .np .opts:empty { display: none; }
+  .np .opt { flex: none; display: flex; align-items: baseline; gap: 12px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  .np .opt:hover { background: var(--bg); }
+  .np .opt.on { background: color-mix(in oklab, var(--accent) 16%, transparent); }
+  .np .opt b { font-weight: 600; white-space: nowrap; }
+  .np .opt mark { background: none; color: var(--accent); }
+  .np .opt .last { flex: none; color: var(--muted); font-size: 12px; }
+  .np .opt .path { margin-left: auto; }
+  .panel .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+  .nr .back { margin-left: auto; color: var(--muted); }
+  .panel .keys { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 12.5px; }
+  .panel .keys kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 5px; }
   .panel .go { height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
     font: inherit; cursor: pointer; }
   .panel .go:disabled { opacity: .5; cursor: default; }
@@ -2225,37 +2247,174 @@ document.getElementById("panelBg").addEventListener("click", (e) => {
 });
 
 // 새 세션 — 프로젝트를 고르고 첫 요청(비워도 됨)을 쓴 뒤 연다(서버 /api/launch → orca agent launch).
-// 머리 줄 단추는 지난번에 연 프로젝트를, 왼쪽 워크스페이스의 「+」는 그 워크스페이스의 프로젝트(preferPath)를 골라 둔 채 연다.
+// 머리 줄 단추는 프로젝트 고르기부터 시작하고(지난번에 연 프로젝트가 맨 위), 왼쪽 워크스페이스의 「+」는 그 워크스페이스의
+// 프로젝트(preferPath)를 고른 것으로 보고 첫 요청 쓰기부터 시작한다.
+// 한글 자판으로 친 글자를 같은 자리의 영문 키로 되돌린다: 「ㅁㅎ두」 → "agen". 배열 순서는 유니코드 한글 음절의 초·중·종성 순서다.
+const KO_CHO = "r R s e E f a q Q t T d w W c z x v g".split(" ");
+const KO_JUNG = "k o i O j p u P h hk ho hl y n nj np nl b m ml l".split(" ");
+const KO_JONG = ["", ..."r R rt s sw sg e f fr fa fq ft fx fv fg a q qt t T d w c z x v g".split(" ")];
+const KO_JAMO = Object.fromEntries([
+  ...[..."ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"].map((c, i) => [c, KO_JONG[i + 1]]),
+  ...[..."ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"].map((c, i) => [c, KO_JUNG[i]]),
+  ["ㄸ", "E"], ["ㅃ", "Q"], ["ㅉ", "W"],
+]);
+function koToKeys(text) {
+  return [...text.normalize("NFC")].map((c) => {
+    const n = c.charCodeAt(0) - 0xac00;
+    return n >= 0 && n < 11172 ? KO_CHO[Math.floor(n / 588)] + KO_JUNG[Math.floor((n % 588) / 28)] + KO_JONG[n % 28] : KO_JAMO[c] ?? c;
+  }).join("");
+}
+// 프로젝트 이름 비교 — 대소문자와 -·_·띄어쓰기 차이를 무시한다(agent-tutor 로 agent_tutor 를 찾는다).
+const repoNorm = (s) => s.toLowerCase().replace(/[-_\s]/g, "");
+// 검색어에 맞는 프로젝트 — 이름 앞부분, 이름 중간, 폴더 이름 순. 한글 이름은 친 그대로, 영문 이름은 영문 키로 되돌려서도 맞춘다.
+function findRepos(list, raw) {
+  const qs = [...new Set([repoNorm(raw.normalize("NFC")), repoNorm(koToKeys(raw))])].filter(Boolean);
+  if (!qs.length) return list;
+  const rank = (r) => {
+    const name = repoNorm(r.name.normalize("NFC"));
+    const dir = repoNorm(r.path.split("/").filter(Boolean).at(-1) || "");
+    return qs.some((q) => name.startsWith(q)) ? 0 : qs.some((q) => name.includes(q)) ? 1 : qs.some((q) => dir.includes(q)) ? 2 : 3;
+  };
+  return list.filter((r) => rank(r) < 3).sort((a, b) => rank(a) - rank(b));
+}
+// 친 글자가 이름의 몇 번째 글자부터 몇 번째까지인지 [시작, 끝) — 구분 기호는 건너뛰며 센다. 이름에 없으면 null.
+function repoSpan(name, raw) {
+  for (const q of [repoNorm(raw), repoNorm(koToKeys(raw))]) {
+    const at = q ? repoNorm(name).indexOf(q) : -1;
+    if (at < 0) continue;
+    let n = 0;
+    let from = 0;
+    for (let i = 0; i < name.length; i++) {
+      if (/[-_\s]/.test(name[i])) continue;
+      if (n === at) from = i;
+      if (++n === at + q.length) return [from, i + 1];
+    }
+  }
+  return null;
+}
+// 화면에 보이는 경로 — iCloud 폴더는 「iCloud Drive/…」로, 홈 폴더는 「~/…」로 줄인다.
+function prettyPath(path) {
+  return path.replace(/^\/Users\/[^/]+\/Library\/Mobile Documents\/com~apple~CloudDocs(?=\/|$)/, "iCloud Drive")
+    .replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+}
 document.getElementById("newBtn").addEventListener("click", () => openNewSession(null));
 function openNewSession(preferPath) {
   openPanel(async (panel) => {
     panel.innerHTML = `
       <h2>새 세션</h2>
-      <div class="row2"><span>프로젝트</span><select></select></div>
-      <textarea class="first-req" placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
-      <div class="atts"></div>
-      <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg"></span></div>`;
-    const select = panel.querySelector("select");
+      <div class="np">
+        <div class="pick"><div class="ghost" aria-hidden="true"></div><input type="text" aria-label="프로젝트 이름" autocomplete="off" autocapitalize="off" spellcheck="false"
+          role="combobox" aria-expanded="true" aria-controls="npOpts"></div>
+        <div class="opts" id="npOpts" role="listbox"></div>
+        <div class="msg np-msg">프로젝트를 불러오는 중…</div>
+        <div class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> 이동</span><span><kbd>Tab</kbd> 또는 <kbd>Enter</kbd> 프로젝트 선택</span><span><kbd>Esc</kbd> 닫기</span></div>
+      </div>
+      <div class="nr" hidden>
+        <div class="row2"><b class="rname"></b><span class="path"></span><button type="button" class="hbtn back">프로젝트 바꾸기</button></div>
+        <textarea class="first-req" placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
+        <div class="atts"></div>
+        <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg nr-msg"></span></div>
+        <div class="keys"><span><kbd>⌘</kbd> <kbd>Enter</kbd> 열기</span><span><kbd>⇧</kbd> <kbd>Tab</kbd> 프로젝트 다시 고르기</span><span><kbd>Esc</kbd> 닫기</span></div>
+      </div>`;
+    const pickStep = panel.querySelector(".np");
+    const reqStep = panel.querySelector(".nr");
+    const input = panel.querySelector(".pick input");
+    const ghost = panel.querySelector(".ghost");
+    const opts = panel.querySelector(".opts");
+    const pickMsg = panel.querySelector(".np-msg");
     const ta = panel.querySelector("textarea");
     const go = panel.querySelector(".go");
-    const msg = panel.querySelector(".msg");
-    try {
-      const { repos } = await api("/api/repos");
-      let last = "";
-      try { last = localStorage.getItem(LAST_REPO_KEY) || ""; } catch {}
-      const want = preferPath && repos.some((r) => r.path === preferPath) ? preferPath : last;
-      for (const r of repos) {
-        const o = document.createElement("option");
-        o.value = r.path;
-        o.textContent = r.name;
-        o.selected = r.path === want;
-        select.appendChild(o);
+    const msg = panel.querySelector(".nr-msg");
+    let repos = null;   // 지난번에 연 프로젝트를 맨 위로 올린 목록. 읽기 전에는 null
+    let last = "";
+    let at = 0;         // 목록에서 골라진 줄
+    let chosen = null;  // 고른 프로젝트 {name, path}
+    function paintPick() {
+      if (!repos) return;
+      const list = findRepos(repos, input.value);
+      const cur = list[at];
+      // 이름 앞부분을 친 것이면 나머지 글자를, 아니면(중간 글자·폴더 이름·한글 자판) 화살표와 이름을 흐리게 잇는다.
+      let rest = "";
+      if (cur) {
+        const sp = repoSpan(cur.name, input.value);
+        if (!input.value) rest = cur.name;
+        else if (sp && sp[0] === 0 && koToKeys(input.value) === input.value) rest = cur.name.slice(sp[1]);
+        else rest = `  → ${cur.name}`;
       }
-    } catch (e) {
-      msg.textContent = `프로젝트 목록을 못 읽음: ${e.message}`;
-      msg.className = "msg bad";
+      const typed = document.createElement("i");
+      typed.textContent = input.value;
+      ghost.replaceChildren(typed, rest);
+      opts.replaceChildren(...list.map((r, i) => {
+        const d = document.createElement("div");
+        d.className = i === at ? "opt on" : "opt";
+        d.id = `npOpt${i}`;
+        d.setAttribute("role", "option");
+        d.setAttribute("aria-selected", String(i === at));
+        d.innerHTML = '<b></b><span class="last">지난번에 연 프로젝트</span><span class="path"></span>';
+        const [from, to] = repoSpan(r.name, input.value) || [0, 0];
+        const hit = document.createElement("mark");
+        hit.textContent = r.name.slice(from, to);
+        d.querySelector("b").append(r.name.slice(0, from), hit, r.name.slice(to));
+        if (r.path !== last) d.querySelector(".last").remove();
+        d.querySelector(".path").textContent = prettyPath(r.path);
+        d.addEventListener("mousedown", (e) => e.preventDefault());  // 커서를 입력칸에 남긴다
+        d.addEventListener("click", () => choose(r));
+        return d;
+      }));
+      if (cur) input.setAttribute("aria-activedescendant", `npOpt${at}`);
+      else input.removeAttribute("aria-activedescendant");
+      opts.children[at]?.scrollIntoView({ block: "nearest" });
+      pickMsg.textContent = list.length ? "" : repos.length ? "맞는 프로젝트가 없습니다. 글자를 지우면 전체 목록이 나옵니다." : "Orca 에 등록된 프로젝트가 없습니다.";
+      pickMsg.hidden = list.length > 0;
     }
-    ta.focus();
+    function choose(r) {
+      if (!r) return;
+      chosen = r;
+      panel.querySelector(".rname").textContent = r.name;
+      reqStep.querySelector(".path").textContent = prettyPath(r.path);
+      pickStep.hidden = true;
+      reqStep.hidden = false;
+      ta.focus();
+    }
+    // 프로젝트 고르기로 돌아간다 — 쓰던 첫 요청과 붙인 이미지는 남는다.
+    function backToPick() {
+      if (go.disabled) return;
+      at = Math.max(0, findRepos(repos, input.value).indexOf(chosen));
+      chosen = null;
+      reqStep.hidden = true;
+      pickStep.hidden = false;
+      paintPick();
+      input.focus();
+      input.select();
+    }
+    panel.querySelector(".back").addEventListener("click", backToPick);
+    input.addEventListener("input", () => { at = 0; paintPick(); });
+    input.addEventListener("keydown", (e) => {
+      const list = repos ? findRepos(repos, input.value) : [];
+      if (e.code === "ArrowDown" || e.code === "ArrowUp") {
+        e.preventDefault();
+        if (list.length) at = (at + (e.code === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+        paintPick();
+      } else if (e.code === "Tab" || e.code === "Enter" || e.code === "NumpadEnter") {
+        e.preventDefault();
+        if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+        const r = list[at];
+        // 한글 조합 중이면 조합이 끝난 다음에 넘어간다 — 조합하던 글자가 첫 요청 칸에 들어가지 않게 한다.
+        if (e.isComposing) setTimeout(() => choose(r), 0);
+        else choose(r);
+      }
+    });
+    input.focus();
+    try {
+      const rows = (await api("/api/repos")).repos;
+      try { last = localStorage.getItem(LAST_REPO_KEY) || ""; } catch {}
+      repos = [...rows.filter((r) => r.path === last), ...rows.filter((r) => r.path !== last)];
+      paintPick();
+      if (preferPath) choose(repos.find((r) => r.path === preferPath));
+    } catch (e) {
+      pickMsg.textContent = `프로젝트 목록을 못 읽음: ${e.message}`;
+      pickMsg.className = "msg np-msg bad";
+    }
     // 첫 요청에 붙일 이미지 — 올린 경로를 모아 두었다가 열 때 같이 보낸다(서버가 첫 요청 끝에 경로를 붙인다).
     const imgs = [];
     const box = panel.querySelector(".atts");
@@ -2306,16 +2465,17 @@ function openNewSession(preferPath) {
       void addImgs(files);
     });
     async function submit() {
-      if (go.disabled || !select.value) return;
+      if (go.disabled || !chosen) return;
+      const repo = chosen;
       go.disabled = true;
       msg.className = "msg";
       msg.textContent = "여는 중…";
       try {
-        const res = await api("/api/launch", { repoPath: select.value, prompt: ta.value, images: imgs.map((a) => a.path) });
-        try { localStorage.setItem(LAST_REPO_KEY, select.value); } catch {}
-        plog("launch_clicked", { repo: select.options[select.selectedIndex].textContent, images: imgs.length });
+        const res = await api("/api/launch", { repoPath: repo.path, prompt: ta.value, images: imgs.map((a) => a.path) });
+        try { localStorage.setItem(LAST_REPO_KEY, repo.path); } catch {}
+        plog("launch_clicked", { repo: repo.name, images: imgs.length });
         closePanel();
-        addOpening(res, ta.value.trim().split("\n")[0].slice(0, 80) || "새 세션", select.value, select.options[select.selectedIndex].textContent);
+        addOpening(res, ta.value.trim().split("\n")[0].slice(0, 80) || "새 세션", repo.path, repo.name);
       } catch (e) {
         msg.className = "msg bad";
         msg.textContent = `열지 못함: ${e.message}`;
@@ -2327,6 +2487,9 @@ function openNewSession(preferPath) {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
         e.preventDefault();
         void submit();
+      } else if (e.code === "Tab" && e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        backToPick();
       }
     });
   });

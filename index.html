@@ -300,9 +300,9 @@
   #term .empty[hidden] { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
   .attach-btn[hidden] { display: none; }
-  .deq { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent;
+  .deq, .pause { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent;
     color: var(--muted); border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
-  .deq:hover { color: var(--accent); border-color: var(--accent); }
+  .deq:hover, .pause:hover, .pause[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
   .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
@@ -340,6 +340,7 @@
   .next { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
   .next h2 { font-size: 12px; line-height: 16px; font-weight: 700; color: var(--muted); margin: 0 8px 6px; letter-spacing: .02em;
     cursor: help; align-self: flex-start; }
+  .next h2.held { margin-top: 18px; }
   .next .row { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); padding: 6px 8px;
     border-radius: 8px; cursor: pointer; }
   .next .row:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
@@ -819,6 +820,16 @@ const handled = new Map();
 // 닫은 직후에는 터미널이 먼저 사라져 handle 이 빈 채로 목록에 잠깐 남는데, 그때도 숨긴다.
 const closed = new Map();
 const isClosed = (it) => closed.has(it.id) && (!it.handle || it.handle === closed.get(it.id));
+// 일시 정지한 세션 id — 새 답이나 권한 확인이 와도 세션 카드로 저절로 올리지 않고, 오른쪽 「일시 정지」 목록에만 둔다.
+// 눌러서 읽기만 하면 그대로 남고, 답을 보내거나 카드의 단추를 다시 누르면 풀린다. 대기 순서처럼 브라우저에 저장한다.
+const PAUSED_KEY = "claude-queue:paused";
+const paused = new Set(loadJson(PAUSED_KEY, []));
+function setPaused(id, on) {
+  if (paused.has(id) === on) return;
+  if (on) paused.add(id);
+  else paused.delete(id);
+  saveJson(PAUSED_KEY, [...paused]);
+}
 const drafts = new Map();
 // 보내는 중이거나 닫는 중인 세션 — 응답을 기다리지 않고 다음 세션으로 넘어가므로, 같은 세션에 두 번 보내지 않게만 막는다.
 const pending = new Set();
@@ -951,10 +962,12 @@ document.addEventListener("keydown", (e) => {
 function render() {
   settleOpening();
   const everyone = pool();
-  const all = everyone.filter((it) => !excluded.has(it.workspace));
+  const shown = everyone.filter((it) => !excluded.has(it.workspace));
+  const all = shown.filter((it) => !paused.has(it.id));
+  const held = shown.filter((it) => paused.has(it.id));
   const q = all.filter((it) => QUEUE_STATES.has(it.state));
-  // 뺀 워크스페이스의 세션을 이름으로 열었으면(outsideId) 대기 순서 밖에서 찾는다.
-  const outside = (id) => (id && id === outsideId ? everyone.find((it) => it.id === id) : undefined);
+  // 뺀 워크스페이스의 세션을 이름으로 열었거나(outsideId) 일시 정지한 세션을 열었으면 대기 순서 밖에서 찾는다.
+  const outside = (id) => (id && (id === outsideId || paused.has(id)) ? everyone.find((it) => it.id === id) : undefined);
   // 입력칸에 글이 있으면 카드를 바꾸지 않는다 — 다른 세션으로 넘어가지도, 새 내용으로 다시 그리지도 않는다.
   const typing = !!currentId && (!!(drafts.get(currentId) || "").trim() || !!attachments.get(currentId)?.length);
   // 제목을 고치는 중 — 카드를 다시 그리면 입력칸이 사라지니 입력 중일 때처럼 멈춘다.
@@ -1070,6 +1083,7 @@ function render() {
         <div class="owned"></div>
         <div class="acts">
           <button class="deq" title="dequeue — 이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃D). 새 답이 오면 다시 앞으로 옵니다">dequeue</button>
+          <button type="button" class="pause"></button>
           <button class="x" title="세션 종료(터미널 닫기) — ⌃Q" aria-label="세션 종료">×</button>
         </div>
       </div>
@@ -1123,6 +1137,7 @@ function render() {
     });
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
     frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
+    frontEl.querySelector(".pause").addEventListener("click", () => togglePause());
     frontEl.querySelector(".bg-btn").addEventListener("click", () => {
       bgOpenId = bgOpenId === front.id ? null : front.id;
       fillBackground(items.find((x) => x.id === front.id) ?? front);
@@ -1154,13 +1169,14 @@ function render() {
     // 제목 앞 상태 점도 카드가 멈춰 있어도 지금 상태를 따른다 — working 이면 깜빡인다.
     const dotEl = frontEl.querySelector(".card-head .st-dot");
     if (dotEl) dotEl.className = `st-dot ${dotClass(live ?? front)}`;
+    fillPause(frontEl, front);
   }
   // 카드 머리의 작업 칩(이 세션이 담당한 내 차례 작업) — 작업 현황판이 바뀌면 카드를 다시 그리지 않고 칩만 고친다.
   if (!leaving && front && frontEl.dataset.id === front.id) fillOwned(frontEl, live ?? front);
   if (leaving || view !== "queue") closeBgPop();
   else fillBackground(front ? live ?? front : null);
 
-  renderList(all);
+  renderList(all, held);
   refreshBoardView();
 }
 
@@ -1225,7 +1241,7 @@ const DOT_TITLE = { done: "done — 답을 마쳤습니다", waiting: "waiting �
 // 폴링(2초)마다 다시 만들면 마우스·키보드 포커스가 풀리므로, 줄의 짜임이 바뀔 때만 다시 만든다(listSig).
 // 「n초 전」 같은 시각 글은 짜임에 넣지 않고 그 자리에서 고친다(tailOf).
 let listSig = "";
-// 여는 중인 세션 — 새 세션·resume 을 누른 뒤 Orca 세션 목록에 들어올 때까지 오른쪽 목록 맨 아래에 줄로 보인다.
+// 여는 중인 세션 — 새 세션·resume 을 누른 뒤 Orca 세션 목록에 들어올 때까지 「대기 순서」 맨 아래에 줄로 보인다.
 // 서버가 돌려준 터미널 handle 이 세션의 handle 과 같으면 들어온 것이다. [{handle, title, workspace, at}]
 let opening = [];
 // 그 가운데 가운데 카드에 띄울 것 — resume 한 세션. 열릴 때까지 카드에 「여는 중」을 보이고, 열리면 그 세션을 카드에 띄운다.
@@ -1252,7 +1268,7 @@ function addOpening(res, title, path, fallbackName = "", toFront = false) {
     if (view !== "queue") setView("queue");
   }
   render();
-  document.querySelector("#next .row.opening:last-child")?.scrollIntoView({ block: "nearest" });
+  [...document.querySelectorAll("#next .row.opening")].at(-1)?.scrollIntoView({ block: "nearest" });
 }
 // 목록에 들어온 세션의 「여는 중」 줄을 뺀다. 뺀 워크스페이스의 세션은 대기 순서에 안 나오므로 어디서 여는지 알린다.
 function settleOpening() {
@@ -1298,25 +1314,27 @@ function openingRow(o, late) {
   }
   return row;
 }
-function renderList(all) {
+// all — 대기 순서에 서는 세션, held — 일시 정지한 세션(대기 순서 아래에 따로 보이고 ⌃1–9 로는 고르지 않는다).
+function renderList(all, held) {
   const isLate = (o) => Date.now() - o.at > OPENING_LATE_MS;
   const nextEl = document.getElementById("next");
   const list = inQueueOrder(all);
+  const heldList = inQueueOrder(held);
   const flags = (it) =>
     (it.noTranscript ? " · 대화 기록 없음" : it.state === "working" && it.message ? " · 답 있음" : "") +
     (hasNewReply(it) ? " · 새 답" : "");
   const tailOf = (it) => `· ${ago(it.updatedAt)}${flags(it)}`;
   const isCur = (it) => view === "queue" && it.id === currentId;
-  const sig = list
-    .map((it) => [it.id, titleOf(it), dotClass(it), it.workspace, wsColor(it.workspace), flags(it), isCur(it), !!it.handle].join("\u0001"))
+  const sig = [...list, ...heldList]
+    .map((it) => [it.id, paused.has(it.id), titleOf(it), dotClass(it), it.workspace, wsColor(it.workspace), flags(it), isCur(it), !!it.handle].join("\u0001"))
     .concat(opening.map((o) => ["opening", o.handle, isLate(o), o === frontOpening, wsColor(o.workspace)].join("\u0001")))
     .join("\u0002");
   if (sig === listSig && nextEl.childElementCount) {
     // 그대로 둔 줄에 최신 세션 값을 다시 이어 두고(⌃1–9 가 이 값을 쓴다) 시각 글만 고친다.
-    const rows = [...nextEl.querySelectorAll(".row")];
+    const rows = [...nextEl.querySelectorAll(".row:not(.opening)")];
     rowOrder = list.map((it, i) => ({ it, row: rows[i] }));
-    rowOrder.forEach(({ it, row }) => {
-      const tail = row?.querySelector(".sub .tail");
+    [...list, ...heldList].forEach((it, i) => {
+      const tail = rows[i]?.querySelector(".sub .tail");
       if (tail && tail.textContent !== tailOf(it)) tail.textContent = tailOf(it);
     });
     return;
@@ -1335,7 +1353,7 @@ function renderList(all) {
     nextEl.appendChild(none);
   }
   const latest = (id) => pool().find((x) => x.id === id);
-  list.forEach((it, i) => {
+  const sessionRow = (it, keyText) => {
     const row = document.createElement("div");
     row.className = isCur(it) ? "row current" : "row";
     if (isCur(it)) row.setAttribute("aria-current", "true");
@@ -1356,10 +1374,6 @@ function renderList(all) {
       badge.textContent = it.state;
       sub.prepend(badge);
     }
-    // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도).
-    const last = i === list.length - 1;
-    const label = i < 8 ? `⌃${i + 1}` : last ? "⌃9" : "";
-    const keyText = last && i < 8 ? `${label} ⌃9` : label;
     row.querySelector(".key").textContent = keyText;
     row.title = keyText ? `${titleOf(it)} — ${keyText.replace(" ", "·")} 로도 고를 수 있습니다` : titleOf(it);
     // 세션 종료(×) — 마우스를 올리거나 키보드 포커스가 오면 단축키 자리에 나온다. 카드 머리 × · ⌃Q 와 같다(확인 창 없음).
@@ -1380,11 +1394,24 @@ function renderList(all) {
       row.querySelector(".rend").appendChild(rx);
     }
     row.addEventListener("click", () => selectRow(latest(it.id) ?? it));
-    rowOrder.push({ it, row });
     nextEl.appendChild(row);
+    return row;
+  };
+  list.forEach((it, i) => {
+    // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도).
+    const last = i === list.length - 1;
+    const label = i < 8 ? `⌃${i + 1}` : last ? "⌃9" : "";
+    rowOrder.push({ it, row: sessionRow(it, last && i < 8 ? `${label} ⌃9` : label) });
   });
-  // 「여는 중」 줄은 세션 줄 뒤에 둔다 — 위 rowOrder 가 세션 줄을 순번으로 찾고, ⌃1–9 도 세션만 고른다.
+  // 「여는 중」 줄은 대기 순서의 세션 줄 뒤에 둔다 — ⌃1–9 는 세션만 고른다.
   for (const o of opening) nextEl.appendChild(openingRow(o, isLate(o)));
+  if (!heldList.length) return;
+  const hh = document.createElement("h2");
+  hh.className = "held";
+  hh.textContent = "일시 정지";
+  hh.title = "새 답이나 권한 확인이 와도 세션 카드로 저절로 올라오지 않는 세션입니다. 눌러서 읽어도 여기에 남고, 답을 보내거나 세션 카드의 「일시 정지 해제」를 누르면 대기 순서로 돌아갑니다";
+  nextEl.appendChild(hh);
+  for (const it of heldList) sessionRow(it, "");
 }
 
 // 질문 창을 카드에 그린다 — 선택지를 누르면 서버가 그 터미널에 ↑/↓·Enter 를 보낸다(/api/choose).
@@ -1449,14 +1476,14 @@ function toggleWorkspace(name) {
   render();
 }
 // 그 워크스페이스에서 대기 순서(오른쪽 목록과 같은 정렬)의 맨 앞 세션. 뺀 워크스페이스도 같은 정렬로 고른다.
-// 카드가 저절로 고를 때처럼 대화 기록이 없는 세션은 뒤로 미루고, 그런 세션만 있으면 그것을 연다.
+// 카드가 저절로 고를 때처럼 일시 정지한 세션과 대화 기록이 없는 세션은 뒤로 미루고, 그런 세션만 있으면 그것을 연다.
 function topSessionOf(name, everyone) {
   const list = inQueueOrder(everyone.filter((it) => it.workspace === name));
-  return list.find((it) => !it.noTranscript) ?? list[0] ?? null;
+  return list.find((it) => !it.noTranscript && !paused.has(it.id)) ?? list.find((it) => !it.noTranscript) ?? list[0] ?? null;
 }
 function renderFilters(everyone) {
   const rows = workspaces.map((w) => ({ w, on: !excluded.has(w.name), top: topSessionOf(w.name, everyone) }));
-  const sig = JSON.stringify(rows.map(({ w, on, top }) => [w.name, on, wsColor(w.name), w.repoPath ?? null, top?.id ?? null, top ? titleOf(top) : null]));
+  const sig = JSON.stringify(rows.map(({ w, on, top }) => [w.name, on, wsColor(w.name), w.repoPath ?? null, top?.id ?? null, top ? titleOf(top) : null, !!top && paused.has(top.id)]));
   if (sig === wsSig) return;
   wsSig = sig;
   const pills = document.getElementById("filters");
@@ -1487,7 +1514,9 @@ function renderFilters(everyone) {
     box.addEventListener("click", () => toggleWorkspace(w.name));
     const item = row.querySelector(".ws-item");
     item.querySelector(".nm").textContent = w.name;
-    item.title = top
+    item.title = top && paused.has(top.id)
+      ? `${w.name} 에서 일시 정지한 세션 「${titleOf(top)}」을 엽니다. 일시 정지는 풀리지 않습니다`
+      : top
       ? `${w.name} 세션 가운데 대기 순서 맨 앞인 「${titleOf(top)}」을 엽니다${on ? "" : ". 대기 순서에는 넣지 않습니다"}`
       : emptyTip(w.name);
     item.addEventListener("click", () => {
@@ -1791,13 +1820,13 @@ function leave(kind) {
   overlay.className = "leave-overlay";
   overlay.innerHTML = '<span class="spin"></span><span></span>';
   overlay.lastChild.textContent =
-    { send: "보내는 중…", choose: "선택을 보내는 중…", close: "세션을 닫는 중…", dequeue: "넘기는 중…" }[kind] + " 다음 세션으로 넘어갑니다";
+    { send: "보내는 중…", choose: "선택을 보내는 중…", close: "세션을 닫는 중…", dequeue: "넘기는 중…", pause: "일시 정지하는 중…" }[kind] + " 다음 세션으로 넘어갑니다";
   frontEl.appendChild(overlay);
   setTimeout(() => {
     leaving = false;
     enterNext = true;
     moveOn();
-  }, kind === "dequeue" ? DEQUEUE_MS : LEAVE_MS);
+  }, kind === "dequeue" || kind === "pause" ? DEQUEUE_MS : LEAVE_MS);
 }
 
 // dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·⌃D). 쓰던 답은 남는다(drafts).
@@ -1811,6 +1840,39 @@ function dequeue() {
   selectReason = "dequeue";
   plog("dequeue", { id: it.id.slice(0, 8), title: it.title });
   leave("dequeue");
+}
+
+// 일시 정지 — 지금 카드를 「일시 정지」 목록으로 옮기고 다음 세션을 띄운다. 정지한 세션이면 풀고 카드는 그대로 둔다.
+// 멈추는 것은 이 페이지에 저절로 뜨는 일뿐이고, Claude 가 하던 일은 계속된다. 쓰던 답은 남는다(drafts).
+function togglePause() {
+  const it = frontItem;
+  if (!it || leaving || document.getElementById("front").dataset.id !== it.id) return;
+  const on = !paused.has(it.id);
+  setPaused(it.id, on);
+  plog(on ? "pause" : "unpause", { id: it.id.slice(0, 8), title: it.title });
+  if (!on) {
+    render();
+    setStatus("일시 정지를 풀었습니다. 이 세션은 대기 순서로 돌아갔습니다");
+    return;
+  }
+  const ta = document.querySelector("#front textarea");
+  if (ta) drafts.set(it.id, ta.value);
+  // 지금 답을 본 것으로 기억해, 정지한 뒤 온 답에만 목록의 「새 답」이 붙게 한다.
+  moveToBack(it);
+  selectReason = "pause";
+  leave("pause");
+}
+// 카드의 일시 정지 단추 — 정지 여부가 바뀌어도 카드를 다시 그리지 않고 단추만 고친다.
+function fillPause(frontEl, front) {
+  const btn = frontEl.querySelector(".pause");
+  const on = paused.has(front.id);
+  const label = on ? "일시 정지 해제" : "일시 정지";
+  if (!btn || btn.textContent === label) return;
+  btn.textContent = label;
+  btn.setAttribute("aria-pressed", String(on));
+  btn.title = on
+    ? "이 세션을 대기 순서로 돌려놓습니다. 답을 보내도 풀립니다"
+    : "이 세션을 「일시 정지」 목록으로 옮기고 다음 세션을 띄웁니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다. Claude 가 하던 일은 계속됩니다";
 }
 
 // ⌃Q — 지금 카드의 세션을 종료한다(× 버튼과 같다). 새 세션·resume 창이 열려 있으면 하지 않는다.
@@ -1936,6 +1998,9 @@ async function act(kind, it, text, n, { stay = false } = {}) {
   if (kind === "choose" && (!it.choice?.answerable || !text?.trim())) return;
   const onFront = it.id === currentId;
   pending.add(it.id);
+  // 답을 보내거나 세션을 닫으면 일시 정지를 푼다. 실패하면 아래에서 되돌린다.
+  const wasPaused = paused.has(it.id);
+  setPaused(it.id, false);
   if (kind !== "close") moveToBack(it);
   if (kind === "close") closed.set(it.id, it.handle);
   // working 세션에 보낸 답은 숨기지 않는다 — 아직 답을 만드는 중이라 working 목록에 그대로 둔다.
@@ -1962,6 +2027,7 @@ async function act(kind, it, text, n, { stay = false } = {}) {
     const path = { send: "/api/send", close: "/api/close", choose: "/api/choose" }[kind];
     await api(path, { handle: it.handle, text, n, question: it.choice?.question, id: it.id, title: it.title, images });
   } catch (e) {
+    if (wasPaused) setPaused(it.id, true);
     if (kind === "close") closed.delete(it.id);
     else {
       handled.delete(it.id);

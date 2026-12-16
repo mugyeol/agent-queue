@@ -667,6 +667,7 @@
         <div><span>답 멈추기(답을 만드는 중인 세션)</span><kbd>Esc</kbd></div>
         <div class="kh">세션 카드와 대기 순서</div>
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>D</kbd></div>
+        <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
@@ -711,7 +712,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 세션 카드에 띄운 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 띄운 세션이 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃D·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃D·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃' 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -1916,7 +1917,7 @@ function fillPause(frontEl, front) {
   btn.innerHTML = on ? RESUME_ICON : PAUSE_ICON;
   btn.setAttribute("aria-label", label);
   btn.classList.toggle("on", on);
-  setTip(btn, label, on
+  setTip(btn, `${label} ⌃P`, on
     ? "이 세션을 대기 순서로 돌려놓습니다. 답을 보내도 풀립니다"
     : "이 세션을 「일시 정지」 목록으로 옮기고 다음 세션을 띄웁니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다. Claude 가 하던 일은 계속됩니다");
 }
@@ -1979,6 +1980,15 @@ document.addEventListener("keydown", (e) => {
   if (e.code !== "KeyD" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   if (view === "queue") dequeue();
+});
+
+// ⌃P — 일시 정지하거나 푼다(카드 머리의 ⏸·▶ 단추와 같다). 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다.
+// 누르고 있어 되풀이되는 입력(e.repeat)은 무시한다 — 다음 카드까지 잇따라 정지하지 않게 한다.
+// 입력칸의 ⌃P(macOS 의 앞 줄로 커서 이동)는 이 키에 내준다.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyP" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  if (view === "queue" && !e.repeat) togglePause();
 });
 
 // ⌃B — 보기 바꾸기(답변 대기 ↔ 작업 현황). 터미널에 포커스가 있으면 이 키는 셸로 간다(readline 의 한 글자 뒤로,
@@ -3162,7 +3172,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃D·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃D·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃' 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
@@ -3284,7 +3294,7 @@ document.getElementById("sideReset").addEventListener("click", async () => {
   void sidePoll();
   sideInput.focus();
 });
-// 사이드챗 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — 사이드챗의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃D·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
+// 사이드챗 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — 사이드챗의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃D·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, 사이드챗에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();

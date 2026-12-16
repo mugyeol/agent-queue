@@ -607,7 +607,6 @@
   .links { display: flex; flex-wrap: wrap; gap: 6px; }
   .links a, .links span { font-size: 13px; text-decoration: none; border-radius: 6px; padding: 2px 9px; border: 1px solid var(--line); }
   .links a { color: var(--accent); }
-  .links .commit { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink); background: var(--code); }
   .bgo.done-btn { background: var(--shortly); border-color: var(--shortly); color: #fff; }
   .bgo.cancel-btn { background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .bgo.cancel-btn:hover { color: var(--ink); border-color: var(--muted); }
@@ -3090,9 +3089,8 @@ async function openDetail(bid, tid) {
       const x = (b.tasks || []).find((y) => String(y.id) === String(d));
       return `${d}번(${x ? label(x.status) : "없음"})`;
     });
-    const links = (Array.isArray(t.links) ? t.links : []).filter((l) => l && l.label);
+    const links = (Array.isArray(t.links) ? t.links : []).filter((l) => l && l.label && l.kind !== "commit");
     const linkHtml = (l) => {
-      if (l.kind === "commit") return `<span class="commit" title="커밋 해시">${esc(l.label)}</span>`;
       return /^(file:|https?:)/i.test(l.href || "")
         ? `<a href="${esc(l.href)}" target="_blank" rel="noreferrer" title="${esc(l.href)}">${esc(l.label)}</a>`
         : `<span>${esc(l.label)}</span>`;
@@ -3106,7 +3104,7 @@ async function openDetail(bid, tid) {
       ${t.status === "ask" && askText(t) ? `<div class="dsec todo-box"><h4>질문</h4><p>${esc(askText(t))}</p></div>` : ""}
       <div class="dsec"><h4>맡긴 일</h4><p>${esc(t.request || "")}</p></div>
       ${did.length ? `<div class="dsec"><h4>한 일과 알아낸 것</h4><ul>${did.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}
-      ${links.length ? `<div class="dsec"><h4>관련 문서와 커밋</h4><div class="links">${links.map(linkHtml).join("")}</div></div>` : ""}
+      ${links.length ? `<div class="dsec"><h4>관련 문서</h4><div class="links">${links.map(linkHtml).join("")}</div></div>` : ""}
       <div class="dsec"><h4>담당 세션</h4><div class="ownbox"><div class="who"><b>${ownerLine(t)}</b><small>${esc(t.owner?.cwd || "")}</small></div>${ownerButton(t)}</div></div>
       <div class="dsec status-row">${statusButtons(bid, t)}</div>`;
     panel.querySelector(".crumb .x").addEventListener("click", closePanel);

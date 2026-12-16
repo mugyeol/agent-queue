@@ -31,9 +31,9 @@ import tempfile
 from pathlib import Path
 
 SCHEMA = 1
-STATUSES = ["todo", "doing", "wait", "ask", "check", "done"]
+STATUSES = ["todo", "doing", "wait", "ask", "check", "done", "canceled"]
 STATUS_LABEL = {"todo": "대기", "doing": "진행 중", "wait": "앞 작업 기다림",
-                "ask": "답 필요", "check": "확인 필요", "done": "완료"}
+                "ask": "답 필요", "check": "확인 필요", "done": "완료", "canceled": "취소"}
 HOME = Path(os.environ.get("TASKBOARD_HOME") or Path.home() / "docs" / "agent" / "taskboard")
 BOARDS = HOME / "boards"
 HTML = HOME / "html"

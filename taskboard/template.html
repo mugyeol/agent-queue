@@ -64,6 +64,8 @@
   .s-ask { border-left-color: var(--ask); } .b-ask { background: var(--ask); }
   .s-check { border-left-color: var(--check); } .b-check { background: var(--check); }
   .s-done { border-left-color: var(--done); } .b-done { background: var(--done); }
+  .s-canceled { border-left-color: var(--todo); } .b-canceled { background: var(--todo); }
+  .s-canceled .title { color: var(--muted); text-decoration: line-through; }
   details summary { cursor: pointer; }
   footer { color: var(--muted); font-size: 12px; margin-top: 24px; }
 </style>
@@ -86,8 +88,8 @@
 -->
 <script id="board" type="application/json"></script>
 <script>
-  const LABEL = { todo: "대기", doing: "진행 중", wait: "앞 작업 기다림", ask: "답 필요", check: "확인 필요", done: "완료" };
-  const COLOR = { todo: "--todo", doing: "--doing", wait: "--wait", ask: "--ask", check: "--check", done: "--done" };
+  const LABEL = { todo: "대기", doing: "진행 중", wait: "앞 작업 기다림", ask: "답 필요", check: "확인 필요", done: "완료", canceled: "취소" };
+  const COLOR = { todo: "--todo", doing: "--doing", wait: "--wait", ask: "--ask", check: "--check", done: "--done", canceled: "--todo" };
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // ISO 8601 시각을 「12-14 16:39」처럼 짧게 보인다. 형식이 다르면 받은 글을 그대로 쓴다.
   const when = s => {
@@ -104,7 +106,7 @@
 
     const counts = {};
     tasks.forEach(t => counts[t.status] = (counts[t.status] || 0) + 1);
-    const order = ["done", "check", "doing", "ask", "wait", "todo"];
+    const order = ["done", "check", "doing", "ask", "wait", "todo", "canceled"];
     $("summary").innerHTML = `<span class="chip">전체<b>${tasks.length}</b></span>` +
       order.filter(s => counts[s]).map(s => `<span class="chip">${LABEL[s]}<b>${counts[s]}</b></span>`).join("");
     const css = getComputedStyle(document.documentElement);
@@ -128,8 +130,8 @@
         ? `<a class="commit" ${l.href ? `href="${esc(l.href)}" target="_blank"` : ""}>${esc(l.label)}</a>`
         : `<a href="${esc(l.href)}" target="_blank">${esc(l.label)}</a>`).join("");
       const body = `${t.request ? `<p class="req">${esc(t.request)}</p>` : ""}${res.length ? `<div class="result"><ul>${res.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}`;
-      // 완료 카드는 접어 두고 첫 결과 한 줄만 보인다.
-      const shown = t.status === "done" && body
+      // 완료·취소 카드는 접어 두고 첫 결과 한 줄만 보인다.
+      const shown = (t.status === "done" || t.status === "canceled") && body
         ? `<details><summary class="req">${esc(res[0] || t.request || "내용 보기")}</summary>${body}</details>` : body;
       return `<article class="task s-${esc(t.status)}">
         <header><span class="num">${esc(t.id)}.</span><span class="title">${esc(t.title)}</span>
@@ -140,12 +142,12 @@
         ${links ? `<div class="links">${links}</div>` : ""}
       </article>`;
     };
-    // 칸반 열: 상태 여섯 가지를 네 열로 묶는다. 카드의 딱지는 정확한 상태를 보인다.
+    // 칸반 열: 상태 일곱 가지를 네 열로 묶는다. 카드의 딱지는 정확한 상태를 보인다.
     const COLUMNS = [
       { name: "대기", hint: "시작 전이거나 앞 작업을 기다림", states: ["todo", "wait"] },
       { name: "진행 중", hint: "담당 세션이 하고 있음", states: ["doing"] },
       { name: "사용자 차례", hint: "답이나 확인이 필요함", states: ["ask", "check"] },
-      { name: "완료", hint: "", states: ["done"] },
+      { name: "완료·취소", hint: "", states: ["done", "canceled"] },
     ];
     $("tasks").innerHTML = COLUMNS.map(c => {
       const ts = tasks.filter(t => c.states.includes(t.status));

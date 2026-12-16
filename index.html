@@ -555,6 +555,7 @@
     background: transparent; border: 0; border-bottom: 1px dashed var(--line); padding: 7px 4px; cursor: pointer; }
   .drow:hover { background: var(--bg); }
   .drow .ck { color: var(--shortly); flex: none; }
+  .donebox.canceled .drow .ck, .donebox.canceled .drow .tt { color: var(--muted); }
   .drow .num { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; min-width: 22px; }
   .drow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drow .at { flex: none; color: var(--muted); font-size: 12px; }
@@ -606,7 +607,9 @@
   .links a { color: var(--accent); }
   .links .commit { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink); background: var(--code); }
   .bgo.done-btn { background: var(--shortly); border-color: var(--shortly); color: #fff; }
-  .status-row { display: flex; justify-content: flex-end; }
+  .bgo.cancel-btn { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .bgo.cancel-btn:hover { color: var(--ink); border-color: var(--muted); }
+  .status-row { display: flex; justify-content: flex-end; gap: 8px; }
   .ownbox { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line);
     border-radius: 10px; background: var(--bg); }
   .ownbox .who { flex: 1; min-width: 200px; }
@@ -2678,10 +2681,10 @@ const boardFull = new Map();     // 보드 id → { rev, data } — 그 보드 �
 const boardLoading = new Map();  // 보드 id → 받는 중인 요청
 const boardLoadErr = new Map();  // 보드 id → { rev, msg } — 못 받은 이유(같은 rev 로는 다시 받지 않는다)
 let boardDrawn = "";
-const TASK_STATES = ["todo", "wait", "doing", "ask", "check", "done"];
-const LABEL = { todo: "대기", wait: "앞 작업 기다림", doing: "진행 중", ask: "답 필요", check: "확인 필요", done: "완료" };
+const TASK_STATES = ["todo", "wait", "doing", "ask", "check", "done", "canceled"];
+const LABEL = { todo: "대기", wait: "앞 작업 기다림", doing: "진행 중", ask: "답 필요", check: "확인 필요", done: "완료", canceled: "취소" };
 // 상태 색 — 내 차례(답 필요·확인 필요)는 주황 하나, 진행 중은 일하는 세션의 초록, 나머지는 회색. 둘은 글자(배지)로 가른다.
-const SCOLOR = { todo: "var(--muted)", wait: "var(--muted)", doing: "var(--shortly)", ask: "var(--turn)", check: "var(--turn)", done: "var(--muted)" };
+const SCOLOR = { todo: "var(--muted)", wait: "var(--muted)", doing: "var(--shortly)", ask: "var(--turn)", check: "var(--turn)", done: "var(--muted)", canceled: "var(--muted)" };
 const scolor = (st) => SCOLOR[st] || "var(--muted)";
 const label = (st) => LABEL[st] || st || "";
 const ENDED_MS = 3 * 86400e3;  // 다 끝났고 이만큼 안 바뀐 보드는 알약 줄 끝으로 보내고 흐리게 그린다
@@ -2718,7 +2721,7 @@ const boardRev = (b) => b?.rev ?? b?.updated_at ?? "";
 const summaryOf = (id) => boardSummary?.find((b) => b.id === id) ?? null;
 const turnCountOf = (b) => (b.counts?.ask || 0) + (b.counts?.check || 0);
 const totalOf = (b) => TASK_STATES.reduce((n, s) => n + (b.counts?.[s] || 0), 0);
-const endedBoard = (b) => (b.counts?.done || 0) === totalOf(b) && Date.now() - Date.parse(b.updated_at ?? "") > ENDED_MS;
+const endedBoard = (b) => (b.counts?.done || 0) + (b.counts?.canceled || 0) === totalOf(b) && Date.now() - Date.parse(b.updated_at ?? "") > ENDED_MS;
 // 내 차례가 있는 보드 먼저, 그다음 최근에 바뀐 보드. 다 끝났고 3일 넘게 안 바뀐 보드는 맨 뒤.
 function sortedBoards() {
   const at = (b) => Date.parse(b.updated_at ?? "") || 0;
@@ -2810,12 +2813,16 @@ function wireOwnerButtons(root) {
   }));
 }
 
-// 사람이 작업 상태를 바꾸는 단추 — 끝나지 않은 작업은 「완료 처리」, 완료한 작업(상세 창)은 「완료 취소」(확인 필요로 되돌림).
+// 사람이 작업 상태를 바꾸는 단추 — 끝나지 않은 작업은 「취소 처리」(하지 않기로 함)와 「완료 처리」,
+// 완료한 작업(상세 창)은 「완료 취소」, 취소한 작업은 「취소 되돌리기」(둘 다 확인 필요로 되돌림).
 // 서버가 tb.py 로 보드 파일을 고치고(/api/taskboards/status), 담당 세션은 그대로 둔다.
-function statusButton(bid, t) {
-  return t.status === "done"
-    ? `<button type="button" class="bgo ghost" data-sb="${esc(bid)}" data-st="${esc(t.id)}" data-to="check" data-title="${esc(t.title)}" title="이 작업을 「확인 필요」로 되돌립니다">완료 취소</button>`
-    : `<button type="button" class="bgo done-btn" data-sb="${esc(bid)}" data-st="${esc(t.id)}" data-to="done" data-title="${esc(t.title)}" title="이 작업을 완료로 바꿉니다. 잘못 눌렀으면 완료 목록에서 열어 「완료 취소」를 누릅니다">완료 처리</button>`;
+function statusButtons(bid, t) {
+  const btn = (cls, to, title, text) =>
+    `<button type="button" class="bgo ${cls}" data-sb="${esc(bid)}" data-st="${esc(t.id)}" data-to="${to}" data-title="${esc(t.title)}" title="${title}">${text}</button>`;
+  if (t.status === "done") return btn("ghost", "check", "이 작업을 「확인 필요」로 되돌립니다", "완료 취소");
+  if (t.status === "canceled") return btn("ghost", "check", "이 작업을 「확인 필요」로 되돌립니다", "취소 되돌리기");
+  return btn("cancel-btn", "canceled", "이 작업을 하지 않기로 하고 취소로 바꿉니다. 담당 세션이 하던 일은 멈추지 않습니다. 잘못 눌렀으면 취소 목록에서 열어 「취소 되돌리기」를 누릅니다", "취소 처리")
+    + btn("done-btn", "done", "이 작업을 완료로 바꿉니다. 잘못 눌렀으면 완료 목록에서 열어 「완료 취소」를 누릅니다", "완료 처리");
 }
 function wireStatusButtons(root) {
   root.querySelectorAll("[data-sb]").forEach((x) => x.addEventListener("click", async (e) => {
@@ -2826,7 +2833,9 @@ function wireStatusButtons(root) {
       await api("/api/taskboards/status", { board, task: Number(task), status });
       plog("task_status_clicked", { board, task, status });
       if (panelOpen()) closePanel();
-      flash(status === "done" ? `「${title}」을 완료로 바꿨습니다. 되돌리려면 보드의 완료 목록에서 열어 「완료 취소」를 누릅니다` : `「${title}」을 확인 필요로 되돌렸습니다`);
+      flash(status === "done" ? `「${title}」을 완료로 바꿨습니다. 되돌리려면 보드의 완료 목록에서 열어 「완료 취소」를 누릅니다`
+        : status === "canceled" ? `「${title}」을 취소로 바꿨습니다. 되돌리려면 보드의 취소 목록에서 열어 「취소 되돌리기」를 누릅니다`
+        : `「${title}」을 확인 필요로 되돌렸습니다`);
       await api("/api/taskboards").then(applyBoards, boardsFailed);
     } catch (err) {
       flash(`작업 상태를 바꾸지 못함: ${err.message}`);
@@ -2862,18 +2871,24 @@ function orderLines(b) {
 function boardHtml(id, b) {
   const tasks = Array.isArray(b.tasks) ? b.tasks : [];
   const c = Object.fromEntries(TASK_STATES.map((s) => [s, tasks.filter((t) => t.status === s).length]));
-  const segs = ["done", "check", "ask", "doing", "wait", "todo"].filter((s) => c[s]);
-  const segColor = (s) => `background:${s === "done" ? "var(--shortly)" : scolor(s)};${s === "todo" || s === "wait" ? "opacity:.45" : ""}`;
+  const segs = ["done", "check", "ask", "doing", "wait", "todo", "canceled"].filter((s) => c[s]);
+  const segColor = (s) => `background:${s === "done" ? "var(--shortly)" : scolor(s)};${s === "canceled" ? "opacity:.2" : s === "todo" || s === "wait" ? "opacity:.45" : ""}`;
   const COLS = [
     { name: "내 차례", hint: "답하거나 확인해야 다음으로 넘어갑니다", states: ["ask", "check"], turn: true },
     { name: "진행 중", hint: "담당 세션이 하고 있습니다", states: ["doing"] },
     { name: "대기", hint: "시작 전이거나 앞 작업을 기다립니다", states: ["todo", "wait"] },
   ];
-  const done = tasks.filter((t) => t.status === "done");
+  // 끝난 작업은 완료·취소를 따로 접어 둔다. 남은 작업이 없으면 펼쳐 둔다.
+  const closedBox = (st, mark) => {
+    const list = tasks.filter((t) => t.status === st);
+    return list.length ? `<details class="donebox ${st}" data-key="${st}"${c.done + c.canceled === tasks.length ? " open" : ""}><summary>${esc(label(st))} ${list.length}개 펼치기</summary>
+        ${list.map((t) => `<button type="button" class="drow" data-b="${esc(t._bid || id)}" data-t="${esc(t.id)}"><span class="ck">${mark}</span><span class="num">${esc(t.id)}</span><span class="tt">${t._btitle ? `<span class="bname">${esc(t._btitle)}</span>` : ""}${esc(t.title)}</span><span class="at">${agoSpan(t.updated_at)}</span></button>`).join("")}
+      </details>` : "";
+  };
   const order = orderLines(b);
   return `
     <div class="bhead">
-      <div class="top"><span class="bt">${esc(b.title || id)}</span><span class="bm">${b.merged ? `보드 ${b.merged.count}개 · ` : ""}마지막 갱신 ${agoSpan(b.updated_at)} · 작업 ${tasks.length}개 중 ${c.done}개 완료</span>${b.merged ? `<span class="sp"></span>${b.merged.toggle}` : ""}</div>
+      <div class="top"><span class="bt">${esc(b.title || id)}</span><span class="bm">${b.merged ? `보드 ${b.merged.count}개 · ` : ""}마지막 갱신 ${agoSpan(b.updated_at)} · 작업 ${tasks.length}개 중 ${c.done}개 완료${c.canceled ? `, ${c.canceled}개 취소` : ""}</span>${b.merged ? `<span class="sp"></span>${b.merged.toggle}` : ""}</div>
       ${b.merged?.errs.length ? `<div class="bnote bad">못 읽은 보드: ${esc(b.merged.errs.join(" · "))}</div>` : ""}
       <div class="bar">${segs.map((s) => `<span style="width:${(100 * c[s]) / tasks.length}%;${segColor(s)}"></span>`).join("")}</div>
       <div class="legend">${segs.map((s) => `<span><i style="${segColor(s)}"></i>${esc(label(s))} ${c[s]}</span>`).join("")}</div>
@@ -2885,9 +2900,7 @@ function boardHtml(id, b) {
         return `<div class="col${col.turn ? " turn" : ""}"><h3>${col.name} <span class="n">${list.length}</span></h3><div class="ch">${col.hint}</div>
           ${list.length ? list.map((t) => taskCard(t._bid || id, t)).join("") : '<div class="none">없습니다.</div>'}</div>`;
       }).join("")}</div>
-      ${done.length ? `<details class="donebox" data-key="done"${c.done === tasks.length ? " open" : ""}><summary>완료 ${done.length}개 펼치기</summary>
-        ${done.map((t) => `<button type="button" class="drow" data-b="${esc(t._bid || id)}" data-t="${esc(t.id)}"><span class="ck">✓</span><span class="num">${esc(t.id)}</span><span class="tt">${t._btitle ? `<span class="bname">${esc(t._btitle)}</span>` : ""}${esc(t.title)}</span><span class="at">${agoSpan(t.updated_at)}</span></button>`).join("")}
-      </details>` : ""}
+      ${closedBox("done", "✓")}${closedBox("canceled", "×")}
     </div>`;
 }
 // 모아 보기 — 모든 보드의 답 필요·확인 필요 작업. 보드 전체를 아직 못 받았으면 요약(turn)의 번호·제목만 그린다.
@@ -2908,7 +2921,7 @@ function mineHtml() {
       ${ask ? `<div class="ask"><span class="k">${t.status === "check" ? "내가 할 일" : "질문"}</span>${esc(ask)}</div>` : ""}
       <div class="foot"><span class="own">${ownerLine(t)}</span>${t.updated_at ? `<span>${agoSpan(t.updated_at)} 갱신</span>` : ""}<span class="sp"></span>
         <button type="button" class="bgo ghost" data-b="${esc(bid)}" data-detail="${esc(t.id)}">작업 자세히</button>
-        ${ownerButton(t)}${full(bid) ? statusButton(bid, t) : ""}</div></div>`;
+        ${ownerButton(t)}${full(bid) ? statusButtons(bid, t) : ""}</div></div>`;
   };
   return `<div class="bhead"><div class="top"><span class="bt">모아 보기</span><span class="bm">모든 보드에서 내 답이나 확인을 기다리는 작업 ${total}개</span></div></div>
     <div class="bbody">${groups.length
@@ -2954,7 +2967,7 @@ function renderBoardPills() {
       const n = turnCountOf(b);
       const ended = endedBoard(b);
       return `<button type="button" class="bpill${ended ? " ended" : ""}" data-id="${esc(b.id)}" aria-pressed="${boardSel === b.id}" title="${esc(b.title)}${ended ? " — 모든 작업이 끝났고 3일 넘게 바뀌지 않은 보드입니다" : ""}">
-        <span class="nm">${esc(b.title)}</span><span class="prog">완료 ${b.counts?.done || 0}/${totalOf(b)}</span>${n ? `<span class="turn">내 차례 ${n}</span>` : ""}</button>`;
+        <span class="nm">${esc(b.title)}</span><span class="prog">완료 ${b.counts?.done || 0}/${totalOf(b)}${b.counts?.canceled ? ` · 취소 ${b.counts.canceled}` : ""}</span>${n ? `<span class="turn">내 차례 ${n}</span>` : ""}</button>`;
     }).join("")
     + (list.length > 1 ? `<button type="button" class="bpill all" data-id="${ALL}" aria-pressed="${boardSel === ALL}" title="모든 보드의 작업을 칸반 하나로 합쳐 봅니다. 다 끝나고 3일 넘게 바뀌지 않은 보드는 빼고, 화면 위 토글로 넣을 수 있습니다"><span class="nm">전체 보드 합쳐 보기</span></button>` : "")
     + (boardsErr ? `<span class="bnote bad" style="padding:6px 4px">목록을 다시 읽지 못해 직전 값을 보여 줍니다: ${esc(boardsErr)}</span>` : "");
@@ -3077,7 +3090,7 @@ async function openDetail(bid, tid) {
       ${did.length ? `<div class="dsec"><h4>한 일과 알아낸 것</h4><ul>${did.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}
       ${links.length ? `<div class="dsec"><h4>관련 문서와 커밋</h4><div class="links">${links.map(linkHtml).join("")}</div></div>` : ""}
       <div class="dsec"><h4>담당 세션</h4><div class="ownbox"><div class="who"><b>${ownerLine(t)}</b><small>${esc(t.owner?.cwd || "")}</small></div>${ownerButton(t)}</div></div>
-      <div class="dsec status-row">${statusButton(bid, t)}</div>`;
+      <div class="dsec status-row">${statusButtons(bid, t)}</div>`;
     panel.querySelector(".crumb .x").addEventListener("click", closePanel);
     wireOwnerButtons(panel);
     wireStatusButtons(panel);

@@ -1002,7 +1002,7 @@ _tb_spec.loader.exec_module(_tb)
 TASKBOARD_DIR = _tb.BOARDS
 # 보드 id 는 파일 이름으로 쓰므로, 이 모양일 때만 받아 보드 폴더 밖 파일을 읽지 못하게 한다.
 _BOARD_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
-TASK_STATES = ("todo", "wait", "doing", "ask", "check", "done")
+TASK_STATES = ("todo", "wait", "doing", "ask", "check", "done", "canceled")
 # 사용자 차례 — 답(ask)이나 확인(check)을 기다리는 작업.
 TURN_STATES = ("ask", "check")
 _boards: dict[str, tuple[tuple[int, int], dict]] = {}
@@ -1090,11 +1090,8 @@ def taskboard(board_id: str) -> dict | None:
     return entry[1] if entry else None
 
 
-TASK_STATUSES = {"todo", "doing", "wait", "ask", "check", "done"}
-
-
 def set_task_status(board_id: str, task_id: int, status: str) -> None:
-    """작업 하나의 상태를 사람이 바꾼다(작업 현황 탭의 「완료」·「되돌리기」). 보드 파일은 tb.py 로만 쓴다 —
+    """작업 하나의 상태를 사람이 바꾼다(작업 현황 탭의 「완료 처리」·「취소 처리」·되돌리기). 보드 파일은 tb.py 로만 쓴다 —
     tb.py 가 잠금 파일과 임시 파일 rename 으로 담당 세션의 쓰기와 겹치지 않게 한다.
     CLAUDE_CODE_SESSION_ID 를 지워 세션 밖(사람)으로 부르므로 담당 검사에 걸리지 않고, 담당은 그대로 남는다."""
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
@@ -1701,13 +1698,13 @@ class Handler(BaseHTTPRequestHandler):
             log(event, src="page", **fields)
             return self._json(200, {"ok": True})
         if self.path == "/api/taskboards/status":
-            # 작업 현황 탭에서 사람이 작업 상태를 바꾼다(완료 처리·되돌리기). 다른 칸은 고치지 않는다.
+            # 작업 현황 탭에서 사람이 작업 상태를 바꾼다(완료 처리·취소 처리·되돌리기). 다른 칸은 고치지 않는다.
             board_id, status = str(body.get("board") or ""), str(body.get("status") or "")
             try:
                 task_id = int(body.get("task"))
             except (TypeError, ValueError):
                 return self._json(400, {"error": "task"})
-            if not _BOARD_ID.match(board_id) or status not in TASK_STATUSES:
+            if not _BOARD_ID.match(board_id) or status not in TASK_STATES:
                 return self._json(400, {"error": "board·status"})
             try:
                 set_task_status(board_id, task_id, status)

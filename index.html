@@ -300,9 +300,10 @@
   #term .empty[hidden] { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
   .attach-btn[hidden] { display: none; }
-  .deq, .pause { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border: 1px solid var(--line); background: transparent;
-    color: var(--muted); border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
-  .deq:hover, .pause:hover, .pause[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+    background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
+  .deq svg, .pause svg { width: 16px; height: 16px; }
+  .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
   .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
@@ -1082,7 +1083,7 @@ function render() {
         <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span><button type="button" class="bg-btn" aria-expanded="false" aria-controls="bgPop" title="이 세션이 지금 돌리는 백그라운드 작업 수입니다. 누르면 목록을 엽니다" hidden></button></div>
         <div class="owned"></div>
         <div class="acts">
-          <button class="deq" title="dequeue — 이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃D). 새 답이 오면 다시 앞으로 옵니다">dequeue</button>
+          <button class="deq" title="dequeue — 이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다(⌃D). 새 답이 오면 다시 앞으로 옵니다" aria-label="dequeue">${DEQ_ICON}</button>
           <button type="button" class="pause"></button>
           <button class="x" title="세션 종료(터미널 닫기) — ⌃Q" aria-label="세션 종료">×</button>
         </div>
@@ -1409,7 +1410,7 @@ function renderList(all, held) {
   const hh = document.createElement("h2");
   hh.className = "held";
   hh.textContent = "일시 정지";
-  hh.title = "새 답이나 권한 확인이 와도 세션 카드로 저절로 올라오지 않는 세션입니다. 눌러서 읽어도 여기에 남고, 답을 보내거나 세션 카드의 「일시 정지 해제」를 누르면 대기 순서로 돌아갑니다";
+  hh.title = "새 답이나 권한 확인이 와도 세션 카드로 저절로 올라오지 않는 세션입니다. 눌러서 읽어도 여기에 남고, 답을 보내거나 세션 카드의 ▶(일시 정지 해제)를 누르면 대기 순서로 돌아갑니다";
   nextEl.appendChild(hh);
   for (const it of heldList) sessionRow(it, "");
 }
@@ -1862,17 +1863,22 @@ function togglePause() {
   selectReason = "pause";
   leave("pause");
 }
+// 카드 머리 단추의 아이콘 — dequeue 는 목록 맨 아래로 보내는 화살표, 일시 정지는 두 막대, 해제는 재생 세모.
+const DEQ_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3.5 13.5h9"/></svg>';
+const PAUSE_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.8" y="3" width="3" height="10" rx="1"/><rect x="9.2" y="3" width="3" height="10" rx="1"/></svg>';
+const RESUME_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 00.92.5l7.1-4.6a.6.6 0 000-1L5.92 2.9A.6.6 0 005 3.4z"/></svg>';
 // 카드의 일시 정지 단추 — 정지 여부가 바뀌어도 카드를 다시 그리지 않고 단추만 고친다.
 function fillPause(frontEl, front) {
   const btn = frontEl.querySelector(".pause");
   const on = paused.has(front.id);
   const label = on ? "일시 정지 해제" : "일시 정지";
-  if (!btn || btn.textContent === label) return;
-  btn.textContent = label;
-  btn.setAttribute("aria-pressed", String(on));
+  if (!btn || btn.getAttribute("aria-label") === label) return;
+  btn.innerHTML = on ? RESUME_ICON : PAUSE_ICON;
+  btn.setAttribute("aria-label", label);
+  btn.classList.toggle("on", on);
   btn.title = on
-    ? "이 세션을 대기 순서로 돌려놓습니다. 답을 보내도 풀립니다"
-    : "이 세션을 「일시 정지」 목록으로 옮기고 다음 세션을 띄웁니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다. Claude 가 하던 일은 계속됩니다";
+    ? "일시 정지 해제 — 이 세션을 대기 순서로 돌려놓습니다. 답을 보내도 풀립니다"
+    : "일시 정지 — 이 세션을 「일시 정지」 목록으로 옮기고 다음 세션을 띄웁니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다. Claude 가 하던 일은 계속됩니다";
 }
 
 // ⌃Q — 지금 카드의 세션을 종료한다(× 버튼과 같다). 새 세션·resume 창이 열려 있으면 하지 않는다.

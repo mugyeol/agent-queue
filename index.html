@@ -2027,9 +2027,15 @@ async function interrupt() {
   }
 }
 
+// 이 세션 말고 카드로 저절로 고를 수 있는 세션이 대기 순서에 있는가 — 고르는 조건은 render 의 pick 과 같다.
+function hasOtherInQueue(id) {
+  return pool().some((it) => it.id !== id && !excluded.has(it.workspace) && !paused.has(it.id) && !it.noTranscript);
+}
+
 // 보내기·닫기 — 서버 응답을 기다리지 않고 다음 세션으로 넘어간다(넘어가기 전 전환은 leave). 실패하면 머리줄에 알리고,
 // 그 세션을 큐로 되돌린다(보내기는 쓴 답도 되살린다). stay(⌥Enter)면 넘어가지 않고 이 카드를 working 으로 다시 그려
 // 그 자리에서 답을 기다린다 — 줄 순서는 보낸 것과 같게 맨 뒤로 보내 두므로, 다른 세션으로 옮기면 이 세션은 뒤에 선다.
+// 넘어갈 다른 세션이 없으면(hasOtherInQueue) Enter 로 보내도 stay 와 같게 한다 — 넘어가 봐야 같은 카드나 빈 화면이 뜬다.
 // 목록 줄의 × 로 카드에 없는 세션을 닫으면 카드는 그대로 두고 목록에서만 뺀다(onFront false).
 async function act(kind, it, text, n, { stay = false } = {}) {
   if (pending.has(it.id) || !it.handle) return;
@@ -2037,6 +2043,8 @@ async function act(kind, it, text, n, { stay = false } = {}) {
   if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
   if (kind === "choose" && (!it.choice?.answerable || !text?.trim())) return;
   const onFront = it.id === currentId;
+  const alone = onFront && !hasOtherInQueue(it.id);
+  if (alone) stay = true;
   pending.add(it.id);
   // 세션을 닫을 때만 일시 정지를 푼다 — resume 하면 같은 id 로 돌아온다. 닫기에 실패하면 아래에서 되돌린다.
   const wasPaused = paused.has(it.id);
@@ -2056,7 +2064,7 @@ async function act(kind, it, text, n, { stay = false } = {}) {
     // 이미 working 인 세션은 카드 내용이 안 바뀌어 다시 그리지 않으니, 입력칸·첨부를 비우려고 강제로 다시 그린다.
     frontKey = "";
     render();
-    setStatus("보냈습니다 — 이 세션 카드에서 답을 기다립니다 (⌃G 로 넘기기 · Esc 로 답 멈추기)");
+    setStatus(`보냈습니다 — 이 세션 카드에서 답을 기다립니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 답 멈추기)`);
   } else if (!onFront) {
     render();
   } else {

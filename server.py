@@ -408,10 +408,41 @@ def live_registrations() -> list[tuple[Path, dict]]:
     return out
 
 
-def registration(title: str, cwd: str, regs: list[tuple[Path, dict]] | None = None) -> tuple[Path, dict] | None:
-    """Orca 세션(제목·작업 폴더) → Claude 세션 등록 파일. name 이 제목과 같은 것 하나를 고른다.
-    같은 제목이 여럿이면 작업 폴더로 거르고, 그래도 하나가 아니면 None."""
-    found = [(h, r) for h, r in (live_registrations() if regs is None else regs) if r.get("name") == title]
+_PANE_KEY = re.compile(r"(?:^|\s)ORCA_PANE_KEY=(\S+)")
+_pane_keys: dict[tuple, str | None] = {}  # (pid, procStart) → ORCA_PANE_KEY
+
+
+def pane_key_of(reg: dict) -> str | None:
+    """Claude 프로세스의 환경변수 ORCA_PANE_KEY — orca agent list 의 paneKey 와 같은 값이다. 없거나 못 읽으면 None."""
+    key = (reg.get("pid"), reg.get("procStart"))
+    if key not in _pane_keys:
+        try:
+            out = subprocess.run(
+                ["/bin/ps", "eww", "-o", "command=", "-p", str(reg.get("pid"))],
+                capture_output=True, text=True, errors="replace", timeout=5,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        # ps 는 명령 인자 뒤에 환경변수를 잇는다 — 첫 요청 글(인자)에 같은 이름이 있어도 환경변수를 고르게 마지막 것을 쓴다.
+        found = _PANE_KEY.findall(out)
+        _pane_keys[key] = found[-1] if found else None
+    return _pane_keys[key]
+
+
+def registration(
+    title: str, cwd: str, pane_key: str | None, regs: list[tuple[Path, dict]] | None = None
+) -> tuple[Path, dict] | None:
+    """Orca 세션(제목·작업 폴더·paneKey) → Claude 세션 등록 파일.
+    같은 터미널 칸(paneKey)에서 도는 세션을 고른다. 제목만으로는 못 찾는다 — 세션 이름이 지어지기 전(대개 첫 답을
+    만드는 동안) Orca 제목은 첫 요청 글이고 등록 파일의 name 은 「agent-tutor-9f」 같은 임시 이름이다.
+    칸으로 하나를 못 고르면 name 이 제목과 같은 것을 고른다. 같은 제목이 여럿이면 작업 폴더로 거르고,
+    그래도 하나가 아니면 None."""
+    regs = live_registrations() if regs is None else regs
+    if pane_key:
+        here = [(h, r) for h, r in regs if pane_key_of(r) == pane_key]
+        if len(here) == 1:
+            return here[0]
+    found = [(h, r) for h, r in regs if r.get("name") == title]
     if len(found) > 1:
         found = [(h, r) for h, r in found if r.get("cwd") == cwd]
     # 같은 Claude 세션을 두 프로세스가 등록한 경우(예: 다른 설정 폴더에서 resume 했는데 옛 프로세스가 아직 떠 있음) —
@@ -422,9 +453,9 @@ def registration(title: str, cwd: str, regs: list[tuple[Path, dict]] | None = No
     return found[0] if len(found) == 1 else None
 
 
-def transcript_path(title: str, cwd: str) -> Path | None:
-    """Orca 세션(제목·작업 폴더) → 대화 파일."""
-    found = registration(title, cwd)
+def transcript_path(title: str, cwd: str, pane_key: str | None) -> Path | None:
+    """Orca 세션(제목·작업 폴더·paneKey) → 대화 파일."""
+    found = registration(title, cwd, pane_key)
     if found is None:
         return None
     home, reg = found
@@ -640,7 +671,7 @@ def history(session_id: str) -> dict:
     places = orca("agent", "show", "--id", session_id).get("places") or []
     place = places[0] if places else {}
     cwd = (place.get("worktreeId") or "").split("::", 1)[-1]
-    path = transcript_path(place.get("title") or "", cwd)
+    path = transcript_path(place.get("title") or "", cwd, place.get("paneKey"))
     if path:
         # Claude 답마다 그 답의 shortly 요약을 붙인다(없으면 summary 칸 없음).
         by_head = shortly_by_head(path.stem)
@@ -1147,9 +1178,9 @@ def queue() -> dict:
             a.get("state") == "done" and not message and not has_transcript
             and fresh_session(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle, a.get("title") or "")
         )
-        # 같은 제목의 Claude 세션 등록 파일 — 그 sessionId 로 마지막 답의 shortly 요약을 고르고, 작업 현황판의
+        # 이 세션의 Claude 세션 등록 파일(registration) — 그 sessionId 로 마지막 답의 shortly 요약을 고르고, 작업 현황판의
         # 담당 세션(owner.session_id)과 맞댄다.
-        reg = registration(a.get("title") or "", (a.get("worktreeId") or "").split("::", 1)[-1], regs)
+        reg = registration(a.get("title") or "", (a.get("worktreeId") or "").split("::", 1)[-1], a.get("paneKey"), regs)
         claude_sid = reg[1].get("sessionId") if reg else None
         summary = summary_of(message, shortly_by_head(claude_sid)) if message and claude_sid else None
         items.append(

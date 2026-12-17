@@ -706,12 +706,13 @@ TAIL_BYTES = 256 * 1024
 
 
 def repos() -> list[dict]:
+    """Orca 사이드바에 보이는 프로젝트. Orca 에서 숨긴 것(hiddenAt)은 뺀다."""
     data = orca("repo", "list")
     rows = data.get("repos") if isinstance(data, dict) else data
     return [
         {"name": r.get("displayName") or r.get("name") or Path(r.get("path") or "").name, "path": r.get("path")}
         for r in rows or []
-        if r.get("path")
+        if r.get("path") and not r.get("hiddenAt")
     ]
 
 
@@ -784,13 +785,18 @@ def resumable() -> dict:
         meta = _transcript_meta(f)
         if not (meta["title"] or meta["lastPrompt"]) or not meta["cwd"]:
             continue
-        project = project_of(meta["cwd"], repo_list)
+        # 폴더 이름을 바꾸고 옛 이름을 심볼릭 링크로 남긴 경우 — 링크를 따라간 폴더로도 프로젝트를 찾는다.
+        cwd = meta["cwd"]
+        project = project_of(cwd, repo_list)
+        if not project:
+            cwd = os.path.realpath(cwd)
+            project = project_of(cwd, repo_list)
         out.append(
             {
                 "sessionId": sid,
                 "title": meta["title"] or snip(meta["lastPrompt"]),
                 "lastPrompt": snip(meta["lastPrompt"]),
-                "cwd": meta["cwd"],
+                "cwd": cwd,
                 # Orca 프로젝트 밖(작업 폴더가 등록된 프로젝트 안에 없음)이면 Orca 로 열 수 없다 — canResume False.
                 "project": project["name"] if project else f"Orca 밖 · {Path(meta['cwd']).name}",
                 "projectPath": project["path"] if project else None,
@@ -1014,7 +1020,7 @@ PINNED_WORKSPACES = [
     (str(Path.home() / "git-repos/agent_tutor"), "agent-tutor"),
     (str(Path.home() / "git-repos/morif"), "morif"),
     (str(Path.home() / "git-repos/claude-queue"), "클큐"),
-    (str(Path.home() / "git-repos/scheduled-skills"), "schedules"),
+    (str(Path.home() / "git-repos/skills"), "skills"),
     (str(Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/shared/docs/moo"), "moo"),
 ]
 

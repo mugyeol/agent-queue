@@ -698,6 +698,7 @@
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
         <div><span>resume</span><kbd>⌃</kbd><kbd>R</kbd></div>
+        <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
         <div><span>터미널 패널 열고 닫기</span><kbd>⌃</kbd><kbd>`</kbd></div>
         <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
         <div><span>Codex 사이드챗 열고 닫기</span><kbd>⌃</kbd><kbd>'</kbd></div>
@@ -737,7 +738,7 @@
     <button class="newtab" type="button" id="termNew" title="지금 세션 카드에 띄운 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 띄운 세션이 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
     <div class="tright">
       <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃'·⌘N·⌘⇧[·⌘⇧] 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
+      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃'·⌘N·⌘⇧[·⌘⇧]·⌘⇧T 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
       <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
       <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
     </div>
@@ -2042,6 +2043,71 @@ document.addEventListener("keydown", (e) => {
   document.getElementById("newBtn").click();
 }, true);
 
+// ⌘⇧T — 가장 최근에 닫힌 세션을 이어 연다(claude --resume). 다시 누르면 그 앞에 닫힌 세션을 연다.
+// 닫힌 세션은 클큐의 × · ⌃Q 로 닫은 것과, 폴링한 목록에서 사라진 것(Orca 에서 닫은 세션)을 이 브라우저에 최근 20개까지 적어 둔다.
+// 이 페이지가 떠 있지 않은 동안 닫힌 세션은 모른다. 셸이 쓰지 않는 키라 캡처 단계에서 받는다. 일반 탭에서는 브라우저가 이 키로 닫은 탭을 다시 연다.
+const GONE_KEY = "claude-queue:closed-sessions";
+const GONE_MAX = 20;
+let gone = loadJson(GONE_KEY, []);  // [{sid, title}] — 마지막에 닫힌 것이 맨 앞
+function setGone(list) {
+  gone = list.slice(0, GONE_MAX);
+  saveJson(GONE_KEY, gone);
+}
+// 대화 기록이 없는 세션은 이어 열 수 없어 적지 않는다.
+function noteGone(it) {
+  const sid = it.claudeSessionId;
+  if (!sid || it.fresh || it.noTranscript) return;
+  setGone([{ sid, title: titleOf(it) }, ...gone.filter((g) => g.sid !== sid)]);
+}
+// 새 목록을 받을 때마다 — 사라진 세션을 적고, 다시 열린 세션은 뺀다.
+// 같은 세션의 대화만 바뀐 것(/clear)은 닫힌 것이 아니다. 닫는 중인 세션은 목록에 남아 있어도 빼지 않는다.
+function trackGone(before, after) {
+  const ids = new Set(after.map((it) => it.id));
+  const known = new Set(gone.map((g) => g.sid));
+  for (const it of before) if (!ids.has(it.id) && !known.has(it.claudeSessionId)) noteGone(it);
+  const open = new Set(after.filter((it) => !isClosed(it)).map((it) => it.claudeSessionId));
+  if (gone.some((g) => open.has(g.sid))) setGone(gone.filter((g) => !open.has(g.sid)));
+}
+let reopening = false;
+async function reopenClosed() {
+  if (reopening) return;
+  const g = gone[0];
+  plog("shortcut_reopen", { session: g?.sid.slice(0, 8) ?? null, title: g?.title ?? null });
+  if (!g) {
+    flash("이어 열 닫힌 세션이 없습니다. 더 오래된 세션은 resume(⌃R)에서 고릅니다.");
+    return;
+  }
+  reopening = true;
+  flash(`「${g.title}」 세션을 다시 여는 중…`);
+  try {
+    let res;
+    // 방금 닫은 세션은 Claude 가 완전히 끝날 때까지 서버가 「이미 열려 있음」으로 거절하므로 잠깐씩 기다려 다시 묻는다.
+    for (let left = 5; !res; left--) {
+      try {
+        res = await api("/api/resume", { sessionId: g.sid });
+      } catch (e) {
+        if (!left || !e.message.includes("이미 열려")) throw e;
+        await new Promise((done) => setTimeout(done, 800));
+      }
+    }
+    setGone(gone.filter((x) => x.sid !== g.sid));
+    flash("");
+    addOpening(res, g.title, (res.terminal?.worktreeId || "").split("::")[1], "", true);
+  } catch (e) {
+    // 이어 열 수 없는 세션은 목록에서 빼, 다음에 누르면 그 앞 세션으로 넘어가게 한다.
+    if (/resume 목록에 없는|Orca 프로젝트 안에 없어/.test(e.message)) setGone(gone.filter((x) => x.sid !== g.sid));
+    flash(`「${g.title}」 세션을 이어 열지 못함: ${e.message}`);
+  } finally {
+    reopening = false;
+  }
+}
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyT" || !e.metaKey || !e.shiftKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat && !panelOpen()) void reopenClosed();
+}, true);
+
 // ⌃G — dequeue. 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 document.addEventListener("keydown", (e) => {
   if (e.code !== "KeyG" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
@@ -2114,7 +2180,10 @@ async function act(kind, it, text, n, { stay = false } = {}) {
   const wasPaused = paused.has(it.id);
   if (kind === "close") setPaused(it.id, false);
   if (kind !== "close") moveToBack(it);
-  if (kind === "close") closed.set(it.id, it.handle);
+  if (kind === "close") {
+    closed.set(it.id, it.handle);
+    noteGone(it);
+  }
   // working 세션에 보낸 답은 숨기지 않는다 — 아직 답을 만드는 중이라 working 목록에 그대로 둔다.
   else if (it.state !== "working") handled.set(it.id, { updatedAt: it.updatedAt, message: it.message, state: it.state, text });
   drafts.delete(it.id);
@@ -2142,6 +2211,7 @@ async function act(kind, it, text, n, { stay = false } = {}) {
     if (kind === "close") {
       if (wasPaused) setPaused(it.id, true);
       closed.delete(it.id);
+      setGone(gone.filter((g) => g.sid !== it.claudeSessionId));
     } else {
       handled.delete(it.id);
       if (!(drafts.get(it.id) || "").trim()) drafts.set(it.id, text);
@@ -2169,6 +2239,7 @@ async function poll() {
   const boardsReq = api("/api/taskboards").then(applyBoards, boardsFailed);
   try {
     const data = await api("/api/queue");
+    trackGone(items, data.items);
     items = data.items;
     workspaces = data.workspaces || [];
     worktrees = data.worktrees || [];
@@ -3482,7 +3553,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃'·⌘N·⌘⇧[·⌘⇧] 은 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃'·⌘N·⌘⇧[·⌘⇧]·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
 document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));

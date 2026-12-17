@@ -824,6 +824,19 @@ function wsColor(name) {
 const PURIFY = { ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i };
 // 지금 맨 앞에 붙든 세션 — 새 답이 와도 내가 처리할 때까지 바뀌지 않는다.
 let currentId = null;
+// 새로고침해도 보던 세션을 카드에 다시 띄운다 — 첫 목록을 받으면 render 가 한 번 되살린다. 창마다 따로 기억하게 sessionStorage 에 둔다.
+const FRONT_KEY = "claude-queue:front-session";
+let savedFront = null;
+try { savedFront = sessionStorage.getItem(FRONT_KEY) || null; } catch {}
+let restoreId = savedFront;
+function saveFront() {
+  if (savedFront === currentId) return;
+  savedFront = currentId;
+  try {
+    if (currentId) sessionStorage.setItem(FRONT_KEY, currentId);
+    else sessionStorage.removeItem(FRONT_KEY);
+  } catch {}
+}
 // 지금 보는 범위(inScope) 밖의 세션이 카드에 떠 있다 — 카드로는 두되 대기 순서(오른쪽 목록)에는 넣지 않는다.
 let outsideId = null;
 // 활성화한 워크스페이스 — 이름을 두 번 누르거나 ⌃클릭해 잠깐 이 하나만 본다. 있으면 체크(excluded)보다 앞선다. 체크 상태는 건드리지 않는다.
@@ -1095,6 +1108,15 @@ function render() {
   const typing = !!currentId && (!!(drafts.get(currentId) || "").trim() || !!attachments.get(currentId)?.length);
   // 제목을 고치는 중 — 카드를 다시 그리면 입력칸이 사라지니 입력 중일 때처럼 멈춘다.
   const renamingNow = !!renaming && renaming === currentId;
+  if (loaded && restoreId) {
+    const was = !currentId && !frontOpening ? everyone.find((it) => it.id === restoreId) : null;
+    if (was) {
+      currentId = was.id;
+      outsideId = inScope(was.workspace) ? null : was.id;
+      selectReason = "reload";
+    }
+    restoreId = null;
+  }
   // 지금 카드는 내가 넘기기 전까지 그대로 둔다(dequeue·보내기·닫기·목록 클릭만 바꾼다). 목록에서 빠져도
   // 그린 그대로(frontItem) 둔다. 카드가 비었을 때만 다음 세션을 고른다.
   if (currentId && !all.some((it) => it.id === currentId) && !outside(currentId) && frontItem?.id !== currentId) currentId = null;
@@ -1103,6 +1125,7 @@ function render() {
     const pick = inQueueOrder(all).find((it) => !it.noTranscript) ?? null;
     currentId = pick?.id ?? null;
   }
+  if (loaded) saveFront();
   const live = all.find((it) => it.id === currentId) ?? outside(currentId);
   const front = live ?? (frontItem?.id === currentId ? frontItem : null);
   if ((front?.id ?? null) !== loggedFront) {

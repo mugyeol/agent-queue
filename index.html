@@ -34,7 +34,6 @@
      머리 줄 높이(--head-h)를 고정해, 왼쪽 워크스페이스 목록과 오른쪽 대기 순서가 카드 윗선(--content-top)에서 함께 시작한다. */
   :root { --head-h: 49px; --content-top: calc(var(--head-h) + 12px); }
   * { box-sizing: border-box; }
-  /* 화면 = 작업대(.page) 위, 터미널 패널(#term) 아래. 패널을 열면 작업대가 그만큼 줄어든다. */
   body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column;
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
   /* 세 열 — 왼쪽은 워크스페이스 목록, 가운데는 작업대(머리 줄·카드 또는 작업 현황), 오른쪽 끝은 대기 순서.
@@ -93,15 +92,20 @@
     color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
   .vtab:hover { color: var(--ink); }
   .vtab[aria-selected="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
-  .vtab .cnt, .term-btn .cnt { font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; border: 1px solid; }
-  .vtab .cnt, .term-btn .cnt { color: var(--muted); border-color: color-mix(in oklab, var(--muted) 55%, transparent); background: transparent; }
+  .vtab .cnt { font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; border: 1px solid; }
+  .vtab .cnt { color: var(--muted); border-color: color-mix(in oklab, var(--muted) 55%, transparent); background: transparent; }
   @media (max-width: 760px) {
     header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
     .actions { margin-left: 0; width: 100%; overflow-x: auto; }
   }
-  /* Claude·Codex 사용률 — 오른쪽 열 맨 위, 머리 줄과 같은 높이. 마우스를 올리거나 키보드 포커스가 오면 자세한 창(.u-pop)이 아래로 열린다. */
+  /* 오른쪽 열 머리(.rhead) — 대기 순서·터미널 탭과 Claude·Codex 사용률. 머리 줄과 같은 높이고, 오른쪽 끝에 맞춰 열이 넓어져도 탭 자리가 움직이지 않는다.
+     사용률은 마우스를 올리거나 키보드 포커스가 오면 자세한 창(.u-pop)이 아래로 열린다. */
   .rcol { position: relative; }
-  .usage { position: absolute; top: 0; right: 0; z-index: 15; height: calc(var(--head-h) - 8px); display: flex; align-items: center; }
+  .rhead { position: absolute; top: 0; right: 0; z-index: 15; height: calc(var(--head-h) - 8px); display: flex; align-items: center; gap: 6px; }
+  .rhead .hbtn[aria-selected="false"] { color: var(--muted); }
+  .rhead .hbtn[aria-selected="false"]:hover { color: var(--accent); }
+  .rhead .hbtn[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+  .usage { position: relative; height: 100%; display: flex; align-items: center; }
   .usage[hidden] { display: none; }
   .u-chip { display: inline-flex; align-items: center; gap: 12px; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent;
     color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: default; }
@@ -127,7 +131,7 @@
   .u-bar i.full { background: var(--blocked); }
   .u-note { font-size: 11.5px; color: var(--muted); }
   @media (max-width: 760px) {
-    .usage { position: relative; justify-content: flex-end; }
+    .rhead { position: relative; justify-content: flex-end; }
   }
   /* 잠깐 떴다 사라지는 안내(flash) — 오른쪽 세션 목록 바로 아래. 비면 자리도 차지하지 않는다. */
   .rcol > .flash { flex: none; color: var(--ink); font-size: 13px; line-height: 1.5; padding: 0 4px; }
@@ -281,21 +285,34 @@
   .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
-  /* ── 터미널 패널 ── 화면 아래 전체 폭. 위 가장자리를 끌어 높이를 바꾼다. 터미널은 테마와 상관없이 어둡게 그린다. */
-  .term-btn .cnt { font-size: 9.5px; line-height: 13px; padding: 0 5px; }
-  .term-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-  #term { --term-bg: #0f0f0e; flex: none; height: var(--term-h, clamp(200px, 36vh, 380px)); display: flex; flex-direction: column;
-    background: var(--term-bg); border-top: 1px solid var(--line); position: relative; }
+  /* ── 터미널 ── 오른쪽 열의 「터미널」 탭. 열려 있으면(.show-term) 대기 순서와 사이드챗 자리를 통째로 쓰고 열이 80열 폭(660px)으로 넓어진다.
+     왼쪽 가장자리를 끌어 폭(--term-w)을 바꾼다. 가운데 카드에 480px, 왼쪽 목록에 180px 은 남긴다. 테마와 상관없이 어둡게 그린다. */
+  .rcol.show-term { max-width: none; }
+  .rcol.show-term > :is(.next, .s-grip, #side) { display: none; }
+  .page:has(.show-term) { grid-template-columns: minmax(180px, 1fr) minmax(0, 920px) clamp(300px, var(--term-w, 660px), 100vw - 732px); }
+  @media (max-width: 1500px) {
+    .page:has(.show-term) { grid-template-columns: minmax(0, 1fr) clamp(300px, var(--term-w, 660px), 100vw - 532px); }
+    .page:has(.show-term) > .spacer { display: none; }
+    .page:has(.show-term) .filters { display: flex; }
+  }
+  @media (max-width: 760px) {
+    .page:has(.show-term) { grid-template-columns: minmax(0, 1fr); }
+    .rcol.show-term #term { flex: none; height: 60vh; }
+    #term .grip { display: none; }
+  }
+  #term { --term-bg: #0f0f0e; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column;
+    background: var(--term-bg); border: 1px solid var(--line); border-radius: 12px; position: relative; }
   #term[hidden] { display: none; }
-  #term.focused { border-top-color: var(--accent); }
-  #term .grip { position: absolute; top: -5px; left: 0; right: 0; height: 9px; cursor: ns-resize; z-index: 3; touch-action: none; }
-  #term .grip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px;
+  #term.focused { border-color: var(--accent); }
+  #term .grip { position: absolute; left: -14px; top: 0; bottom: 0; width: 13px; cursor: ew-resize; z-index: 3; touch-action: none; }
+  #term .grip::after { content: ""; position: absolute; left: 5px; top: 50%; width: 4px; height: 44px; margin-top: -22px;
     border-radius: 99px; background: var(--line); }
   #term .grip:hover::after, #term .grip.dragging::after { background: var(--accent); }
   #term .tbar { flex: none; display: flex; align-items: stretch; height: 36px; padding: 0 8px; background: var(--panel);
+    border-radius: 11px 11px 0 0; overflow: hidden;
     border-bottom: 1px solid var(--line); font-size: 12.5px; }
   #term .tabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  #term .tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 6px 0 10px; max-width: 240px; min-width: 0; flex: none;
+  #term .tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 6px 0 10px; max-width: 170px; min-width: 84px; flex: 0 1 auto;
     border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   #term .tab:hover { color: var(--ink); }
   #term .tab.on { color: var(--ink); background: var(--term-bg); box-shadow: inset 0 2px 0 var(--accent); }
@@ -314,11 +331,7 @@
   #term .tright > span { white-space: nowrap; }
   #term .tright .note { color: var(--blocked); }
   #term .tright .size { font-variant-numeric: tabular-nums; }
-  #term .tright .hide { height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent;
-    color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-  #term .tright .hide:hover { color: var(--accent); border-color: var(--accent); }
-  @media (max-width: 1180px) { #term .tright .route { display: none; } }
-  #term .screens { flex: 1; min-height: 0; position: relative; }
+  #term .screens { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 0 0 11px 11px; }
   #term .tscreen { position: absolute; inset: 6px 4px 4px 12px; }
   #term .tscreen[hidden] { display: none; }
   #term .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
@@ -430,7 +443,7 @@
   .next .row.opening.late .sub { white-space: normal; flex-wrap: wrap; }
   @media (prefers-reduced-motion: reduce) { .next .row.opening .spin { animation: none; } }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
-  /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래에선 카드 위 한 줄(.filters).
+  /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래(터미널 탭이 열려 있으면 1500px 아래)에선 카드 위 한 줄(.filters).
      켜 둔 워크스페이스의 세션만 대기 순서에 넣는다(excluded). 점·체크 색이 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: none; flex-wrap: wrap; gap: 6px; flex: none; }
   @media (max-width: 1240px) { .filters { display: flex; } }
@@ -675,10 +688,8 @@
       <div class="actions">
         <button class="hbtn" id="newBtn" type="button" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N·⌘N)">+ 새 세션</button>
         <button class="hbtn" id="resumeBtn" type="button" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume</button>
-        <button class="hbtn term-btn" id="termBtn" type="button" aria-pressed="false"
-          title="화면 아래에 터미널 패널을 열고 닫습니다(⌃`). 닫아도 셸은 끝나지 않고 계속 돕니다. 숫자는 실행 중인 셸 수입니다">터미널 <span class="cnt" id="termLive">0</span></button>
         <button class="hbtn" id="sideBtn" type="button" aria-pressed="false"
-          title="오른쪽 목록 아래에 Codex 사이드챗을 열고 닫습니다(⌃'). 클큐 서버가 띄운 Codex 와 대화합니다">Codex</button>
+          title="오른쪽 대기 순서 아래에 Codex 사이드챗을 열고 닫습니다(⌃'). 터미널 탭에서 누르면 대기 순서 탭으로 돌아와 엽니다. 클큐 서버가 띄운 Codex 와 대화합니다">Codex</button>
         <button class="hbtn icon" id="kbdHelp" type="button" aria-expanded="false" aria-controls="kbdPop" aria-label="단축키 보기"
           data-tip="단축키 보기 ⌃/" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg></button>
       </div>
@@ -692,14 +703,14 @@
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>G</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
-        <div><span>대기 순서와 그 아래 일시 정지에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
+        <div><span>대기 순서와 그 아래 일시 정지에서 고르기(터미널 탭에서는 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
         <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(앱으로 설치한 창에서만. Safari 로 설치했으면 ⇧ 없이)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
         <div><span>resume</span><kbd>⌃</kbd><kbd>R</kbd></div>
         <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
-        <div><span>터미널 패널 열고 닫기</span><kbd>⌃</kbd><kbd>`</kbd></div>
+        <div><span>대기 순서 · 터미널 탭 오가기</span><kbd>⌃</kbd><kbd>`</kbd></div>
         <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
         <div><span>Codex 사이드챗 열고 닫기</span><kbd>⌃</kbd><kbd>'</kbd></div>
         <div><span>이 단축키 안내 열고 닫기</span><kbd>⌃</kbd><kbd>/</kbd></div>
@@ -716,9 +727,13 @@
   </div>
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
-    <div class="usage" id="usage" hidden>
-      <button class="u-chip" id="usageChip" type="button" aria-describedby="usagePop"></button>
-      <div class="u-pop" id="usagePop" role="tooltip"><div class="u-box" id="usageBox"></div></div>
+    <div class="rhead" role="tablist" aria-label="오른쪽 열 보기">
+      <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서와 Codex 사이드챗을 봅니다(⌃` 로 터미널과 오갑니다). 셸은 끝나지 않고 계속 돕니다">대기 순서</button>
+      <button class="hbtn" id="tabTerm" type="button" role="tab" aria-selected="false">터미널</button>
+      <div class="usage" id="usage" hidden>
+        <button class="u-chip" id="usageChip" type="button" aria-describedby="usagePop"></button>
+        <div class="u-pop" id="usagePop" role="tooltip"><div class="u-box" id="usageBox"></div></div>
+      </div>
     </div>
     <aside class="next" id="next"></aside>
     <div class="flash" id="flash" role="status"></div>
@@ -729,22 +744,20 @@
       <!-- 글 칸마다 붙인 writingsuggestions·autocorrect 는 macOS 가 이어질 글을 제안하거나 친 글을 고치지 않게 한다(Safari 18 이상). -->
       <div class="s-in"><textarea id="sideInput" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
     </section>
+    <section id="term" hidden aria-label="터미널">
+      <div class="grip" id="termGrip" title="끌어서 터미널 폭을 바꿉니다. 두 번 누르면 80열 폭으로 돌아갑니다"></div>
+      <div class="tbar">
+        <div class="tabs" id="termTabs"></div>
+        <button class="newtab" type="button" id="termNew" title="지금 세션 카드에 띄운 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 띄운 세션이 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
+        <div class="tright">
+          <span class="note" id="termNote"></span>
+          <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 폭을 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
+        </div>
+      </div>
+      <div class="screens" id="termScreens"><div class="empty" id="termEmpty">열린 셸이 없습니다 — 「+ 새 셸」이나 ⌃⇧` 로 엽니다</div></div>
+    </section>
   </div>
 </div>
-<section id="term" hidden aria-label="터미널 패널">
-  <div class="grip" id="termGrip" title="끌어서 터미널 높이를 바꿉니다"></div>
-  <div class="tbar">
-    <div class="tabs" id="termTabs"></div>
-    <button class="newtab" type="button" id="termNew" title="지금 세션 카드에 띄운 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 띄운 세션이 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
-    <div class="tright">
-      <span class="note" id="termNote"></span>
-      <span class="route" title="터미널에 포커스가 있으면 Esc·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/ 도 셸로 갑니다. ⌃1–9 는 셸 탭을 고르고, ⌃`·⌃⇧`·⌃'·⌘N·⌘⇧[·⌘⇧]·⌘⇧T 도 클큐가 받습니다">키 입력이 셸로 갑니다 (Esc·⌃Q 포함)</span>
-      <span class="size" id="termSize" title="셸에 알린 창 크기(열 × 줄)입니다. 높이를 끌거나 창 크기를 바꾸면 다시 알립니다"></span>
-      <button class="hide" type="button" id="termHide" title="패널만 내립니다. 셸은 끝나지 않고 계속 돕니다">패널 내리기 ⌃`</button>
-    </div>
-  </div>
-  <div class="screens" id="termScreens"><div class="empty" id="termEmpty">열린 셸이 없습니다 — 「+ 새 셸」이나 ⌃⇧` 로 엽니다</div></div>
-</section>
 <script>
 const TOKEN = "__QUEUE_TOKEN__";
 const POLL_MS = 2000;
@@ -976,7 +989,7 @@ function selectRow(it, reason = "click") {
 }
 
 // Ctrl+1–8 은 대기 순서에 일시 정지 목록을 이은 순서로 1–8 번째 줄, Ctrl+9 는 마지막 줄(작업 현황 보기에서는 답변 대기 보기로 돌아오기만 한다). 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
-// 터미널 패널이 열려 있으면 ⌃1–9 는 셸 탭을 고른다(터미널 쪽 처리).
+// 터미널 탭이 열려 있으면 ⌃1–9 는 셸 탭을 고른다(터미널 쪽 처리).
 document.addEventListener("keydown", (e) => {
   if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen() || termOpenNow()) return;
   const m = /^Digit([1-9])$/.exec(e.code);
@@ -2125,7 +2138,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ⌃B — 보기 바꾸기(답변 대기 ↔ 작업 현황). 터미널에 포커스가 있으면 이 키는 셸로 간다(readline 의 한 글자 뒤로,
-// tmux 의 접두 키) — 터미널 패널이 키를 여기로 넘기지 않는다(termEl 의 stopPropagation).
+// tmux 의 접두 키) — 터미널이 키를 여기로 넘기지 않는다(termEl 의 stopPropagation).
 document.addEventListener("keydown", (e) => {
   if (e.code !== "KeyB" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
@@ -3309,14 +3322,12 @@ function fillOwned(frontEl, it) {
 plog("page_load", { url: location.pathname });
 poll();
 
-// ── 터미널 패널 ───────────────────────────────────────────────
-// 화면 아래 패널에 서버가 띄운 셸(server.py 의 Shell)을 xterm.js 로 그린다. 패널을 내려도 셸은 계속 돌고,
+// ── 터미널 탭 ───────────────────────────────────────────────
+// 오른쪽 열의 「터미널」 탭에 서버가 띄운 셸(server.py 의 Shell)을 xterm.js 로 그린다. 대기 순서 탭으로 돌아가도 셸은 계속 돌고,
 // 셸을 끝내는 것은 탭의 × 뿐이다. 새로고침하면 서버에 남은 셸을 다시 찾아 남은 출력부터 다시 그린다.
-// 터미널에 포커스가 있으면 키 입력은 모두 셸로 가고, 클큐는 ⌃`(패널 열기·닫기)와 ⌃⇧`(새 셸)만 받는다.
+// 터미널에 포커스가 있으면 키 입력은 모두 셸로 가고, 클큐는 ⌃`(대기 순서 탭과 오가기)와 ⌃⇧`(새 셸)만 받는다.
 const TERM_OPEN_KEY = "claude-queue:term-open";
-const TERM_HEIGHT_KEY = "claude-queue:term-height";
-const TERM_MIN_H = 140;
-const TERM_KEEP_ABOVE = 260;  // 패널 위 작업대에 남기는 최소 높이
+const TERM_WIDTH_KEY = "claude-queue:term-width";
 const TERM_THEME = {
   background: "#0f0f0e", foreground: "#dcdad3", cursor: "#dcdad3", cursorAccent: "#0f0f0e",
   selectionBackground: "#3a4a6b", black: "#1e1e1c", brightBlack: "#6b6963",
@@ -3324,7 +3335,8 @@ const TERM_THEME = {
 const termEl = document.getElementById("term");
 const termTabs = document.getElementById("termTabs");
 const termScreens = document.getElementById("termScreens");
-const termBtn = document.getElementById("termBtn");
+const tabList = document.getElementById("tabList");
+const tabTerm = document.getElementById("tabTerm");
 const shells = new Map();  // 셸 id → { id, cwd, alive, exitCode, el, xterm, fit, tab, pos, outbox, sending }
 let activeShell = null;
 
@@ -3337,10 +3349,11 @@ function termNote(text) {
 function termOpenNow() {
   return !termEl.hidden;
 }
-function updateTermButton() {
+function updateTermTab() {
   const n = [...shells.values()].filter((sh) => sh.alive).length;
-  document.getElementById("termLive").textContent = String(n);
-  termBtn.setAttribute("aria-pressed", String(termOpenNow()));
+  tabTerm.title = `터미널을 봅니다(⌃\` 로 대기 순서와 오갑니다). 실행 중인 셸 ${n}개`;
+  tabList.setAttribute("aria-selected", String(!termOpenNow()));
+  tabTerm.setAttribute("aria-selected", String(termOpenNow()));
   document.getElementById("termEmpty").hidden = shells.size > 0;
 }
 function updateTermSize() {
@@ -3388,7 +3401,7 @@ function addShell(info) {
   xterm.textarea?.addEventListener("blur", () => termEl.classList.remove("focused"));
   shells.set(sh.id, sh);
   termTabs.append(tab);
-  updateTermButton();
+  updateTermTab();
   void streamShell(sh);
   return sh;
 }
@@ -3466,7 +3479,7 @@ function markEnded(sh, code, why) {
   const tail = why || `셸이 끝났습니다${code == null ? "" : ` (exit ${code})`}`;
   sh.xterm.write(`\r\n\x1b[2m[${tail} — 탭의 × 로 닫습니다]\x1b[0m\r\n`);
   labelTab(sh);
-  updateTermButton();
+  updateTermTab();
 }
 
 function showShell(sh, focus) {
@@ -3509,27 +3522,30 @@ async function closeShell(sh) {
     const nextSh = [...shells.values()].find((x) => x.tab === next);
     if (nextSh) showShell(nextSh, true);
   }
-  updateTermButton();
+  updateTermTab();
   updateTermSize();
 }
 
 function setTermOpen(open, { fresh = false } = {}) {
   termEl.hidden = !open;
+  document.querySelector(".rcol").classList.toggle("show-term", open);
+  updateSideButton();
   saveJson(TERM_OPEN_KEY, open);
-  updateTermButton();
+  updateTermTab();
   if (open) {
     if (fresh || shells.size === 0) void newShell();
     else showShell(activeShell || [...shells.values()][0], true);
   } else {
     termEl.classList.remove("focused");
+    void sidePoll();
     document.querySelector("#front textarea:not(:disabled)")?.focus();
   }
 }
 
-// ⌃` 패널 열기·닫기, ⌃⇧` 새 셸 — 키 위치(e.code)로 봐 한글 입력 상태(₩)에서도 된다.
+// ⌃` 대기 순서·터미널 탭 오가기, ⌃⇧` 새 셸 — 키 위치(e.code)로 봐 한글 입력 상태(₩)에서도 된다.
 // 캡처 단계에서 받아 터미널에 포커스가 있어도 셸보다 먼저 받는다.
-// ⌃D·⌘D 도 ⌃` 처럼 패널을 열고 닫는다 — 단축키 안내·README 에는 싣지 않는 손에 익은 키다(⌘D 는 브라우저의 북마크 추가 대신).
-// 터미널에 포커스가 있을 때도 ⌃D 를 셸로 보내지 않는다 — 패널을 닫으려다 셸에 입력 끝(EOF)이 가서 셸이 끝나지 않게 한다.
+// ⌃D·⌘D 도 ⌃` 처럼 두 탭을 오간다 — 단축키 안내·README 에는 싣지 않는 손에 익은 키다(⌘D 는 브라우저의 북마크 추가 대신).
+// 터미널에 포커스가 있을 때도 ⌃D 를 셸로 보내지 않는다 — 탭을 바꾸려다 셸에 입력 끝(EOF)이 가서 셸이 끝나지 않게 한다.
 document.addEventListener("keydown", (e) => {
   const toggleD = e.code === "KeyD" && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey;
   if (!toggleD && (e.code !== "Backquote" || !e.ctrlKey || e.metaKey || e.altKey)) return;
@@ -3539,7 +3555,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.shiftKey) setTermOpen(true, { fresh: termOpenNow() || shells.size === 0 });
   else setTermOpen(!termOpenNow());
 }, true);
-// ⌃1–8 은 1–8 번째 셸 탭, ⌃9 는 마지막 탭 — 터미널 패널이 열려 있을 때만. 캡처 단계에서 받아 터미널·사이드챗에
+// ⌃1–8 은 1–8 번째 셸 탭, ⌃9 는 마지막 탭 — 터미널 탭이 열려 있을 때만. 캡처 단계에서 받아 터미널·사이드챗에
 // 포커스가 있어도 먼저 받는다. 고른 셸로 포커스를 옮긴다.
 document.addEventListener("keydown", (e) => {
   if (!termOpenNow() || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
@@ -3555,8 +3571,8 @@ document.addEventListener("keydown", (e) => {
 }, true);
 // 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃'·⌘N·⌘⇧[·⌘⇧]·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
-termBtn.addEventListener("click", () => setTermOpen(!termOpenNow()));
-document.getElementById("termHide").addEventListener("click", () => setTermOpen(false));
+tabList.addEventListener("click", () => setTermOpen(false));
+tabTerm.addEventListener("click", () => setTermOpen(true));
 document.getElementById("termNew").addEventListener("click", () => void newShell());
 window.addEventListener("resize", fitActive);
 
@@ -3573,13 +3589,18 @@ let side = null;          // 서버가 준 상태 {threadId, status, error, mode
 let sideDrawn = "";
 let sideTimer = 0;
 
+// 사이드챗은 대기 순서 탭에 있어, 터미널 탭에서는 열어 두었어도 보이지 않는다 — 그때는 닫힌 것으로 본다.
 function sideOpenNow() {
-  return !sideEl.hidden;
+  return !sideEl.hidden && !termOpenNow();
+}
+function updateSideButton() {
+  document.getElementById("sideBtn").setAttribute("aria-pressed", String(sideOpenNow()));
 }
 function setSideOpen(open) {
+  if (open && termOpenNow()) setTermOpen(false);
   sideEl.hidden = !open;
   saveJson(SIDE_OPEN_KEY, open);
-  document.getElementById("sideBtn").setAttribute("aria-pressed", String(open));
+  updateSideButton();
   if (!open) return;
   void sidePoll();
   sideInput.focus();
@@ -3733,37 +3754,52 @@ function applySideHeight(h) {
 
 if (loadJson(SIDE_OPEN_KEY, true) === true) {
   sideEl.hidden = false;
-  document.getElementById("sideBtn").setAttribute("aria-pressed", "true");
+  updateSideButton();
   void sidePoll();
 }
 
 
-// 높이 — 위 가장자리를 끌어 바꾸고 브라우저에 기억한다.
-function setTermHeight(h) {
-  const max = Math.max(TERM_MIN_H, window.innerHeight - TERM_KEEP_ABOVE);
-  const v = Math.round(Math.min(max, Math.max(TERM_MIN_H, h)));
-  document.documentElement.style.setProperty("--term-h", `${v}px`);
-  return v;
+// 폭 — 왼쪽 가장자리를 끌어 바꾸고 브라우저에 기억한다. 창에 맞춰 줄이는 것은 CSS(--term-w 의 clamp)가 한다.
+function setTermWidth(w) {
+  const root = document.documentElement.style;
+  if (w == null) root.removeProperty("--term-w");
+  else root.setProperty("--term-w", `${w}px`);
 }
 {
-  const saved = loadJson(TERM_HEIGHT_KEY, null);
-  if (typeof saved === "number") setTermHeight(saved);
+  const saved = loadJson(TERM_WIDTH_KEY, null);
+  if (typeof saved === "number") setTermWidth(saved);
   const grip = document.getElementById("termGrip");
   grip.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     grip.setPointerCapture(e.pointerId);
     grip.classList.add("dragging");
-    let h = termEl.offsetHeight;
-    const move = (ev) => { h = setTermHeight(window.innerHeight - ev.clientY); fitActive(); };
+    const startX = e.clientX;
+    const startW = termEl.offsetWidth;
+    let moved = false;
+    const move = (ev) => {
+      if (ev.clientX === startX && !moved) return;
+      moved = true;
+      setTermWidth(Math.round(startW + startX - ev.clientX));
+      fitActive();
+    };
     const up = () => {
       grip.classList.remove("dragging");
       grip.removeEventListener("pointermove", move);
       grip.removeEventListener("pointerup", up);
-      saveJson(TERM_HEIGHT_KEY, h);
+      if (moved) {
+        // 끈 값이 한계를 넘었으면 실제로 잡힌 폭을 기억한다.
+        setTermWidth(termEl.offsetWidth);
+        saveJson(TERM_WIDTH_KEY, termEl.offsetWidth);
+      }
       fitActive();
     };
     grip.addEventListener("pointermove", move);
     grip.addEventListener("pointerup", up);
+  });
+  grip.addEventListener("dblclick", () => {
+    setTermWidth(null);
+    saveJson(TERM_WIDTH_KEY, null);
+    fitActive();
   });
 }
 
@@ -3805,7 +3841,7 @@ function setReplyHeight(px) {
   });
 }
 
-// 처음 열 때 — 서버에 남은 셸을 다시 붙이고, 지난번에 패널을 열어 두었으면 다시 연다.
+// 처음 열 때 — 서버에 남은 셸을 다시 붙이고, 지난번에 터미널 탭을 열어 두었으면 다시 연다.
 (async () => {
   try {
     const { shells: list } = await api("/api/term/list");

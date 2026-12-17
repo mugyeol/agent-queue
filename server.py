@@ -14,7 +14,7 @@ Orca CLI 를 그대로 부른다.
 - 새 세션 orca agent launch --agent claude(launch) · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
 - 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
-- 터미널 페이지 아래 터미널 패널은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 흘려보내고, 키 입력·창 크기는
+- 터미널 페이지 오른쪽 「터미널」 탭은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 새로 생길 때마다 보내고, 키 입력·창 크기는
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
 - 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
@@ -1477,12 +1477,14 @@ side_chat = CodexSide()
 
 # ── 터미널 ─────────────────────────────────────────────────────
 # 페이지 오른쪽 「터미널」 탭의 셸. pty 로 띄운 셸 하나가 Shell 하나다. 읽는 스레드가 출력을 buf 에 쌓고,
-# /api/term/stream 이 그 출력을 페이지로 흘려보낸다. 페이지를 새로고침해도 셸은 살아 있고, 페이지는
+# /api/term/stream 이 새 출력이 생길 때마다 그만큼 페이지로 보낸다. 페이지를 새로고침해도 셸은 살아 있고, 페이지는
 # /api/term/list 로 셸들을 다시 찾아 buf 에 남은 출력부터 다시 그린다.
 # 서버가 꺼지면 pty 의 서버 쪽 끝이 닫혀 셸이 SIGHUP 을 받고 끝난다.
 TERM_BUFFER_BYTES = 512 * 1024  # 셸마다 남겨 두는 최근 출력 — 새로고침 뒤 다시 그릴 분량
 TERM_MAX_SHELLS = 8
-TERM_STREAM_WAIT_S = 15  # 출력이 없을 때 스트림이 한 번씩 깨어나는 주기
+TERM_STREAM_WAIT_S = 15  # 출력이 없을 때 빈 응답을 보내기까지 기다리는 시간
+TERM_GATHER_S = 0.003  # 출력이 이만큼 끊기면 보낸다 — 화면을 통째로 그리는 출력을 잘게 나눠 보내지 않는다
+TERM_GATHER_MAX_S = 0.03  # 출력이 끊이지 않아도 이만큼 모으면 보낸다
 VENDOR_DIR = Path(__file__).with_name("vendor")
 VENDOR_TYPES = {
     "marked.min.js": "text/javascript; charset=utf-8",
@@ -1502,7 +1504,6 @@ class Shell:
         self.alive = True
         self.exit_code: int | None = None
         self.cols, self.rows = cols, rows  # 마지막으로 맞춘 창 크기 — 새로고침한 페이지가 이 폭으로 출력을 다시 그린다
-        self.stream_gen = 0  # 새 스트림이 열리면 늘린다 — 앞서 열린 스트림은 이 값이 바뀐 것을 보고 끝난다
         self.cond = threading.Condition()
         shell = os.environ.get("SHELL") or "/bin/zsh"
         env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor")
@@ -1852,34 +1853,33 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def _term_stream(self, sh: Shell, pos: int) -> None:
-        """셸 출력을 pos 번째 바이트부터 끊지 않고 흘려보낸다. 셸이 끝나면 응답을 닫는다.
+        """셸 출력을 pos 번째 바이트부터 지금까지 쌓인 만큼 보내고 응답을 끝낸다. 새 출력이 없으면 생길 때까지 기다린다.
 
+        응답을 열어 둔 채 흘려보내지 않는다 — Safari(WebKit)는 응답이 이어지는 동안 마지막 조각을 다음 출력이 올 때까지
+        페이지에 넘기지 않아, 화면 끝부분이 그려지지 않았다. 페이지는 받은 자리부터 곧바로 다시 요청한다.
         pos 가 이미 buf 에서 밀려난 자리면 남은 첫 바이트부터 보내고, 실제로 시작한 자리를 X-Term-From 에 적는다.
-        페이지는 받은 바이트 수를 세어 두었다가 끊기면 그 자리(from)부터 다시 연다.
         """
         with sh.cond:
             pos = min(max(pos, sh.start), sh.end)
-            end = sh.end  # 페이지는 여기까지를 다시 그리는 출력으로 보고, 그동안 xterm 의 자동 답을 셸로 보내지 않는다
+            end = sh.end  # 요청한 순간 이미 쌓여 있던 출력의 끝. 페이지가 처음 붙을 때 여기까지를 다시 그리는 출력으로 본다
+            if pos >= end and sh.alive:
+                sh.cond.wait_for(lambda: sh.end > pos or not sh.alive, TERM_STREAM_WAIT_S)
+                deadline = time.monotonic() + TERM_GATHER_MAX_S
+                while sh.alive and time.monotonic() < deadline:
+                    seen = sh.end
+                    if seen == pos or not sh.cond.wait_for(lambda: sh.end > seen or not sh.alive, TERM_GATHER_S):
+                        break
+            pos = max(pos, sh.start)
+            chunk = bytes(sh.buf[pos - sh.start:])
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(chunk)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Term-From", str(pos))
         self.send_header("X-Term-End", str(end))
         self.end_headers()
         try:
-            while True:
-                with sh.cond:
-                    while pos >= sh.end and sh.alive:
-                        sh.cond.wait(TERM_STREAM_WAIT_S)
-                    pos = max(pos, sh.start)
-                    chunk = bytes(sh.buf[pos - sh.start:])
-                    pos = sh.end
-                    alive = sh.alive
-                if chunk:
-                    self.wfile.write(chunk)
-                    self.wfile.flush()
-                if not alive:
-                    return
+            self.wfile.write(chunk)
         except (BrokenPipeError, ConnectionResetError):
             return
 

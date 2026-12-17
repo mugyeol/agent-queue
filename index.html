@@ -3440,38 +3440,37 @@ function sendInput(sh, data) {
   })();
 }
 
-// 출력 — 받은 바이트 수(pos)를 세어 두었다가 끊기면 그 자리부터 다시 연다. 셸이 끝나면 서버가 응답을 닫는다.
+// 출력 — 서버는 새 출력이 생길 때까지 기다렸다가 그만큼 보내고 응답을 끝낸다. 받은 바이트 수(pos)를 세어 그 자리부터 곧바로 다시 요청한다.
+// 빈 응답(한동안 출력이 없거나 셸이 끝남)이거나 요청이 실패하면 셸이 살아 있는지 본다.
 async function streamShell(sh) {
+  let attach = true;  // 처음 붙거나 끊겼다 다시 붙는 요청인지
   while (sh.alive && shells.has(sh.id)) {
+    let failed = false;
     try {
       const res = await fetch(`/api/term/stream?id=${sh.id}&from=${sh.pos}`, { headers: { "X-Queue-Token": TOKEN } });
-      if (res.ok) {
-        sh.pos = Number(res.headers.get("X-Term-From") ?? sh.pos);
-        // 연결한 순간 서버에 이미 쌓여 있던 출력(X-Term-End 까지)은 다시 그리는 것이다 — 다 해석할 때까지 답을 막는다.
-        const replayEnd = Number(res.headers.get("X-Term-End") ?? sh.pos);
-        let parsed = sh.pos;
-        sh.replaying = parsed < replayEnd;
-        const reader = res.body.getReader();
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          sh.pos += value.length;
-          const upto = sh.pos;
-          sh.xterm.write(value, () => {
-            parsed = upto;
-            if (parsed >= replayEnd) sh.replaying = false;
-          });
-        }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const from = Number(res.headers.get("X-Term-From") ?? sh.pos);
+      const data = new Uint8Array(await res.arrayBuffer());
+      // 붙는 순간 서버에 이미 쌓여 있던 출력(X-Term-End 까지)은 다시 그리는 것이다 — 다 해석할 때까지 답을 막는다.
+      sh.replaying = attach && from < Number(res.headers.get("X-Term-End") ?? from);
+      attach = false;
+      sh.pos = from + data.length;
+      if (data.length) {
+        await new Promise((r) => sh.xterm.write(data, r));
         sh.replaying = false;
+        continue;
       }
-    } catch {}
+      sh.replaying = false;
+    } catch {
+      failed = attach = true;
+    }
     if (!shells.has(sh.id)) return;
     try {
       const cur = (await api("/api/term/list")).shells.find((x) => x.id === sh.id);
       if (!cur) return markEnded(sh, null, "서버에 이 셸이 없습니다 — 서버가 다시 켜졌을 수 있습니다");
       if (!cur.alive) return markEnded(sh, cur.exitCode);
     } catch {}
-    await new Promise((r) => setTimeout(r, 1000));
+    if (failed) await new Promise((r) => setTimeout(r, 1000));
   }
 }
 function markEnded(sh, code, why) {

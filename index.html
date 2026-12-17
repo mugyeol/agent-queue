@@ -98,7 +98,7 @@
     header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
     .actions { margin-left: 0; width: 100%; overflow-x: auto; }
   }
-  /* 오른쪽 열 머리(.rhead) — 대기 순서·터미널 탭과 Claude·Codex 사용률. 머리 줄과 같은 높이고, 오른쪽 끝에 맞춰 열이 넓어져도 탭 자리가 움직이지 않는다.
+  /* 오른쪽 열 머리(.rhead) — 대기 순서·터미널 탭과 Claude·Codex 사용률. 머리 줄과 같은 높이다.
      사용률은 마우스를 올리거나 키보드 포커스가 오면 자세한 창(.u-pop)이 아래로 열린다. */
   .rcol { position: relative; }
   .rhead { position: absolute; top: 0; right: 0; z-index: 15; height: calc(var(--head-h) - 8px); display: flex; align-items: center; gap: 6px; }
@@ -285,18 +285,19 @@
   .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
-  /* ── 터미널 ── 오른쪽 열의 「터미널」 탭. 열려 있으면(.show-term) 대기 순서와 사이드챗 자리를 통째로 쓰고 열이 80열 폭(660px)으로 넓어진다.
-     왼쪽 가장자리를 끌어 폭(--term-w)을 바꾼다. 가운데 카드에 480px, 왼쪽 목록에 180px 은 남긴다. 테마와 상관없이 어둡게 그린다. */
+  /* ── 터미널 ── 오른쪽 열의 「터미널」 탭. 열려 있으면(.show-term) 대기 순서와 사이드챗 자리를 통째로 쓴다. 테마와 상관없이 어둡게 그린다.
+     열 폭은 어느 탭이든 같다 — 탭을 바꿔도 가운데 카드와 왼쪽 목록이 움직이지 않는다. 터미널 왼쪽 가장자리를 끌어
+     폭(--term-w)을 정하면(.term-sized) 두 탭에 함께 적용한다. 가운데 카드에 480px, 왼쪽 목록에 180px 은 남긴다. */
   .rcol.show-term { max-width: none; }
   .rcol.show-term > :is(.next, .s-grip, #side) { display: none; }
-  .page:has(.show-term) { grid-template-columns: minmax(180px, 1fr) minmax(0, 920px) clamp(300px, var(--term-w, 660px), 100vw - 732px); }
+  .page.term-sized { grid-template-columns: minmax(180px, 1fr) minmax(0, 920px) clamp(280px, var(--term-w), 100vw - 732px); }
   @media (max-width: 1500px) {
-    .page:has(.show-term) { grid-template-columns: minmax(0, 1fr) clamp(300px, var(--term-w, 660px), 100vw - 532px); }
-    .page:has(.show-term) > .spacer { display: none; }
-    .page:has(.show-term) .filters { display: flex; }
+    .page.term-sized { grid-template-columns: minmax(0, 1fr) clamp(280px, var(--term-w), 100vw - 532px); }
+    .page.term-sized > .spacer { display: none; }
+    .page.term-sized .filters { display: flex; }
   }
   @media (max-width: 760px) {
-    .page:has(.show-term) { grid-template-columns: minmax(0, 1fr); }
+    .page.term-sized { grid-template-columns: minmax(0, 1fr); }
     .rcol.show-term #term { flex: none; height: 60vh; }
     #term .grip { display: none; }
   }
@@ -443,7 +444,7 @@
   .next .row.opening.late .sub { white-space: normal; flex-wrap: wrap; }
   @media (prefers-reduced-motion: reduce) { .next .row.opening .spin { animation: none; } }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
-  /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래(터미널 탭이 열려 있으면 1500px 아래)에선 카드 위 한 줄(.filters).
+  /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래(터미널 폭을 끌어 정했으면 1500px 아래)에선 카드 위 한 줄(.filters).
      켜 둔 워크스페이스의 세션만 대기 순서에 넣는다(excluded). 점·체크 색이 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: none; flex-wrap: wrap; gap: 6px; flex: none; }
   @media (max-width: 1240px) { .filters { display: flex; } }
@@ -745,7 +746,7 @@
       <div class="s-in"><textarea id="sideInput" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
     </section>
     <section id="term" hidden aria-label="터미널">
-      <div class="grip" id="termGrip" title="끌어서 터미널 폭을 바꿉니다. 두 번 누르면 80열 폭으로 돌아갑니다"></div>
+      <div class="grip" id="termGrip" title="끌어서 터미널 폭을 바꿉니다. 두 번 누르면 기본 폭으로 돌아갑니다"></div>
       <div class="tbar">
         <div class="tabs" id="termTabs"></div>
         <button class="newtab" type="button" id="termNew" title="지금 세션 카드에 띄운 세션의 폴더에서 새 셸을 엽니다(⌃⇧`). 띄운 세션이 없으면 홈 폴더에서 엽니다">+ 새 셸</button>
@@ -3327,7 +3328,7 @@ poll();
 // 셸을 끝내는 것은 탭의 × 뿐이다. 새로고침하면 서버에 남은 셸을 다시 찾아 남은 출력부터 다시 그린다.
 // 터미널에 포커스가 있으면 키 입력은 모두 셸로 가고, 클큐는 ⌃`(대기 순서 탭과 오가기)와 ⌃⇧`(새 셸)만 받는다.
 const TERM_OPEN_KEY = "claude-queue:term-open";
-const TERM_WIDTH_KEY = "claude-queue:term-width";
+const TERM_WIDTH_KEY = "claude-queue:term-col-width";
 const TERM_THEME = {
   background: "#0f0f0e", foreground: "#dcdad3", cursor: "#dcdad3", cursorAccent: "#0f0f0e",
   selectionBackground: "#3a4a6b", black: "#1e1e1c", brightBlack: "#6b6963",
@@ -3759,9 +3760,11 @@ if (loadJson(SIDE_OPEN_KEY, true) === true) {
 }
 
 
-// 폭 — 왼쪽 가장자리를 끌어 바꾸고 브라우저에 기억한다. 창에 맞춰 줄이는 것은 CSS(--term-w 의 clamp)가 한다.
+// 폭 — 왼쪽 가장자리를 끌어 바꾸고 브라우저에 기억한다. 대기 순서 탭에도 같은 폭을 써서 탭을 바꿔도 카드가 움직이지 않는다.
+// 창에 맞춰 줄이는 것은 CSS(.term-sized 의 clamp)가 한다.
 function setTermWidth(w) {
   const root = document.documentElement.style;
+  document.querySelector(".page").classList.toggle("term-sized", w != null);
   if (w == null) root.removeProperty("--term-w");
   else root.setProperty("--term-w", `${w}px`);
 }

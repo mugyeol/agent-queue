@@ -703,7 +703,7 @@
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>G</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
-        <div><span>대기 순서와 그 아래 일시 정지에서 고르기(터미널 탭에서는 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
+        <div><span>대기 순서와 그 아래 일시 정지에서 고르기</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
         <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(앱으로 설치한 창에서만. Safari 로 설치했으면 ⇧ 없이)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div class="kh">창과 패널</div>
@@ -711,6 +711,7 @@
         <div><span>resume</span><kbd>⌃</kbd><kbd>R</kbd></div>
         <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
         <div><span>터미널 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>`</kbd></div>
+        <div><span>앞 셸 탭 · 뒤 셸 탭(터미널에 커서가 있을 때)</span><kbd>⌘</kbd><kbd>[ · ]</kbd></div>
         <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
         <div><span>Codex 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>'</kbd></div>
         <div><span>이 단축키 안내 열고 닫기</span><kbd>⌃</kbd><kbd>/</kbd></div>
@@ -985,29 +986,29 @@ function selectRow(it, reason = "click") {
 }
 
 // Ctrl+1–8 은 대기 순서에 일시 정지 목록을 이은 순서로 1–8 번째 줄, Ctrl+9 는 마지막 줄(작업 현황 보기에서는 답변 대기 보기로 돌아오기만 한다). 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
-// 터미널 탭이 열려 있으면 ⌃1–9 는 셸 탭을 고른다(터미널 쪽 처리).
+// 오른쪽에 어느 탭이 열려 있어도 같다. 캡처 단계에서 받아 터미널에 포커스가 있어도 셸보다 먼저 받고, 그때 포커스는 터미널에 그대로 둔다.
 document.addEventListener("keydown", (e) => {
-  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen() || termOpenNow()) return;
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   const m = /^Digit([1-9])$/.exec(e.code);
   if (!m) return;
+  e.preventDefault();
+  e.stopPropagation();
   // 작업 현황 보기에서는 줄을 고르지 않고 답변 대기 보기로만 돌아온다 — 보던 카드를 그대로 둔다.
   if (view !== "queue") {
-    e.preventDefault();
     setView("queue");
     return;
   }
-  if (!rowOrder.length) return;
-  e.preventDefault();
   const k = Number(m[1]);
   const entry = k === 9 ? rowOrder[rowOrder.length - 1] : rowOrder[k - 1];
   if (entry) selectRow(entry.it, `shortcut_ctrl_${k}`);
-});
+}, true);
 
 // ⌘⇧[ · ⌘⇧] — 대기 순서에 일시 정지 목록을 이은 순서에서 앞 줄·뒤 줄로 옮긴다. 끝에서는 반대쪽 끝으로 돈다.
 // 지금 카드가 목록에 없으면 ⌘⇧] 는 첫 줄, ⌘⇧[ 는 마지막 줄을 고른다. 작업 현황 보기에서는 ⌃1–9 처럼 답변 대기 보기로 돌아오기만 한다.
 // 셸이 쓰지 않는 키라 캡처 단계에서 받아 터미널·Codex 에 포커스가 있어도 먹는다.
 // 일반 탭에서는 브라우저가 이 키로 탭을 옮긴다. Safari Dock 앱은 ⌘⇧[ · ⌘⇧] 를 페이지에 넘기지 않아(Safari 27.2 에서 확인)
 // 앱으로 설치한 창에서는 ⌘[ · ⌘] 도 받는다. 일반 탭의 ⌘[ · ⌘] 는 브라우저의 뒤로·앞으로로 남긴다.
+// 터미널에 포커스가 있으면 ⌘[ · ⌘] 는 셸 탭을 옮긴다(터미널 쪽 처리).
 // 앱 창은 「일반 탭이 아닌 창」으로 가린다 — Safari Dock 앱의 display-mode 는 standalone 이 아니라 minimal-ui 다.
 const browserTab = matchMedia("(display-mode: browser)");
 // ⌘⇧R 은 앱으로 설치한 창에서 새로고침이다. Safari Dock 앱은 이 키로 읽기 도구(Show Reader)를 열어, 앱의 메뉴 단축키를
@@ -1020,7 +1021,7 @@ document.addEventListener("keydown", (e) => {
 }, true);
 document.addEventListener("keydown", (e) => {
   const step = { BracketLeft: -1, BracketRight: 1 }[e.code];
-  if (!step || !e.metaKey || e.ctrlKey || e.altKey || (!e.shiftKey && browserTab.matches)) return;
+  if (!step || !e.metaKey || e.ctrlKey || e.altKey || (!e.shiftKey && (browserTab.matches || termHasFocus()))) return;
   e.preventDefault();
   e.stopPropagation();
   if (panelOpen()) return;
@@ -3569,21 +3570,18 @@ document.addEventListener("keydown", (e) => {
   if (!toggleD && e.shiftKey) setRightTab("term", { fresh: termOpenNow() || shells.size === 0 });
   else setRightTab(termOpenNow() ? "list" : "term");
 }, true);
-// ⌃1–8 은 1–8 번째 셸 탭, ⌃9 는 마지막 탭 — 터미널 탭이 열려 있을 때만. 캡처 단계에서 받아 터미널·Codex 에
-// 포커스가 있어도 먼저 받는다. 고른 셸로 포커스를 옮긴다.
+// ⌘[ · ⌘] 는 앞·뒤 셸 탭으로 옮긴다 — 터미널에 포커스가 있을 때만. 끝에서는 반대쪽 끝으로 돈다.
 document.addEventListener("keydown", (e) => {
-  if (!termOpenNow() || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
-  const m = /^Digit([1-9])$/.exec(e.code);
-  if (!m) return;
+  const step = { BracketLeft: -1, BracketRight: 1 }[e.code];
+  if (!step || !e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || panelOpen() || !termHasFocus()) return;
   e.preventDefault();
   e.stopPropagation();
   const tabs = [...termTabs.children];
-  const k = Number(m[1]);
-  const tab = k === 9 ? tabs.at(-1) : tabs[k - 1];
+  const tab = tabs[(tabs.indexOf(activeShell?.tab) + step + tabs.length) % tabs.length];
   const sh = [...shells.values()].find((x) => x.tab === tab);
-  if (sh) showShell(sh, true);
+  if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃'·⌘N·⌘⇧[·⌘⇧]·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃'·⌘N·⌘[·⌘]·⌘⇧[·⌘⇧]·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));

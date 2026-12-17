@@ -1476,7 +1476,7 @@ side_chat = CodexSide()
 
 
 # ── 터미널 ─────────────────────────────────────────────────────
-# 페이지 아래 터미널 패널의 셸. pty 로 띄운 셸 하나가 Shell 하나다. 읽는 스레드가 출력을 buf 에 쌓고,
+# 페이지 오른쪽 「터미널」 탭의 셸. pty 로 띄운 셸 하나가 Shell 하나다. 읽는 스레드가 출력을 buf 에 쌓고,
 # /api/term/stream 이 그 출력을 페이지로 흘려보낸다. 페이지를 새로고침해도 셸은 살아 있고, 페이지는
 # /api/term/list 로 셸들을 다시 찾아 buf 에 남은 출력부터 다시 그린다.
 # 서버가 꺼지면 pty 의 서버 쪽 끝이 닫혀 셸이 SIGHUP 을 받고 끝난다.
@@ -1506,6 +1506,7 @@ class Shell:
         self.cond = threading.Condition()
         shell = os.environ.get("SHELL") or "/bin/zsh"
         env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor")
+        env["CLAUDE_QUEUE_TERM"] = "1"  # ~/.zshrc 가 이 값을 보고 좁은 폭에 맞는 짧은 프롬프트를 쓴다
         env.setdefault("LANG", "en_US.UTF-8")
         env.pop("PYTHONSAFEPATH", None)
         self.pid, self.fd = pty.fork()

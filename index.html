@@ -491,9 +491,7 @@
   .ws-row.empty .ws-check, .ws-row.empty .ws-item { opacity: .45; }
   .ws-row.empty:hover .ws-item, .ws-row.empty:focus-within .ws-item { opacity: .8; }
   .ws-pill.empty { opacity: .45; }
-  /* 활성화한 워크스페이스는 고유 색을 입히고, 그동안 나머지는 흐리게 둔다. */
-  .focusing .ws-row:not(.focused) .ws-check, .focusing .ws-row:not(.focused) .ws-item, .focusing .ws-pill:not(.focused) { opacity: .45; }
-  .focusing .ws-row:not(.focused):hover .ws-item, .focusing .ws-row:not(.focused):focus-within .ws-item, .focusing .ws-pill:not(.focused):hover { opacity: .8; }
+  /* 활성화한 워크스페이스는 고유 색으로 강조한다. */
   .ws-row.focused, .ws-row.focused:hover, .ws-row.focused:focus-within { background: color-mix(in oklab, var(--ws) 20%, transparent); box-shadow: inset 0 0 0 1.5px var(--ws); }
   .ws-pill.focused, .ws-pill.focused:hover { opacity: 1; border-color: var(--ws); background: color-mix(in oklab, var(--ws) 20%, transparent); }
   .ws-row.focused .ws-item { color: var(--ink); }
@@ -1625,8 +1623,6 @@ function renderFilters(everyone) {
   const nav = document.getElementById("wsnav");
   pills.innerHTML = "";
   nav.innerHTML = "";
-  pills.classList.toggle("focusing", !!focusWs);
-  nav.classList.toggle("focusing", !!focusWs);
   const check = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>';
   for (const { w, on, top } of rows) {
     const focused = w.name === focusWs;

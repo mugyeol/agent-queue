@@ -2832,7 +2832,7 @@ function wireAttachments(frontEl, front, ta) {
 const VIEW_KEY = "claude-queue:view";
 const BOARD_KEY = "claude-queue:board";
 const MINE = "__mine";  // 「모아 보기」
-const COMMON = "common";  // 「익명 작업」 — 지시 줄 앞에 「- 」를 붙여 맡긴 작업이 모이는 보드
+const COMMON = "common";  // 「익명 작업」 — 「>>」로 시작해 맡긴 작업이 모이는 보드
 const ALL = "__all";    // 「전체 보드 합쳐 보기」 — 모든 보드의 작업을 칸반 하나로
 const SHOW_ENDED_KEY = "claude-queue:board-show-ended";
 let showEnded = loadJson(SHOW_ENDED_KEY, false) === true; // 합쳐 보기에 다 끝나고 3일 넘게 안 바뀐 보드도 넣을지

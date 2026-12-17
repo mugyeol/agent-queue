@@ -454,7 +454,7 @@
   @media (prefers-reduced-motion: reduce) { .next .row.opening .spin { animation: none; } }
   .next .none { font-size: 12.5px; color: var(--muted); padding: 2px 8px; }
   /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래(오른쪽 열 폭을 끌어 정했으면 1500px 아래)에선 카드 위 한 줄(.filters).
-     체크한 워크스페이스의 세션을 대기 순서에 넣고(excluded), 이름을 눌러 하나를 활성화하면 그 워크스페이스만 보인다(focusWs).
+     체크한 워크스페이스의 세션을 대기 순서에 넣고(excluded), 이름을 두 번 누르거나 ⌃클릭해 하나를 활성화하면 그 워크스페이스만 보인다(focusWs).
      점·체크 색이 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: none; flex-wrap: wrap; gap: 6px; flex: none; }
   @media (max-width: 1240px) { .filters { display: flex; } }
@@ -473,7 +473,7 @@
   .wsnav-h { width: 100%; max-width: 220px; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--muted);
     margin: 0 0 6px; padding-left: 10px; }
   #wsnav { width: 100%; max-width: 220px; display: flex; flex-direction: column; gap: 2px; }
-  /* 한 줄 = 켜고 끄는 체크 · 이름(그 워크스페이스만 보기) · 마우스를 올리면 나오는 resume·「+」(새 세션). */
+  /* 한 줄 = 켜고 끄는 체크 · 이름(맨 앞 세션 열기, 두 번 누르거나 ⌃클릭하면 그 워크스페이스만 보기) · 마우스를 올리면 나오는 resume·「+」(새 세션). */
   .ws-row { --ws: var(--muted); position: relative; display: flex; align-items: center; border-radius: 8px; }
   .ws-row:hover, .ws-row:focus-within { background: color-mix(in oklab, var(--ink) 6%, transparent); }
   .ws-check { flex: none; width: 15px; height: 15px; margin-left: 10px; padding: 0; border-radius: 4px; display: grid; place-items: center;
@@ -679,7 +679,7 @@
 <div id="toast" hidden role="status"><div class="tt"></div><div class="tp"></div></div>
 <div id="bgPop" hidden role="dialog" aria-label="백그라운드 작업"></div>
 <div class="page">
-  <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 대기 순서와 일시 정지에 그 워크스페이스의 세션만 보이고 맨 앞 세션이 세션 카드로 열립니다. 다시 누르면 체크한 워크스페이스가 모두 보입니다">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div>
+  <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션이 세션 카드로 열립니다. 두 번 누르거나 ⌃클릭하면 대기 순서와 일시 정지에 그 워크스페이스의 세션만 보이고, 한 번 더 그렇게 하면 체크한 워크스페이스가 모두 보입니다">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div>
     <div class="usage" id="usage" hidden>
       <button class="u-chip" id="usageChip" type="button" aria-describedby="usagePop"></button>
       <div class="u-pop" id="usagePop" role="tooltip"><div class="u-box" id="usageBox"></div></div>
@@ -811,7 +811,7 @@ const PURIFY = { ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto):|[^a-z]|[a-z+.-
 let currentId = null;
 // 지금 보는 범위(inScope) 밖의 세션이 카드에 떠 있다 — 카드로는 두되 대기 순서(오른쪽 목록)에는 넣지 않는다.
 let outsideId = null;
-// 활성화한 워크스페이스 — 이름을 눌러 잠깐 이 하나만 본다. 있으면 체크(excluded)보다 앞선다. 체크 상태는 건드리지 않는다.
+// 활성화한 워크스페이스 — 이름을 두 번 누르거나 ⌃클릭해 잠깐 이 하나만 본다. 있으면 체크(excluded)보다 앞선다. 체크 상태는 건드리지 않는다.
 // 새로고침해도 남고 창을 닫으면 풀리게 sessionStorage 에 둔다.
 const FOCUS_KEY = "claude-queue:focus-workspace";
 let focusWs = null;
@@ -1569,7 +1569,7 @@ function fillChoice(frontEl, front, ch) {
 }
 
 // 워크스페이스 고르기 — 넓은 화면은 왼쪽 열의 세로 목록(#wsnav), 1240px 아래는 카드 위 알약 줄(#filters).
-// 이름과 알약은 그 워크스페이스를 활성화하고(activateWorkspace), 체크(excluded)는 세로 목록에서만 바꾼다. 폴링마다 다시 만들면 포커스·마우스 올림이 풀리므로 보이는 값이 바뀔 때만 다시 만든다.
+// 이름과 알약은 맨 앞 세션을 열거나 그 워크스페이스를 활성화하고(bindWorkspaceName), 체크(excluded)는 세로 목록에서만 바꾼다. 폴링마다 다시 만들면 포커스·마우스 올림이 풀리므로 보이는 값이 바뀔 때만 다시 만든다.
 let wsSig = "";
 function wsTip(name, on) {
   return on ? `${name} 세션을 대기 순서에 넣는 중입니다. 누르면 뺍니다` : `${name} 세션을 대기 순서에서 뺐습니다. 누르면 다시 넣습니다`;
@@ -1595,7 +1595,7 @@ function toggleWorkspace(name) {
   plog("workspace_toggle", { workspace: name, on: !excluded.has(name) });
   render();
 }
-// 이름·알약을 눌렀다 — 그 워크스페이스 하나만 보고 맨 앞 세션을 카드로 연다. 이미 활성화한 이름이면 풀고 보던 카드는 둔다.
+// 이름·알약을 두 번 눌렀거나 ⌃클릭했다 — 그 워크스페이스 하나만 보고 맨 앞 세션을 카드로 연다. 이미 활성화한 이름이면 풀고 보던 카드는 둔다.
 function activateWorkspace(w) {
   if (focusWs === w.name) {
     setFocusWs(null);
@@ -1609,6 +1609,26 @@ function activateWorkspace(w) {
   }
   setFocusWs(w.name);
   selectRow(top, "workspace_name");
+}
+// 이름·알약을 한 번 눌렀다 — 맨 앞 세션만 카드로 연다. 대기 순서에 보이는 범위는 그대로 둔다.
+function openTopSession(w) {
+  const top = topSessionOf(w.name, pool());
+  if (top) selectRow(top, "workspace_name");
+  else openWorkspaceChoice(w);
+}
+// 한 번 누르면 바로 맨 앞 세션을 열고, 이어서 한 번 더 누르면(detail 2) 활성화한다 — 한 번 누름을 늦추지 않으려고 두 번째인지 기다리지 않는다.
+// macOS 는 ⌃클릭을 contextmenu 로 보내고 click 은 브라우저마다 오기도 안 오기도 한다. contextmenu 로만 받아 두 번 처리하지 않는다.
+function bindWorkspaceName(el, w) {
+  el.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.detail > 2) return;
+    if (e.detail === 2) activateWorkspace(w);
+    else openTopSession(w);
+  });
+  el.addEventListener("contextmenu", (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    activateWorkspace(w);
+  });
 }
 // 그 워크스페이스에서 대기 순서(오른쪽 목록과 같은 정렬)의 맨 앞 세션. 뺀 워크스페이스도 같은 정렬로 고른다.
 // 카드가 저절로 고를 때처럼 일시 정지한 세션과 대화 기록이 없는 세션은 뒤로 미루고, 그런 세션만 있으면 그것을 연다.
@@ -1629,11 +1649,10 @@ function renderFilters(everyone) {
   for (const { w, on, top } of rows) {
     const focused = w.name === focusWs;
     const cls = `${on ? "" : " off"}${top ? "" : " empty"}${focused ? " focused" : ""}`;
-    const nameTip = focused
-      ? `${w.name} 만 보는 중입니다. 누르면 체크한 워크스페이스를 모두 봅니다`
-      : !top
+    const nameTip = !top
       ? emptyTip(w.name)
-      : `${w.name} 세션만 보고, ${paused.has(top.id) ? "일시 정지한 세션" : "맨 앞 세션"} 「${titleOf(top)}」을 엽니다${paused.has(top.id) ? ". 일시 정지는 풀리지 않습니다" : ""}`;
+      : `${paused.has(top.id) ? "일시 정지한 세션" : "맨 앞 세션"} 「${titleOf(top)}」을 엽니다${paused.has(top.id) ? ". 일시 정지는 풀리지 않습니다" : ""}. ` +
+        (focused ? `지금 ${w.name} 만 보는 중이고, 두 번 누르거나 ⌃클릭하면 체크한 워크스페이스를 모두 봅니다` : `두 번 누르거나 ⌃클릭하면 ${w.name} 세션만 봅니다`);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `ws-pill${cls}`;
@@ -1642,7 +1661,7 @@ function renderFilters(everyone) {
     btn.title = nameTip;
     btn.innerHTML = '<span class="dot"></span><span class="nm"></span>';
     btn.querySelector(".nm").textContent = w.name;
-    btn.addEventListener("click", () => activateWorkspace(w));
+    bindWorkspaceName(btn, w);
     pills.appendChild(btn);
 
     const row = document.createElement("div");
@@ -1658,7 +1677,7 @@ function renderFilters(everyone) {
     item.querySelector(".nm").textContent = w.name;
     item.setAttribute("aria-pressed", String(focused));
     item.title = nameTip;
-    item.addEventListener("click", () => activateWorkspace(w));
+    bindWorkspaceName(item, w);
     const res = row.querySelector(".ws-res");
     setTip(res, "resume", `${w.name} 의 지난 세션을 골라 이어 엽니다`);
     res.setAttribute("aria-label", `${w.name} 의 지난 세션을 골라 이어 엽니다`);

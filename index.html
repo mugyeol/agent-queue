@@ -232,6 +232,20 @@
   #bgPop { position: fixed; z-index: 9; width: 320px; max-width: calc(100vw - 32px); max-height: 50vh; overflow: auto; background: var(--panel);
     border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); display: grid; gap: 8px; }
   #bgPop[hidden] { display: none; }
+  /* 문서함 — 카드 머리의 문서 단추(.docs-btn)와 이 세션에서 만든 문서 목록(#docsPop). 자리는 placeDocsPop 이 맞춘다. */
+  .docs-btn { position: relative; }
+  .docs-btn .n { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px;
+    background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
+  .docs-btn .n:empty { display: none; }
+  #docsPop { position: fixed; z-index: 9; width: 380px; max-width: calc(100vw - 32px); max-height: 60vh; overflow: auto; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  #docsPop[hidden] { display: none; }
+  #docsPop .h { padding: 2px 8px 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  #docsPop .none { padding: 2px 8px 6px; font-size: 13px; color: var(--muted); }
+  .doc-it { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .doc-it:hover, .doc-it:focus-visible { background: color-mix(in oklab, var(--ink) 7%, transparent); outline: none; }
+  .doc-it .d { display: block; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+  .doc-it .p { display: block; font-size: 11.5px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .bg-it { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; line-height: 1.45; }
   .bg-it .d { font-size: 13px; overflow-wrap: anywhere; }
   .bg-it .e, .bg-it .k { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -348,10 +362,10 @@
   #term .empty[hidden] { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
   .attach-btn[hidden] { display: none; }
-  .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+  .docs-btn, .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
-  .deq svg, .pause svg { width: 16px; height: 16px; }
-  .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
+  .docs-btn svg, .deq svg, .pause svg { width: 16px; height: 16px; }
+  .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
   .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
@@ -678,6 +692,7 @@
 <div id="tip" hidden role="tooltip"><div class="l"></div><div class="m"></div></div>
 <div id="toast" hidden role="status"><div class="tt"></div><div class="tp"></div></div>
 <div id="bgPop" hidden role="dialog" aria-label="백그라운드 작업"></div>
+<div id="docsPop" hidden role="dialog" aria-label="이 세션에서 만든 문서"></div>
 <div class="page">
   <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션이 세션 카드로 열립니다. 두 번 누르거나 ⌃클릭하면 대기 순서와 일시 정지에 그 워크스페이스의 세션만 보이고, 한 번 더 그렇게 하면 체크한 워크스페이스가 모두 보입니다">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div>
     <div class="usage" id="usage" hidden>
@@ -1190,6 +1205,7 @@ function render() {
         <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span><button type="button" class="bg-btn" aria-expanded="false" aria-controls="bgPop" title="이 세션이 지금 돌리는 백그라운드 작업 수입니다. 누르면 목록을 엽니다" hidden></button></div>
         <div class="owned"></div>
         <div class="acts">
+          <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만든 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
           <button class="deq" data-tip="dequeue ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="dequeue">${DEQ_ICON}</button>
           <button type="button" class="pause"></button>
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
@@ -1250,6 +1266,8 @@ function render() {
       bgOpenId = bgOpenId === front.id ? null : front.id;
       fillBackground(items.find((x) => x.id === front.id) ?? front);
     });
+    frontEl.querySelector(".docs-btn").addEventListener("click", () => toggleDocs(front.id));
+    fillDocs(front.id);
     // 앞 대화 — 받아 둔 것을 먼저 그리고, 기록을 다시 받아 새로 생긴 것만 덧붙인다(loadConv).
     drawConv(frontEl, front.id);
     const bodyEl = frontEl.querySelector(".body");
@@ -1282,6 +1300,7 @@ function render() {
   // 카드 머리의 작업 칩(이 세션이 담당한 내 차례 작업) — 작업 현황판이 바뀌면 카드를 다시 그리지 않고 칩만 고친다.
   if (!leaving && front && frontEl.dataset.id === front.id) fillOwned(frontEl, live ?? front);
   if (leaving || view !== "queue") closeBgPop();
+  if (leaving || view !== "queue" || frontEl.dataset.id !== docsOpenId) closeDocs();
   else fillBackground(front ? live ?? front : null);
 
   renderList(all, held);
@@ -1339,6 +1358,76 @@ function closeBgPop() {
 window.addEventListener("resize", placeBgPop);
 document.addEventListener("mousedown", (e) => {
   if (!bgPop.hidden && !e.target.closest("#bgPop, .bg-btn")) closeBgPop();
+});
+
+// 문서함 — 이 세션에서 만든 문서(server.py session_docs). 카드가 대화 기록을 받을 때 함께 받고(loadConv),
+// 답을 쓰는 중이라 카드가 멈춰 있을 수 있어 단추를 누를 때도 다시 받는다.
+const docsOf = new Map();  // 세션 id → [{title, url, path, updatedAt}]
+let docsOpenId = null;
+const docsPop = document.getElementById("docsPop");
+function fillDocs(id) {
+  const btn = document.querySelector("#front .docs-btn");
+  if (!btn || document.getElementById("front").dataset.id !== id) return;
+  const docs = docsOf.get(id) ?? [];
+  btn.querySelector(".n").textContent = docs.length ? String(docs.length) : "";
+  btn.setAttribute("aria-label", `문서함 ${docs.length}개`);
+  const open = docsOpenId === id;
+  btn.setAttribute("aria-expanded", String(open));
+  docsPop.hidden = !open;
+  if (!open) return;
+  const h = document.createElement("div");
+  h.className = "h";
+  h.textContent = "이 세션에서 만든 문서";
+  const rows = docs.map((d) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "doc-it";
+    row.innerHTML = '<span class="d"></span><span class="p"></span>';
+    row.querySelector(".d").textContent = d.title;
+    row.querySelector(".p").textContent = `${d.path} · ${ago(d.updatedAt)}`;
+    row.addEventListener("click", () => {
+      api("/api/open", { url: d.url }).catch((err) => setStatus(`열지 못함: ${err.message}`));
+    });
+    return row;
+  });
+  if (!rows.length) {
+    const none = document.createElement("div");
+    none.className = "none";
+    none.textContent = docsOf.has(id) ? "아직 없습니다. Claude 가 답에 링크한 문서가 여기에 모입니다." : "찾는 중…";
+    rows.push(none);
+  }
+  docsPop.replaceChildren(h, ...rows);
+  placeDocsPop();
+}
+function toggleDocs(id) {
+  if (docsOpenId === id) {
+    closeDocs();
+    return;
+  }
+  docsOpenId = id;
+  fillDocs(id);
+  api(`/api/history?id=${encodeURIComponent(id)}`).then((d) => {
+    docsOf.set(id, d.docs ?? []);
+    fillDocs(id);
+  }).catch((err) => {
+    if (docsOpenId === id) setStatus(`문서 목록을 받지 못함: ${err.message}`);
+  });
+}
+function placeDocsPop() {
+  const btn = document.querySelector("#front .docs-btn");
+  if (docsPop.hidden || !btn) return;
+  const r = btn.getBoundingClientRect();
+  docsPop.style.top = `${r.bottom + 8}px`;
+  docsPop.style.left = `${Math.max(16, Math.min(r.right - docsPop.offsetWidth, innerWidth - docsPop.offsetWidth - 16))}px`;
+}
+function closeDocs() {
+  docsOpenId = null;
+  docsPop.hidden = true;
+  document.querySelector("#front .docs-btn")?.setAttribute("aria-expanded", "false");
+}
+window.addEventListener("resize", placeDocsPop);
+document.addEventListener("mousedown", (e) => {
+  if (!docsPop.hidden && !e.target.closest("#docsPop, .docs-btn")) closeDocs();
 });
 
 // 상태 점의 모양 — 빈 세션(fresh)은 done 이지만 빈 동그라미로 그린다.
@@ -1805,6 +1894,8 @@ async function loadConv(frontEl, front) {
   }
   // 받는 사이에 카드가 바뀌었으면 버린다 — 바뀐 카드가 자기 기록을 다시 받는다.
   if (seq !== convSeq || frontEl.dataset.id !== front.id || frontKey !== key) return;
+  docsOf.set(front.id, d.docs ?? []);
+  fillDocs(front.id);
   const list = convOf(d.entries || [], front);
   const old = convs.get(front.id);
   const same = (a, b) => a.role === b.role && a.text === b.text;
@@ -2045,6 +2136,7 @@ function togglePause() {
   leave("pause");
 }
 // 카드 머리 단추의 아이콘 — dequeue 는 다음으로 넘기기(세모와 막대), 일시 정지는 두 막대, 해제는 재생 세모.
+const DOCS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 2v3.2h3.3M6.2 8.2h4M6.2 11h4"/></svg>';
 const DEQ_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 3.9v8.2a.6.6 0 00.94.5l6-4.1a.6.6 0 000-1l-6-4.1A.6.6 0 003 3.9z"/><rect x="11" y="3" width="2" height="10" rx="1"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.8" y="3" width="3" height="10" rx="1"/><rect x="9.2" y="3" width="3" height="10" rx="1"/></svg>';
 const RESUME_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 00.92.5l7.1-4.6a.6.6 0 000-1L5.92 2.9A.6.6 0 005 3.4z"/></svg>';
@@ -2102,6 +2194,7 @@ document.addEventListener("keydown", (e) => {
   // 작업 현황 보기에서는 카드가 안 보이므로 답을 멈추지 않는다.
   if (!kbdPop.hidden) setKbdPop(false);
   else if (!bgPop.hidden) closeBgPop();
+  else if (!docsPop.hidden) closeDocs();
   else if (panelOpen()) closePanel();
   else if (view === "queue") void interrupt();
 });

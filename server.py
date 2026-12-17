@@ -17,6 +17,7 @@ Orca CLI 를 그대로 부른다.
 - 터미널 페이지 오른쪽 「터미널」 탭은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 새로 생길 때마다 보내고, 키 입력·창 크기는
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
 - 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
+- 문서함 답에 file:// 로 링크한 문서 가운데 세션이 시작한 뒤 생긴 것을 대화 파일에서 모아 /api/history 에 함께 준다(session_docs)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 - 작업 현황 /taskboard 스킬이 쓰는 ~/docs/agent/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
 - 사용률 Claude·Codex 한도 사용률은 orca account list 의 rateLimits 에서 읽는다(usage)
@@ -667,8 +668,85 @@ def history_from_transcript(path: Path) -> list[dict]:
     return out[-HISTORY_LIMIT:]
 
 
+# ── 문서함 ───────────────────────────────────────────────
+# 세션이 만든 문서 — Claude 답에 [글](file:///…) 로 링크한 파일 가운데 문서 확장자이고, 세션의 첫 기록 뒤에 생겼고, 지금도 있는 것.
+# 도구 호출이 아니라 링크로 찾는다: 문서를 셸이나 서브에이전트로 만들면 이 세션의 Write 기록에 남지 않는다.
+DOC_SUFFIXES = {".html", ".md", ".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".txt", ".key", ".png", ".jpg", ".jpeg", ".svg"}
+DOC_SKIP_NAMES = {"CLAUDE.md", "AGENTS.md", "SKILL.md", "MEMORY.md"}
+# 여러 세션이 함께 고치는 기록 — 이 세션의 문서가 아니다. 작업 보드는 작업 현황 탭에서 본다.
+DOC_SKIP_DIRS = [(Path.home() / "docs" / "agent" / d).resolve() for d in ("taskboard", "mistakes", "decisions", "tmp")]
+DOC_SKIP_DIRS.append((Path.home() / ".claude" / "skills").resolve())
+_DOC_LINK = re.compile(r"\[([^\]\n]*)\]\(<?(file://[^)>\s]+)>?[^)\n]*\)")
+_git_added: dict[tuple[str, float], float | None] = {}  # (경로, 생성 시각) → 저장소에 처음 커밋된 시각
+
+
+def _first_commit_at(path: Path, born: float) -> float | None:
+    """git 저장소 안의 파일이 처음 커밋된 시각. 저장소 밖이거나 커밋한 적이 없으면 None."""
+    if not any((p / ".git").exists() for p in path.parents):
+        return None
+    key = (str(path), born)
+    if key not in _git_added:
+        try:
+            out = subprocess.run(
+                ["git", "-C", str(path.parent), "log", "--diff-filter=A", "--format=%at", "--", path.name],
+                capture_output=True, text=True, timeout=CLI_TIMEOUT_S, check=False,
+            ).stdout.split()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        _git_added[key] = float(out[-1]) if out else None
+    return _git_added[key]
+
+
+def session_docs(path: Path) -> list[dict]:
+    """대화 파일 → 이 세션에서 만든 문서 [{title, url, path, updatedAt}], 최근에 고친 순서."""
+    started = 0.0
+    links: dict[str, str] = {}  # 파일 경로 → 마지막으로 링크한 글
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            if started and ('"type":"assistant"' not in line or "file://" not in line):
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            started = started or _iso_ms(row.get("timestamp")) / 1000
+            if row.get("type") != "assistant" or row.get("isSidechain"):
+                continue
+            for title, url in _DOC_LINK.findall(_texts((row.get("message") or {}).get("content"))):
+                links[unquote(urlsplit(url).path)] = title.strip(" `*")
+    docs: dict[Path, dict] = {}
+    for raw, title in links.items():
+        p = Path(raw)
+        if p.suffix.lower() not in DOC_SUFFIXES or p.name in DOC_SKIP_NAMES:
+            continue
+        if any(part.lower() == "archive" or part.startswith(".") for part in p.parts):
+            continue
+        try:
+            real = p.resolve()
+            stat = real.stat()
+        except OSError:
+            continue  # 옮기거나 지운 파일
+        if not real.is_file() or any(real.is_relative_to(d) for d in DOC_SKIP_DIRS):
+            continue
+        # 파일을 통째로 바꿔 쓰는 편집기는 생성 시각도 새로 찍는다 — 저장소 파일은 처음 커밋된 때로 한 번 더 본다.
+        added = _first_commit_at(real, stat.st_birthtime)
+        if stat.st_birthtime < started or (added is not None and added < started):
+            continue
+        home = str(Path.home())
+        docs[real] = {
+            "title": title or p.name,
+            "url": p.as_uri(),
+            "path": "~" + raw[len(home):] if raw.startswith(home + "/") else raw,
+            "updatedAt": int(stat.st_mtime * 1000),
+        }
+    return sorted(docs.values(), key=lambda d: -d["updatedAt"])
+
+
 def history(session_id: str) -> dict:
     places = orca("agent", "show", "--id", session_id).get("places") or []
+    # 오래 쉰 세션은 agent show 가 places 를 비워 준다 — 같은 값이 있는 세션 목록에서 찾는다.
+    if not places:
+        places = [a for a in orca("agent", "list").get("agents") or [] if a.get("orcaSessionId") == session_id]
     place = places[0] if places else {}
     cwd = (place.get("worktreeId") or "").split("::", 1)[-1]
     path = transcript_path(place.get("title") or "", cwd, place.get("paneKey"))
@@ -680,7 +758,7 @@ def history(session_id: str) -> dict:
             summary = summary_of(e["text"], by_head) if e["role"] == "assistant" else None
             if summary:
                 e["summary"] = summary
-        return {"entries": entries, "source": "transcript"}
+        return {"entries": entries, "source": "transcript", "docs": session_docs(path)}
     entries = orca("agent", "read", "--id", session_id, "--limit", HISTORY_LIMIT_ORCA).get("entries") or []
     out = []
     for e in entries:

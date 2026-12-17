@@ -707,7 +707,7 @@
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서와 그 아래 일시 정지에서 고르기</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
-        <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(앱으로 설치한 창에서만. Safari 로 설치했으면 ⇧ 없이)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[ · ]</kbd></div>
+        <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
@@ -1006,12 +1006,9 @@ document.addEventListener("keydown", (e) => {
   if (entry) selectRow(entry.it, `shortcut_ctrl_${k}`);
 }, true);
 
-// ⌘⇧[ · ⌘⇧] — 대기 순서에 일시 정지 목록을 이은 순서에서 앞 줄·뒤 줄로 옮긴다. 끝에서는 반대쪽 끝으로 돈다.
-// 지금 카드가 목록에 없으면 ⌘⇧] 는 첫 줄, ⌘⇧[ 는 마지막 줄을 고른다. 작업 현황 보기에서는 ⌃1–9 처럼 답변 대기 보기로 돌아오기만 한다.
-// 셸이 쓰지 않는 키라 캡처 단계에서 받아 터미널·Codex 에 포커스가 있어도 먹는다.
-// 일반 탭에서는 브라우저가 이 키로 탭을 옮긴다. Safari Dock 앱은 ⌘⇧[ · ⌘⇧] 를 페이지에 넘기지 않아(Safari 27.2 에서 확인)
-// 앱으로 설치한 창에서는 ⌘[ · ⌘] 도 받는다. 일반 탭의 ⌘[ · ⌘] 는 브라우저의 뒤로·앞으로로 남긴다.
-// 터미널에 포커스가 있으면 ⌘[ · ⌘] 는 셸 탭을 옮긴다(터미널 쪽 처리).
+// ⌃[ · ⌃] — 대기 순서에 일시 정지 목록을 이은 순서에서 앞 줄·뒤 줄로 옮긴다. 끝에서는 반대쪽 끝으로 돈다.
+// 지금 카드가 목록에 없으면 ⌃] 는 첫 줄, ⌃[ 는 마지막 줄을 고른다. 작업 현황 보기에서는 ⌃1–9 처럼 답변 대기 보기로 돌아오기만 한다.
+// ⌃1–9 처럼 캡처 단계에서 받아 터미널·Codex 에 포커스가 있어도 먹는다. 그래서 셸은 ⌃[(Esc 와 같은 글자)를 받지 못한다.
 // 앱 창은 「일반 탭이 아닌 창」으로 가린다 — Safari Dock 앱의 display-mode 는 standalone 이 아니라 minimal-ui 다.
 const browserTab = matchMedia("(display-mode: browser)");
 // ⌘⇧R 은 앱으로 설치한 창에서 새로고침이다. Safari Dock 앱은 이 키로 읽기 도구(Show Reader)를 열어, 앱의 메뉴 단축키를
@@ -1024,7 +1021,7 @@ document.addEventListener("keydown", (e) => {
 }, true);
 document.addEventListener("keydown", (e) => {
   const step = { BracketLeft: -1, BracketRight: 1 }[e.code];
-  if (!step || !e.metaKey || e.ctrlKey || e.altKey || (!e.shiftKey && (browserTab.matches || termHasFocus()))) return;
+  if (!step || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
   e.preventDefault();
   e.stopPropagation();
   if (panelOpen()) return;
@@ -3584,7 +3581,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃`·⌃'·⌘N·⌘[·⌘]·⌘⇧[·⌘⇧]·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃'·⌘N·⌘[·⌘]·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));

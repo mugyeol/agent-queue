@@ -693,7 +693,7 @@
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서와 그 아래 일시 정지에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
-        <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[ · ]</kbd></div>
+        <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(앱으로 설치한 창에서만. Safari 로 설치했으면 ⇧ 없이)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
@@ -996,10 +996,13 @@ document.addEventListener("keydown", (e) => {
 // ⌘⇧[ · ⌘⇧] — 대기 순서에 일시 정지 목록을 이은 순서에서 앞 줄·뒤 줄로 옮긴다. 끝에서는 반대쪽 끝으로 돈다.
 // 지금 카드가 목록에 없으면 ⌘⇧] 는 첫 줄, ⌘⇧[ 는 마지막 줄을 고른다. 작업 현황 보기에서는 ⌃1–9 처럼 답변 대기 보기로 돌아오기만 한다.
 // 셸이 쓰지 않는 키라 캡처 단계에서 받아 터미널·사이드챗에 포커스가 있어도 먹는다.
-// 앱으로 설치한 창(Chrome 앱·Safari Dock 앱)에서 쓴다. 일반 탭에서는 브라우저가 이 키로 탭을 옮긴다.
+// 일반 탭에서는 브라우저가 이 키로 탭을 옮긴다. Safari Dock 앱은 ⌘⇧[ · ⌘⇧] 를 페이지에 넘기지 않아(Safari 27.2 에서 확인)
+// 앱으로 설치한 창에서는 ⌘[ · ⌘] 도 받는다. 일반 탭의 ⌘[ · ⌘] 는 브라우저의 뒤로·앞으로로 남긴다.
+// 앱 창은 「일반 탭이 아닌 창」으로 가린다 — Safari Dock 앱의 display-mode 는 standalone 이 아니라 minimal-ui 다.
+const browserTab = matchMedia("(display-mode: browser)");
 document.addEventListener("keydown", (e) => {
   const step = { BracketLeft: -1, BracketRight: 1 }[e.code];
-  if (!step || !e.metaKey || !e.shiftKey || e.ctrlKey || e.altKey) return;
+  if (!step || !e.metaKey || e.ctrlKey || e.altKey || (!e.shiftKey && browserTab.matches)) return;
   e.preventDefault();
   e.stopPropagation();
   if (panelOpen()) return;

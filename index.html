@@ -693,7 +693,7 @@
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서와 그 아래 일시 정지에서 고르기(터미널이 열려 있으면 셸 탭)</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
-        <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(Chrome 앱 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[ · ]</kbd></div>
+        <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
@@ -725,7 +725,8 @@
     <section id="side" hidden aria-label="Codex 사이드챗">
       <div class="s-head" id="sideHead"><span class="s-name">Codex</span><span class="s-state" id="sideState"></span><button class="s-reset" type="button" id="sideReset" title="지금 대화를 끝내고 새 대화를 엽니다(Codex 의 /clear). 지난 대화는 Codex 기록에 남습니다">새 대화</button><button class="s-x" type="button" id="sideClose" data-tip="사이드챗 닫기 ⌃'" data-more="Codex 대화는 끝나지 않습니다" title="" aria-label="사이드챗 닫기">×</button></div>
       <div class="s-msgs" id="sideMsgs"></div>
-      <div class="s-in"><textarea id="sideInput" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
+      <!-- 글 칸마다 붙인 writingsuggestions·autocorrect 는 macOS 가 이어질 글을 제안하거나 친 글을 고치지 않게 한다(Safari 18 이상). -->
+      <div class="s-in"><textarea id="sideInput" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
     </section>
   </div>
 </div>
@@ -995,7 +996,7 @@ document.addEventListener("keydown", (e) => {
 // ⌘⇧[ · ⌘⇧] — 대기 순서에 일시 정지 목록을 이은 순서에서 앞 줄·뒤 줄로 옮긴다. 끝에서는 반대쪽 끝으로 돈다.
 // 지금 카드가 목록에 없으면 ⌘⇧] 는 첫 줄, ⌘⇧[ 는 마지막 줄을 고른다. 작업 현황 보기에서는 ⌃1–9 처럼 답변 대기 보기로 돌아오기만 한다.
 // 셸이 쓰지 않는 키라 캡처 단계에서 받아 터미널·사이드챗에 포커스가 있어도 먹는다.
-// Chrome 앱 창에서만 된다. 일반 탭에서는 Chrome 이 이 키로 브라우저 탭을 옮긴다.
+// 앱으로 설치한 창(Chrome 앱·Safari Dock 앱)에서 쓴다. 일반 탭에서는 브라우저가 이 키로 탭을 옮긴다.
 document.addEventListener("keydown", (e) => {
   const step = { BracketLeft: -1, BracketRight: 1 }[e.code];
   if (!step || !e.metaKey || !e.shiftKey || e.ctrlKey || e.altKey) return;
@@ -1146,7 +1147,7 @@ function render() {
       <div class="body"><div class="conv"></div><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><button type="button" class="to-new" hidden>새 메시지 ↓</button></div>
       <div class="reply">
         <div class="atts"></div>
-        <div class="ta-wrap"><textarea placeholder="${
+        <div class="ta-wrap"><textarea autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="${
           !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
           : front.noTranscript ? "대화 기록이 없는 세션이라 보낼 수 없습니다"
           : front.state === "blocked" ? "권한 확인을 기다리는 중입니다 — 터미널에서 답하세요"
@@ -1766,7 +1767,7 @@ function startRename(front) {
   renaming = front.id;
   const box = document.createElement("span");
   box.className = "t-edit";
-  box.innerHTML = '<input class="t-input" maxlength="80"><button type="button" class="t-save">저장</button>';
+  box.innerHTML = '<input class="t-input" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" maxlength="80"><button type="button" class="t-save">저장</button>';
   const input = box.querySelector("input");
   const save = box.querySelector("button");
   input.value = titleOf(front);
@@ -2328,7 +2329,7 @@ function prettyPath(path) {
 // choose — 고른 프로젝트 {name, path} 를 받는다. noteOf — 이름 옆에 흐리게 붙일 글. none — 목록이 비었을 때의 글.
 function projectPicker(root, { choose, noteOf, none }) {
   root.innerHTML = `
-    <div class="pick"><div class="ghost" aria-hidden="true"></div><input type="text" aria-label="프로젝트 이름" autocomplete="off" autocapitalize="off" spellcheck="false"
+    <div class="pick"><div class="ghost" aria-hidden="true"></div><input type="text" aria-label="프로젝트 이름" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" spellcheck="false"
       role="combobox" aria-expanded="true" aria-controls="npOpts"></div>
     <div class="opts" id="npOpts" role="listbox"></div>
     <div class="msg np-msg">프로젝트를 불러오는 중…</div>
@@ -2420,7 +2421,7 @@ function openNewSession(preferPath) {
       <div class="np"></div>
       <div class="nr" hidden>
         <div class="row2"><b class="rname"></b><span class="path"></span><button type="button" class="hbtn back">프로젝트 바꾸기</button></div>
-        <textarea class="first-req" placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
+        <textarea class="first-req" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
         <div class="atts"></div>
         <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg nr-msg"></span></div>
         <div class="keys"><span><kbd>⌘</kbd> <kbd>Enter</kbd> 열기</span><span><kbd>⇧</kbd> <kbd>Tab</kbd> 프로젝트 다시 고르기</span><span><kbd>Esc</kbd> 닫기</span></div>

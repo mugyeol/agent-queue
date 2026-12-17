@@ -709,6 +709,7 @@
         <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
         <div><span>답 멈추기(답을 만드는 중인 세션)</span><kbd>Esc</kbd></div>
         <div class="kh">세션 카드와 대기 순서</div>
+        <div><span>고른 글을 복사하고 답 쓰는 칸으로 가기</span><kbd>⌘</kbd><kbd>C</kbd></div>
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>G</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
@@ -2878,6 +2879,13 @@ function wireAttachments(frontEl, front, ta) {
     }
   });
 }
+
+// 세션 카드의 글을 복사하면(⌘C) 커서를 답 입력칸으로 옮긴다 — 바로 이어서 붙여넣거나 답을 쓴다.
+// 복사는 브라우저가 이 이벤트 뒤에 지금 선택을 담아 하므로, 커서는 그다음에 옮긴다. 입력칸 안에서 한 복사는 그대로 둔다.
+document.getElementById("front").addEventListener("copy", (e) => {
+  if (e.target.closest?.("textarea, input") || getSelection().isCollapsed) return;
+  setTimeout(() => document.querySelector("#front .reply textarea:not(:disabled)")?.focus({ preventScroll: true }), 0);
+});
 
 // 끌어다 놓기 — #front 상자는 카드를 다시 그려도 남으므로 리스너를 한 번만 단다(카드마다 달면 겹쳐 여러 번 올라간다).
 // 놓은 순간 카드에 떠 있는 세션(frontItem)에 붙이고, 그 카드가 보낼 수 없는 상태면 받지 않는다.

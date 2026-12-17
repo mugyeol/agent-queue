@@ -50,7 +50,9 @@
   /* 오른쪽 열 — 대기 순서(.next)·터미널(#term)·Codex(#side) 탭 가운데 하나만 보인다(setRightTab). */
   .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0;
     padding-top: var(--content-top); }
+  /* 목록은 열이 넓어도 340px 까지만 쓰고 오른쪽 끝에 붙는다 — 남는 폭은 왼쪽에 비운다. */
   .rcol > .next { flex: 0 1 auto; }
+  .rcol > :is(.next, .flash) { align-self: flex-end; width: 100%; max-width: 340px; }
   .rcol > .next[hidden] { display: none; }
   @media (max-width: 1240px) {
     .page { grid-template-columns: minmax(0, 1fr) 300px; }
@@ -61,6 +63,7 @@
     .page { min-height: 100vh; grid-template-columns: minmax(0, 1fr); }
     #front.idle { min-height: 40vh; }
     .rcol { padding-top: 0; }
+    .rcol > :is(.next, .flash) { max-width: none; }
   }
   /* 머리 한 줄: 이름 · 보기 전환 · (오류 글) · 동작 버튼. 단축키는 버튼 툴팁과 단축키 팝업(#kbdPop)에만 둔다. */
   header.qh { position: relative; display: flex; align-items: center; gap: 12px; height: var(--head-h); flex: none;

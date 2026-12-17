@@ -44,9 +44,8 @@
   /* 보기 — 답변 대기(#viewQueue)과 작업 현황(#viewBoard) 가운데 하나만 보인다(setView). */
   .view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .view[hidden] { display: none; }
-  /* 카드 높이는 내용만큼. 본문이 칸보다 길면 본문만 스크롤하고 답 쓰는 칸은 카드 아래에 남는다. */
-  #front.card { flex: 0 1 auto; min-height: 0; }
-  #front.idle { flex: 1; }
+  /* 카드는 본문이 짧아도 화면 아래까지 채운다 — 세션을 바꿔도 답 쓰는 칸이 같은 자리에 있다. 본문이 칸보다 길면 본문만 스크롤한다. */
+  #front { flex: 1; min-height: 0; }
   /* 오른쪽 열 — 대기 순서(.next)·터미널(#term)·Codex(#side) 탭 가운데 하나만 보인다(setRightTab). */
   .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0;
     padding-top: var(--content-top); }
@@ -62,6 +61,7 @@
     body { height: auto; }
     .page { min-height: 100vh; grid-template-columns: minmax(0, 1fr); }
     #front.idle { min-height: 40vh; }
+    #front.card { min-height: 70vh; }
     .rcol { padding-top: 0; }
     .rcol > :is(.next, .flash) { max-width: none; }
   }
@@ -250,7 +250,7 @@
     display: grid; place-items: center; padding: 0; }
   .x:hover { color: var(--blocked); border-color: var(--blocked); }
   /* overflow-anchor: none — 읽던 자리는 keepPlace 가 지킨다. 브라우저의 자리 맞춤과 겹치면 두 번 움직인다. */
-  .body { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 4px 18px 24px; overflow-wrap: anywhere; overflow-anchor: none; }
+  .body { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 24px; overflow-wrap: anywhere; overflow-anchor: none; }
   .body pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto; }
   .body code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
   .body pre code { padding: 0; background: none; }

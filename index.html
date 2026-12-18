@@ -949,7 +949,7 @@ function setPaused(id, on) {
   saveJson(PAUSED_KEY, [...paused]);
 }
 // 슬립한 세션: id → 슬립에 넣은 시각 — 며칠 안 볼 세션을 일시 정지 아래 접힌 「슬립」 목록에 둔다. 일시 정지처럼 저절로 뜨지 않고,
-// 목록 줄의 ☾ 로 넣고 ☀·세션 카드의 ▶ 로 대기 순서에 돌려놓는다. 세션 하나는 일시 정지와 슬립 가운데 한 곳에만 있다.
+// 목록 줄의 ☾ 로 넣고 목록 줄이나 세션 카드의 ▶ 로 대기 순서에 돌려놓는다. 세션 하나는 일시 정지와 슬립 가운데 한 곳에만 있다.
 const SLEEP_KEY = "claude-queue:sleeping";
 const sleeping = new Map(Object.entries(loadJson(SLEEP_KEY, {})));
 function setSleeping(id, on) {
@@ -1662,8 +1662,8 @@ function renderList(all, held, slept) {
     }
     row.querySelector(".key").textContent = keyText;
     row.title = keyText ? `${titleOf(it)} — ${keyText.replace(" ", "·")} 로도 고를 수 있습니다` : titleOf(it);
-    // 마우스를 올리거나 키보드 포커스가 오면 단축키 자리에 일시 정지(⏸, 일시 정지 줄에서는 해제 ▶)·슬립(☾, 슬립 줄에서는 ☀)·
-    // 세션 종료(×)가 나온다. 슬립 줄의 ⏸ 는 슬립에서 빼 일시 정지로 옮긴다.
+    // 마우스를 올리거나 키보드 포커스가 오면 단축키 자리에 일시 정지(⏸)·슬립(☾)·세션 종료(×)가 나온다. 일시 정지 줄과 슬립 줄은
+    // ⏸ 자리에 대기 순서로 돌려놓는 ▶ 가 나온다. 슬립 줄에서는 ▶ 가 슬립 해제라 ☾ 자리는 비운다.
     const acts = document.createElement("span");
     acts.className = "racts";
     const asleep = sleeping.has(it.id);
@@ -1671,31 +1671,30 @@ function renderList(all, held, slept) {
     const rp = document.createElement("button");
     rp.type = "button";
     rp.className = "rx rz rp";
-    rp.innerHTML = held ? RESUME_ICON : PAUSE_ICON;
-    if (held) setTip(rp, "일시 정지 해제", "이 세션을 대기 순서로 돌려놓습니다");
-    else setTip(rp, "일시 정지", asleep
-      ? "이 세션을 「슬립」에서 빼 「일시 정지」 목록으로 옮깁니다"
+    rp.innerHTML = held || asleep ? RESUME_ICON : PAUSE_ICON;
+    const rpLabel = asleep ? "슬립 해제" : held ? "일시 정지 해제" : "일시 정지";
+    setTip(rp, rpLabel, held || asleep
+      ? "이 세션을 대기 순서로 돌려놓습니다"
       : "이 세션을 「일시 정지」 목록으로 옮깁니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다");
-    rp.setAttribute("aria-label", `${titleOf(it)} ${held ? "일시 정지 해제" : "일시 정지"}`);
+    rp.setAttribute("aria-label", `${titleOf(it)} ${rpLabel}`);
     rp.addEventListener("click", (e) => {
       e.stopPropagation();
-      rowPause(latest(it.id) ?? it);
+      const now = latest(it.id) ?? it;
+      if (sleeping.has(now.id)) wakeSession(now);
+      else rowPause(now);
     });
     acts.appendChild(rp);
     const rz = document.createElement("button");
     rz.type = "button";
     rz.className = "rx rz";
-    rz.textContent = asleep ? "☀" : "☾";
-    if (asleep) setTip(rz, "슬립 해제", "이 세션을 대기 순서로 돌려놓습니다");
-    else setTip(rz, "슬립", "며칠 안 볼 세션을 아래 「슬립」 목록에 접어 둡니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다");
-    rz.setAttribute("aria-label", `${titleOf(it)} ${asleep ? "슬립 해제" : "슬립"}`);
+    rz.textContent = "☾";
+    setTip(rz, "슬립", "며칠 안 볼 세션을 아래 「슬립」 목록에 접어 둡니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다");
+    rz.setAttribute("aria-label", `${titleOf(it)} 슬립`);
     rz.addEventListener("click", (e) => {
       e.stopPropagation();
-      const now = latest(it.id) ?? it;
-      if (sleeping.has(now.id)) wakeSession(now);
-      else sleepSession(now);
+      sleepSession(latest(it.id) ?? it);
     });
-    acts.appendChild(rz);
+    if (!asleep) acts.appendChild(rz);
     row.querySelector(".rend").appendChild(acts);
     // 세션 종료(×) — 카드 머리 × · ⌃Q 와 같다(확인 창 없음).
     if (it.handle) {
@@ -1744,7 +1743,7 @@ function renderList(all, held, slept) {
   sh.innerHTML = '<span class="caret" aria-hidden="true"></span><span></span>';
   sh.lastChild.textContent = sleptSummary();
   sh.title = (sleepOpen ? "누르면 접습니다. " : "누르면 펼칩니다. 펼쳐야 ⌃1–9 번호가 붙고 ⌃[·⌃] 로 오갈 수 있습니다. ") +
-    "며칠 안 볼 세션을 접어 두는 목록입니다. 새 답이 와도 세션 카드로 저절로 올라오지 않고, 줄의 ☀ 나 세션 카드의 ▶ 를 누르면 대기 순서로 돌아갑니다";
+    "며칠 안 볼 세션을 접어 두는 목록입니다. 새 답이 와도 세션 카드로 저절로 올라오지 않고, 줄이나 세션 카드의 ▶ 를 누르면 대기 순서로 돌아갑니다";
   sh.addEventListener("click", () => {
     sleepOpen = !sleepOpen;
     plog(sleepOpen ? "sleep_list_open" : "sleep_list_fold", { count: sleptList.length });
@@ -2292,7 +2291,7 @@ function sleepSession(it) {
   selectReason = "sleep";
   leave("sleep");
 }
-// 목록 줄의 일시 정지 단추 — 정지한 세션이면 풀어 대기 순서로 돌려놓고, 아니면 「일시 정지」 목록으로 옮긴다(슬립에서도 옮긴다).
+// 목록 줄의 일시 정지 단추 — 정지한 세션이면 풀어 대기 순서로 돌려놓고, 아니면 「일시 정지」 목록으로 옮긴다.
 // 세션 카드에 떠 있던 세션을 정지하면 카드의 ⏸·⌃P 처럼 다음 세션을 띄운다. 풀 때는 카드를 그대로 둔다.
 function rowPause(it) {
   if (paused.has(it.id)) {

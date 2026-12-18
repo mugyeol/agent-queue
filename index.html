@@ -416,10 +416,10 @@
   #term .empty[hidden] { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
   .attach-btn[hidden] { display: none; }
-  .docs-btn, .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+  .fork-btn, .docs-btn, .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
-  .docs-btn svg, .deq svg, .pause svg { width: 16px; height: 16px; }
-  .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
+  .fork-btn svg, .docs-btn svg, .deq svg, .pause svg { width: 16px; height: 16px; }
+  .fork-btn:hover, .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
   .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
@@ -1451,6 +1451,7 @@ function render() {
         <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span><button type="button" class="bg-btn" aria-expanded="false" aria-controls="bgPop" title="이 세션이 지금 돌리는 백그라운드 작업 수입니다. 누르면 목록을 엽니다" hidden></button></div>
         <div class="owned"></div>
         <div class="acts">
+          <button type="button" class="fork-btn" data-tip="세션 fork" data-more="이 대화를 그대로 이어받은 새 세션을 같은 워크스페이스의 새 터미널에 엽니다(claude --resume --fork-session). 이 세션은 그대로 남습니다" title="" aria-label="세션 fork">${FORK_ICON}</button>
           <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만들거나 고친 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
           <button class="deq" data-tip="dequeue ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="dequeue">${DEQ_ICON}</button>
           <button type="button" class="pause"></button>
@@ -1536,6 +1537,7 @@ function render() {
       fillBackground(items.find((x) => x.id === front.id) ?? front);
     });
     frontEl.querySelector(".docs-btn").addEventListener("click", () => toggleDocs(front.id));
+    frontEl.querySelector(".fork-btn").addEventListener("click", () => void forkSession(front));
     fillDocs(front.id);
     // 앞 대화 — 받아 둔 것을 먼저 그리고, 기록을 이어 받아 새로 생기거나 바뀐 것만 고친다(loadConv).
     drawConvAll(frontEl, front);
@@ -3589,6 +3591,8 @@ function wakeSession(it) {
   setStatus(`「${titleOf(it)}」을 대기 순서로 돌려놓았습니다`);
 }
 // 카드 머리 단추의 아이콘 — dequeue 는 다음으로 넘기기(세모와 막대), 일시 정지는 두 막대, 해제는 재생 세모.
+// 세션 fork — 한 줄기에서 두 갈래로 나뉘는 가지.
+const FORK_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="3.2" r="1.6"/><circle cx="11.5" cy="3.2" r="1.6"/><circle cx="8" cy="12.8" r="1.6"/><path d="M4.5 4.8v1.4c0 1.6 3.5 2 3.5 4.9M11.5 4.8v1.4c0 1.6-3.5 2-3.5 4.9"/></svg>';
 const DOCS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 2v3.2h3.3M6.2 8.2h4M6.2 11h4"/></svg>';
 const DEQ_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 3.9v8.2a.6.6 0 00.94.5l6-4.1a.6.6 0 000-1l-6-4.1A.6.6 0 003 3.9z"/><rect x="11" y="3" width="2" height="10" rx="1"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.8" y="3" width="3" height="10" rx="1"/><rect x="9.2" y="3" width="3" height="10" rx="1"/></svg>';
@@ -3869,6 +3873,24 @@ function restoreQueued(id, texts, sent) {
     fillQueued(frontEl, items.find((x) => x.id === id) ?? frontItem);
   }
   return { lostImages };
+}
+
+// 세션 fork — 서버가 같은 워크스페이스에 새 터미널을 열어 claude --resume <id> --fork-session 을 띄운다(/api/fork).
+// 새 세션은 다음 폴링에 대기 순서에 들어온다. 두 번 눌러 둘이 열리지 않게 응답이 올 때까지 다시 받지 않는다.
+let forking = false;
+async function forkSession(it) {
+  if (forking || !it) return;
+  forking = true;
+  plog("fork_clicked", { id: it.id.slice(0, 8), title: it.title });
+  setStatus(`「${titleOf(it)}」을 fork 하는 중입니다…`);
+  try {
+    await api("/api/fork", { id: it.id, title: it.title });
+    setStatus(`「${titleOf(it)}」을 fork 했습니다 — 새 세션이 같은 워크스페이스의 새 터미널에 열립니다`);
+  } catch (e) {
+    setErr("sendErr", `fork 실패: ${e.message}`);
+  } finally {
+    forking = false;
+  }
 }
 
 // 이 세션 말고 카드로 저절로 고를 수 있는 세션이 대기 순서에 있는가 — 고르는 조건은 render 의 pick 과 같다.

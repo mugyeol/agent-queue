@@ -1558,6 +1558,25 @@ def resume(session_id: str) -> dict:
     )
 
 
+def fork(session_id: str) -> dict:
+    """세션 fork — 같은 워크스페이스에 새 터미널을 열어 claude --resume <Claude 세션 id> --fork-session 을 띄운다. 대화를 그대로
+    이어받되 새 세션 id 로 갈라져, 원래 세션은 그대로 둔 채 다른 방향으로 이어 갈 수 있다. 설정 폴더(계정)와 작업 폴더는 원래
+    세션 것을 쓴다(session_place)."""
+    found = _session_fork.get(session_id)
+    if not found:
+        raise ValueError("이 세션의 Claude 세션 id 를 찾지 못해 fork 할 수 없습니다 — 대화를 한 번 주고받은 뒤 다시 누르세요")
+    claude_sid, ws_path, title = found
+    home, cwd = session_place(session_id)
+    command = (
+        f"cd {shlex.quote(cwd)} && "
+        f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} claude --resume {shlex.quote(claude_sid)} --fork-session"
+    )
+    return orca(
+        "terminal", "create", "--worktree", f"path:{ws_path}",
+        "--title", f"{title[:54]} (fork)", "--command", command,
+    )
+
+
 # ── 답 칸의 / 명령 목록 ───────────────────────────────────────
 # 답 칸에 「/」를 치면 뜨는 명령 목록(GET /api/commands). 목록은 세션마다 다르다 — 스킬·플러그인·MCP 프롬프트가 설정 폴더(계정)와
 # 작업 폴더(프로젝트의 .claude/)에 따라 달라서다. 파일을 긁어 만들지 않고 Claude Code 에게 묻는다: 그 세션의 설정 폴더·작업 폴더로
@@ -1597,6 +1616,8 @@ _last_models: list[dict] = []  # 마지막으로 받은 models — 묻지 못한
 _static_cache: tuple[float, dict] | None = None
 # Orca 세션 id → (설정 폴더, 작업 폴더). queue() 가 폴링마다 적어 두어 /api/commands 가 Orca 에게 다시 묻지 않는다.
 _session_place: dict[str, tuple[Path | None, str]] = {}
+# Orca 세션 id → (Claude 세션 id, Orca 워크스페이스 폴더, 제목). queue() 가 적어 두고 fork() 가 쓴다.
+_session_fork: dict[str, tuple[str, str, str]] = {}
 
 
 def static_commands() -> dict:
@@ -2275,6 +2296,8 @@ def queue() -> dict:
         claude_sid = reg[1].get("sessionId") if reg else None
         # 답 칸의 / 명령 목록이 이 세션의 설정 폴더·작업 폴더를 Orca 에게 다시 묻지 않고 찾게 적어 둔다(session_place).
         _session_place[a.get("orcaSessionId")] = (reg[0], reg[1].get("cwd") or ws_path) if reg else (None, ws_path)
+        if claude_sid:
+            _session_fork[a.get("orcaSessionId")] = (claude_sid, ws_path, a.get("title") or "")
         summary = summary_of(message, shortly_by_head(claude_sid)) if message and claude_sid else None
         # 대화 파일 — 1초마다 오는 /api/history 가 이걸로 찾는다(_transcript_of).
         tpath = transcript_file(*reg) if reg else None
@@ -2901,7 +2924,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(502, {"error": str(e)})
         if self.path.startswith("/api/term/"):
             return self._term_post(self.path.removeprefix("/api/term/"), body)
-        if self.path in ("/api/launch", "/api/resume"):
+        if self.path in ("/api/launch", "/api/resume", "/api/fork"):
             started = time.monotonic()
             try:
                 if self.path == "/api/launch":
@@ -2910,6 +2933,10 @@ class Handler(BaseHTTPRequestHandler):
                     images = [str(x) for x in (body.get("images") or [])][:10]
                     out = launch(repo_path, prompt, images)
                     log("launch", repo=repo_path, prompt=snip(prompt), images=len(images), ms=round((time.monotonic() - started) * 1000))
+                elif self.path == "/api/fork":
+                    oid = str(body.get("id") or "")
+                    out = fork(oid)
+                    log("fork", id=oid[:8], title=str(body.get("title") or ""), ms=round((time.monotonic() - started) * 1000))
                 else:
                     sid = str(body.get("sessionId") or "")
                     out = resume(sid)

@@ -22,6 +22,8 @@ Orca CLI 를 그대로 부른다.
 - 작업 현황 /taskboard 스킬이 쓰는 ~/docs/agent/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
 - 사용률 Claude·Codex 한도 사용률은 orca account list 의 rateLimits 에서 읽는다(usage)
 - 빈 세션 첫 요청 없이 연 세션은 터미널 화면에 Claude Code 입력줄이 보일 때만 보낼 수 있는 세션으로 싣는다(fresh_session)
+- / 명령 답 칸의 명령 목록은 그 세션의 설정 폴더·작업 폴더로 claude -p 를 잠깐 띄워 initialize 요청으로 묻고, 터미널 전용
+        기본 명령(builtin_tui.json)을 더해 /api/commands 로 준다(commands_for)
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
 (다른 사이트가 보낸 요청은 그 헤더를 못 붙인다). Host 헤더도 이 주소만 받는다.
@@ -108,7 +110,7 @@ READ_LIMIT = "60"
 # 「[Image: source: …]」는 붙인 이미지의 파일 위치만 적힌 줄이라 내 글로 치지 않는다.
 NOT_MINE_PREFIXES = (
     "Another Claude session sent a message", "<task-notification>", "[SYSTEM NOTIFICATION", "<system-reminder>",
-    "[Image: source:", "<local-command-caveat>", "<local-command-stdout>", "[Request interrupted",
+    "[Image: source:", "<local-command-caveat>", "<local-command-stdout>", "<local-command-stderr>", "[Request interrupted",
 )
 _TAG = re.compile(r"<(command-name|command-args)>(.*?)</\1>", re.S)
 # 붙여 넣은 글을 감싼 태그(<pasted_content id="…"> … </pasted_content id="…">). 대화 파일(.jsonl)에는 남고
@@ -125,6 +127,18 @@ def my_request(text: str) -> str | None:
         tags = dict(_TAG.findall(text))
         return " ".join(v.strip() for v in (tags.get("command-name"), tags.get("command-args")) if v and v.strip()) or None
     return text
+
+
+# 터미널에서 도는 슬래시 명령(/rename·/model·/context 등)이 찍은 결과. 대화 파일에 <local-command-stdout>(실패면 stderr)로 남고,
+# 카드는 이 글을 「명령 결과」로 보인다(history_from_transcript). 결과 글에는 터미널 색 코드가 섞여 올 수 있어 지운다.
+_CMD_OUT = re.compile(r"<local-command-(stdout|stderr)>(.*?)</local-command-\1>", re.S)
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def command_output(text: str) -> str | None:
+    """대화 파일의 글 → 슬래시 명령의 결과 글. 결과 줄이 아니거나 보일 글이 없으면(빈 결과, 「(no content)」) None."""
+    out = "\n".join(_ANSI.sub("", body).strip() for _, body in _CMD_OUT.findall(text or "")).strip()
+    return out if out and out != "(no content)" else None
 
 
 def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | None, bool]:
@@ -633,11 +647,16 @@ def _texts(content) -> str:
 
 
 def history_from_transcript(path: Path) -> list[dict]:
+    """대화 파일 → 카드의 대화 [{role, text}]. role 은 user(내가 쓴 글) · assistant(Claude 답) · command(슬래시 명령의 결과).
+    터미널에서 도는 슬래시 명령과 그 결과에는 local 을 붙인다 — 페이지는 마지막 답 뒤에 온 이 줄들을 마지막 답 아래에 따로 그린다.
+    터미널에서 도는 명령은 대화 파일에 두 가지로 남는다. 2.1.33x 부터는 system 줄 두 개(친 명령의 <command-name>, 결과의
+    <local-command-stdout>)이고, 그 전 판과 세션을 막 연 때는 user 줄(친 명령 → 결과)이다."""
     out: list[dict] = []
     with path.open(encoding="utf-8") as f:
         for line in f:
             # 대부분의 줄은 메시지가 아니다 — 쓸 줄만 JSON 으로 푼다.
-            if '"type":"user"' not in line and '"type":"assistant"' not in line and "queued_command" not in line:
+            if ('"type":"user"' not in line and '"type":"assistant"' not in line and "queued_command" not in line
+                    and '"subtype":"local_command"' not in line):
                 continue
             try:
                 row = json.loads(line)
@@ -646,17 +665,28 @@ def history_from_transcript(path: Path) -> list[dict]:
             if row.get("isSidechain") or row.get("isMeta"):
                 continue
             kind = row.get("type")
+            local = False
             if kind == "attachment":
                 att = row.get("attachment") or {}
                 # prompt 는 글이거나, 이미지를 붙였으면 블록 목록이다.
                 text = my_request(_texts(att.get("prompt"))) if att.get("type") == "queued_command" else None
                 role = "user"
-            elif kind == "user":
-                content = (row.get("message") or {}).get("content")
+            elif kind == "user" or (kind == "system" and row.get("subtype") == "local_command"):
+                content = row.get("content") if kind == "system" else (row.get("message") or {}).get("content")
                 if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
                     continue
-                text = my_request(_texts(content))
+                raw = _texts(content)
+                if _CMD_OUT.search(raw):
+                    # 결과 바로 앞의 친 명령도 터미널에서 돈 명령이다 — 예전 판은 그 명령을 user 줄로 적어 여기서 표시한다.
+                    if out and out[-1]["role"] == "user" and out[-1]["text"].startswith("/"):
+                        out[-1]["local"] = True
+                    result = command_output(raw)
+                    if result:
+                        out.append({"role": "command", "text": result, "local": True})
+                    continue
+                text = my_request(raw)
                 role = "user"
+                local = kind == "system"
             elif kind == "assistant":
                 text = _texts((row.get("message") or {}).get("content")).strip() or None
                 role = "assistant"
@@ -666,7 +696,7 @@ def history_from_transcript(path: Path) -> list[dict]:
                 continue
             if out and out[-1]["role"] == role == "user" and out[-1]["text"] == text:
                 continue  # 같은 메시지가 queued_command 와 user 로 두 번 적힌 경우
-            out.append({"role": role, "text": text})
+            out.append({"role": role, "text": text, **({"local": True} if local else {})})
     return out[-HISTORY_LIMIT:]
 
 
@@ -919,6 +949,365 @@ def resume(session_id: str) -> dict:
         "terminal", "create", "--worktree", f"path:{item['projectPath']}",
         "--title", item["title"][:60], "--command", command,
     )
+
+
+# ── 답 칸의 / 명령 목록 ───────────────────────────────────────
+# 답 칸에 「/」를 치면 뜨는 명령 목록(GET /api/commands). 목록은 세션마다 다르다 — 스킬·플러그인·MCP 프롬프트가 설정 폴더(계정)와
+# 작업 폴더(프로젝트의 .claude/)에 따라 달라서다. 파일을 긁어 만들지 않고 Claude Code 에게 묻는다: 그 세션의 설정 폴더·작업 폴더로
+# claude -p 를 잠깐 띄워 initialize 제어 요청 한 줄을 보내면, 자기 / 메뉴에 쓰는 목록(commands)과 /model 이 받는 값(models)을
+# 답한다(probe_commands). 사용자 메시지를 보내지 않으므로 모델은 부르지 않는다. 켠 플러그인만 넣기, 끈 스킬 빼기, 이름이 겹칠 때
+# 이기는 쪽 고르기도 Claude Code 가 해서 준다.
+# 이 답에는 도움말·권한 창처럼 터미널 화면에서만 도는 기본 명령이 빠져 있어 builtin_tui.json 의 tui 를 더한다(그 파일의 about).
+# 명령마다 ui 는 보낼 때 페이지가 할 일이다: send 그대로 보냄 · arg 인자가 없으면 막음 · term 늘 막음 · confirm 한 번 더 확인 ·
+# rename 카드 제목 바꾸기로 보냄 · model 인자가 없으면 클큐 안에서 모델 고르기 · resume 인자가 없으면 막고 있으면 확인.
+COMMANDS_FILE = Path(__file__).with_name("builtin_tui.json")
+COMMANDS_TTL_S = 600  # 서명이 같아도 이만큼 지나면 다시 묻는다 — MCP 서버 설정이 든 .claude.json 은 서명에 넣지 않아서다
+COMMANDS_RETRY_S = 60  # 묻기에 실패하면 이만큼은 다시 묻지 않고 지난 답이나 파일로 만든 목록을 준다 — 요청마다 8초씩 막히지 않게
+PROBE_TIMEOUT_S = 8
+# 답을 받은 뒤 claude 가 SIGTERM 으로 끝나기를 기다리는 시간. 이 Mac 에서 0.8–2.9초 걸렸다 — 그동안 자기가 띄운 MCP 서버를 끝내고
+# 등록 파일(sessions/<pid>.json)을 지운다. 넘기면 프로세스 묶음째 SIGKILL 한다(_reap).
+PROBE_EXIT_S = 5
+MCP_KEEP_S = 600  # 한 번 본 MCP 프롬프트를 합쳐 두는 시간 — initialize 답은 MCP 서버가 붙기를 기다리지 않아 들쭉날쭉하다
+CLAUDE_BIN = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
+# 묻는 claude 에서 뺄 환경변수. 클큐 서버를 Claude 세션 안에서 켰으면 그 세션이 자식에게 넘긴 변수가 남아 있다 — 남기면 묻는
+# 프로세스가 그 세션의 하위 세션으로 붙는다. ORCA_ 로 시작하는 변수(칸·훅 연결)도 뺀다 — 남기면 Orca 와 pane_key_of() 가
+# 묻는 프로세스를 서버를 켠 칸의 세션으로 본다.
+PROBE_DROP_ENV = {
+    "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
+}
+_DESC_PLUGIN = re.compile(r"^\([a-z0-9-]+\)\s+")  # 플러그인 명령 설명 앞에 붙어 오는 「(vercel) 」
+_DESC_ARGS = re.compile(r"[:\s]*\$ARGUMENTS\s*$")  # 명령 파일 설명 끝의 「: $ARGUMENTS」
+_FRONT = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)
+_cmd_lock = threading.Lock()
+_cmd_locks: dict[tuple[str, str], threading.Lock] = {}
+_cmd_cache: dict[tuple[str, str], dict] = {}  # (설정 폴더, 작업 폴더) → {sig, at, out}
+_cmd_failed: dict[tuple[str, str], float] = {}  # (설정 폴더, 작업 폴더) → 마지막으로 묻기에 실패한 시각
+_mcp_seen: dict[tuple[str, str], dict[str, tuple[float, dict]]] = {}  # (설정 폴더, 작업 폴더) → MCP 명령 이름 → (본 시각, 줄)
+_builtin_logged: set[tuple] = set()
+_last_models: list[dict] = []  # 마지막으로 받은 models — 묻지 못한 목록에도 /model 고르기 단추를 보이게
+_static_cache: tuple[float, dict] | None = None
+# Orca 세션 id → (설정 폴더, 작업 폴더). queue() 가 폴링마다 적어 두어 /api/commands 가 Orca 에게 다시 묻지 않는다.
+_session_place: dict[str, tuple[Path | None, str]] = {}
+
+
+def static_commands() -> dict:
+    """builtin_tui.json. 서버를 켠 채 고쳐도 반영되게 수정 시각이 바뀌면 다시 읽는다."""
+    global _static_cache
+    mtime = COMMANDS_FILE.stat().st_mtime
+    if not _static_cache or _static_cache[0] != mtime:
+        _static_cache = (mtime, json.loads(COMMANDS_FILE.read_text(encoding="utf-8")))
+    return _static_cache[1]
+
+
+def _clean_desc(text: str | None, ending: str = "") -> str:
+    """설명 글에서 출처 꼬리(「 (user)」)·플러그인 머리(「(vercel) 」)·끝의 「: $ARGUMENTS」를 지운다 — 출처는 source 칸으로 따로 보인다."""
+    d = (text or "").strip()
+    if ending and d.endswith(ending):
+        d = d[: -len(ending)]
+    return _DESC_ARGS.sub("", _DESC_PLUGIN.sub("", d)).strip()
+
+
+def _static_row(t: dict, ui: str) -> dict:
+    """builtin_tui.json 의 명령 한 줄(tui·base) → 목록 줄. static 은 Claude Code 에게 받지 않은 줄이라는 표시다."""
+    row = {"name": t["name"], "insert": "/" + t["name"], "aliases": t.get("aliases") or [], "hint": t.get("hint") or "",
+           "desc": t.get("desc") or "", "source": "builtin", "static": True, "ui": ui}
+    for k in ("menu", "note"):
+        if t.get(k):
+            row[k] = t[k]
+    return row
+
+
+def _probe_row(c: dict, static: dict) -> dict | None:
+    """initialize 답의 명령 한 줄 → 목록 줄. 숨길 내부 명령(이름이 __ 로 시작하거나 hide 에 든 것)이면 None.
+    menu 는 Claude Code 가 메뉴에 보이는 짧은 설명이다(기본 명령 몇 개에만 온다)."""
+    name = c.get("name") or ""
+    if not name or name.startswith("__") or name in static.get("hide", []):
+        return None
+    row = {"name": name, "insert": "/" + name, "aliases": c.get("aliases") or [], "hint": c.get("argumentHint") or "",
+           "desc": _clean_desc(c.get("description"), c.get("descriptionEnding") or ""), "ui": "send"}
+    if c.get("menuDescription"):
+        row["menu"] = c["menuDescription"].strip()
+    if name.endswith(" (MCP)"):
+        # MCP 프롬프트는 「서버:프롬프트 (MCP)」로 온다. 같은 이름의 플러그인 명령과 헷갈리지 않게 문서가 함께 받는다고 적은
+        # /mcp__서버__프롬프트 꼴을 채운다.
+        server, _, prompt = name.removesuffix(" (MCP)").partition(":")
+        row.update(name=f"{server}:{prompt}", insert=f"/mcp__{server}__{prompt}", source="mcp", plugin=server)
+    elif c.get("builtin"):
+        row["source"] = "builtin"
+        row.update(static.get("override", {}).get(name, {}))
+    elif c.get("source") in ("user", "project"):
+        row["source"] = c["source"]
+    elif c.get("source") == "synced":
+        row["source"] = "claude.ai"  # claude.ai 에서 동기화한 스킬
+    elif ":" in name:
+        row.update(source="plugin", plugin=name.split(":", 1)[0])
+    else:
+        row["source"] = "builtin"
+    return row
+
+
+def _with_tui(rows: list[dict], static: dict) -> list[dict]:
+    """명령 목록 뒤에 터미널 전용 기본 명령을 붙인다. 새 판에서 답에 들어온 이름은 답 쪽을 쓴다."""
+    taken = {r["name"] for r in rows} | {a for r in rows for a in r["aliases"]}
+    return rows + [_static_row(t, t.get("ui") or "term") for t in static.get("tui", []) if t["name"] not in taken]
+
+
+def _base_rows(static: dict) -> list[dict]:
+    """고정 목록의 기준 판에서 Claude Code 가 답한 기본 명령 — 묻지 못했을 때 쓴다."""
+    hide = set(static.get("hide", []))
+    override = static.get("override", {})
+    out = []
+    for b in static.get("base", []):
+        if b["name"].startswith("__") or b["name"] in hide:
+            continue
+        row = _static_row(b, "send")
+        row.update(override.get(b["name"], {}))
+        out.append(row)
+    return out
+
+
+def _project_dirs(cwd: str) -> list[Path]:
+    """작업 폴더부터 저장소 뿌리(.git 이 있는 폴더)까지. 저장소 밖이면 홈 폴더 바로 아래에서 멈춘다."""
+    out, d, home = [], Path(cwd), Path.home()
+    while True:
+        out.append(d)
+        if (d / ".git").exists() or d == home or d.parent in (d, home):
+            return out
+        d = d.parent
+
+
+def _commands_sig(home: Path, cwd: str) -> tuple:
+    """목록을 바꾸는 파일들의 수정 시각 — 하나라도 바뀌거나 생기거나 지워지면 다시 묻는다. .claude.json 은 세션이 돌 때마다
+    바뀌는 파일이라 넣지 않는다(COMMANDS_TTL_S 가 대신한다)."""
+    files = [home / "settings.json", home / "plugins" / "installed_plugins.json",
+             *home.glob("skills/*/SKILL.md"), *home.glob("commands/**/*.md")]
+    for d in _project_dirs(cwd):
+        dot = d / ".claude"
+        files += [dot / "settings.json", dot / "settings.local.json", d / ".mcp.json",
+                  *dot.glob("skills/*/SKILL.md"), *dot.glob("commands/**/*.md")]
+    sig = []
+    for f in files:
+        try:
+            sig.append((str(f), f.stat().st_mtime_ns))
+        except OSError:
+            continue
+    return tuple(sorted(sig))
+
+
+def _kill_group(p: subprocess.Popen, sig: int) -> None:
+    try:
+        os.killpg(p.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _reap(p: subprocess.Popen) -> None:
+    """묻기를 마친 claude 를 끝낸다. SIGTERM 을 받은 claude 는 자기가 띄운 MCP 서버를 끝내고 등록 파일을 지운 뒤 나간다.
+    PROBE_EXIT_S 안에 나가지 않으면, 그리고 나간 뒤에도 묶음에 남은 프로세스가 있으면 묶음째 SIGKILL 한다."""
+    try:
+        p.terminate()
+        p.wait(timeout=PROBE_EXIT_S)
+    except subprocess.TimeoutExpired:
+        pass
+    _kill_group(p, signal.SIGKILL)
+    try:
+        p.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+    for pipe in (p.stdin, p.stdout):
+        try:
+            pipe.close()
+        except OSError:
+            pass
+
+
+def probe_commands(home: Path, cwd: str) -> dict:
+    """Claude Code 에게 (설정 폴더, 작업 폴더)의 / 메뉴 목록을 묻는다 → initialize 답(commands · models · claude_code_version …).
+    훅을 끈다(disableAllHooks) — 켜 두면 묻을 때마다 플러그인과 Orca 의 SessionStart 훅이 돈다. 대화 파일도 남기지 않는다
+    (--no-session-persistence) — 남기면 ⌃R 의 resume 목록에 빈 대화가 쌓인다. claude 는 MCP 서버를 자식 프로세스로 띄우므로
+    새 프로세스 묶음(start_new_session)으로 띄워 묶음째 끝낸다(_reap)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ORCA_") and k not in PROBE_DROP_ENV}
+    # 기본 설정 폴더(~/.claude)는 CLAUDE_CONFIG_DIR 를 비워야 한다 — 이 값이 있으면 Claude Code 가 ~/.claude.json 대신
+    # <설정 폴더>/.claude.json 을 읽는다.
+    if home == Path.home() / ".claude":
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        env["CLAUDE_CONFIG_DIR"] = str(home)
+    env["DISABLE_AUTOUPDATER"] = "1"
+    p = subprocess.Popen(
+        [CLAUDE_BIN, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+         "--no-session-persistence", "--settings", '{"disableAllHooks":true}'],
+        cwd=cwd, env=env, text=True, encoding="utf-8", errors="replace",
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+    timed_out = threading.Event()
+
+    def give_up() -> None:
+        # 묶음을 끝내면 stdout 이 닫혀 아래 읽기가 끝난다.
+        timed_out.set()
+        _kill_group(p, signal.SIGKILL)
+
+    killer = threading.Timer(PROBE_TIMEOUT_S, give_up)
+    killer.start()
+    try:
+        p.stdin.write(json.dumps({"type": "control_request", "request_id": "cmds", "request": {"subtype": "initialize"}}) + "\n")
+        p.stdin.flush()
+        for line in p.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("type") == "control_response":
+                resp = msg.get("response") or {}
+                if resp.get("subtype") != "success":
+                    raise RuntimeError(f"initialize 실패: {snip(resp.get('error'))}")
+                return resp.get("response") or {}
+        raise RuntimeError(f"{PROBE_TIMEOUT_S}초 안에 답하지 않았습니다" if timed_out.is_set() else "답 없이 끝났습니다")
+    finally:
+        killer.cancel()
+        threading.Thread(target=_reap, args=(p,), daemon=True).start()
+
+
+def _front_matter(text: str) -> tuple[dict, str]:
+    """SKILL.md·명령 파일 → (앞머리 칸, 본문). 앞머리는 「칸: 값」 한 줄과 > · | 로 여러 줄에 쓴 값만 읽는다."""
+    m = _FRONT.match(text)
+    if not m:
+        return {}, text
+    out: dict[str, str] = {}
+    key, lines = None, []
+    for line in m.group(1).splitlines():
+        if key and (line[:1] in (" ", "\t") or not line.strip()):
+            lines.append(line.strip())
+            continue
+        if key:
+            out[key], key = " ".join(x for x in lines if x), None
+        k, sep, v = line.partition(":")
+        if not sep or line[:1] in (" ", "\t", "#"):
+            continue
+        if v.strip() in (">", "|", ">-", "|-", ">+", "|+"):
+            key, lines = k.strip(), []
+        else:
+            out[k.strip()] = v.strip().strip("'\"")
+    if key:
+        out[key] = " ".join(x for x in lines if x)
+    return out, text[m.end():]
+
+
+def _file_commands(home: Path, cwd: str) -> list[dict]:
+    """묻기에 실패했을 때 쓸 사용자·프로젝트 스킬과 명령 — 파일을 직접 읽는다. Claude Code 가 하는 정리 가운데
+    user-invocable: false 빼기와 「이름이 겹치면 사용자 쪽」만 따른다(켠 플러그인 고르기·끈 스킬 빼기는 못 한다)."""
+    rows: dict[str, dict] = {}
+    for base, source in [(home, "user")] + [(d / ".claude", "project") for d in _project_dirs(cwd)]:
+        found = [(f, f.parent.name) for f in sorted(base.glob("skills/*/SKILL.md"))]
+        # .claude/commands/ns/sub-cmd.md 는 ns:sub-cmd 라는 이름이 된다.
+        found += [(f, ":".join(f.relative_to(base / "commands").with_suffix("").parts)) for f in sorted(base.glob("commands/**/*.md"))]
+        for f, name in found:
+            try:
+                meta, body = _front_matter(f.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                continue
+            if meta.get("user-invocable", "").lower() == "false" or name in rows:
+                continue
+            first = next((x.strip().lstrip("#").strip() for x in body.splitlines() if x.strip()), "")
+            rows[name] = {"name": name, "insert": "/" + name, "aliases": [], "hint": meta.get("argument-hint", ""),
+                          "desc": _clean_desc(meta.get("description") or first), "source": source, "ui": "send"}
+    return list(rows.values())
+
+
+def static_list(home: Path | None = None, cwd: str = "") -> dict:
+    """Claude Code 에게 묻지 못한 목록 — 고정 목록(기준 판의 기본 명령 + 터미널 전용)에, 폴더를 알면 그 사용자·프로젝트
+    스킬과 명령을 앞에 더한다. 플러그인·claude.ai·MCP 명령은 빠진다(partial)."""
+    static = static_commands()
+    rows = (_file_commands(home, cwd) if home and cwd else []) + _base_rows(static)
+    return {"claudeVersion": "", "staticBase": static.get("claudeVersion") or "", "cwd": cwd, "readAt": 0,
+            "stale": False, "partial": True, "commands": _with_tui(rows, static), "models": _last_models}
+
+
+def _merge_mcp(key: tuple[str, str], rows: list[dict]) -> list[dict]:
+    """이번 답에 없는 MCP 프롬프트도 MCP_KEEP_S 안에 본 것이면 넣는다."""
+    now = time.time()
+    seen = _mcp_seen.setdefault(key, {})
+    for r in rows:
+        if r["source"] == "mcp":
+            seen[r["name"]] = (now, r)
+    have = {r["name"] for r in rows}
+    for name, (at, r) in list(seen.items()):
+        if now - at > MCP_KEEP_S:
+            del seen[name]
+        elif name not in have:
+            rows.append(r)
+    return rows
+
+
+def _log_builtin_change(raw: dict, static: dict) -> None:
+    """답의 기본 명령 이름을 고정 목록의 기준 판(base)과 맞대어, 늘거나 준 이름을 (판, 차이)마다 한 번 로그에 남긴다.
+    builtin_tui.json 을 새 판에 맞출 때 이 로그를 본다. 계정·기능 설정에 따라 켜지는 명령도 여기 잡힌다."""
+    now = {c.get("name") for c in raw.get("commands") or [] if c.get("builtin")}
+    was = {b["name"] for b in static.get("base", [])}
+    added, removed = sorted(now - was), sorted(was - now)
+    key = (raw.get("claude_code_version"), tuple(added), tuple(removed))
+    if (added or removed) and key not in _builtin_logged:
+        _builtin_logged.add(key)
+        log("commands_builtin_changed", version=key[0], base=static.get("claudeVersion"), added=added, removed=removed)
+
+
+def commands_for(home: Path, cwd: str) -> dict:
+    """(설정 폴더, 작업 폴더)의 / 명령 목록 — GET /api/commands 의 답. 서명(_commands_sig)이 같고 COMMANDS_TTL_S 안이면 캐시를 준다.
+    같은 열쇠는 한 번에 하나만 묻는다 — 묻는 동안 온 요청은 그 답을 기다린다. 묻기에 실패하면 지난 답(stale)이나,
+    그것도 없으면 파일로 만든 목록(partial)을 준다."""
+    key = (str(home), cwd)
+    with _cmd_lock:
+        lock = _cmd_locks.setdefault(key, threading.Lock())
+    with lock:
+        static = static_commands()
+        sig = _commands_sig(home, cwd)
+        hit = _cmd_cache.get(key)
+        if hit and hit["sig"] == sig and time.time() - hit["at"] < COMMANDS_TTL_S:
+            return hit["out"]
+        if time.time() - _cmd_failed.get(key, 0) < COMMANDS_RETRY_S:
+            return {**hit["out"], "stale": True} if hit else static_list(home, cwd)
+        started = time.monotonic()
+        try:
+            raw = probe_commands(home, cwd)
+        except Exception as e:  # noqa: BLE001 — 실행 파일 없음 · 시간 넘김 · 답 형식이 다름
+            _cmd_failed[key] = time.time()
+            log("commands_error", home=str(home), cwd=cwd, ms=round((time.monotonic() - started) * 1000), error=snip(e))
+            return {**hit["out"], "stale": True} if hit else static_list(home, cwd)
+        _cmd_failed.pop(key, None)
+        _log_builtin_change(raw, static)
+        rows = _merge_mcp(key, [r for r in (_probe_row(c, static) for c in raw.get("commands") or []) if r])
+        models = [{"value": m["value"], "displayName": m.get("displayName") or "", "description": m.get("description") or ""}
+                  for m in raw.get("models") or [] if isinstance(m, dict) and m.get("value")]
+        if models:
+            _last_models[:] = models
+        out = {"claudeVersion": raw.get("claude_code_version") or "", "staticBase": static.get("claudeVersion") or "",
+               "cwd": cwd, "readAt": int(time.time()), "stale": False, "partial": False,
+               "commands": _with_tui(rows, static), "models": models}
+        _cmd_cache[key] = {"sig": sig, "at": time.time(), "out": out}
+        log("commands_probe", home=str(home), cwd=cwd, version=out["claudeVersion"], count=len(out["commands"]),
+            ms=round((time.monotonic() - started) * 1000))
+        return out
+
+
+def session_place(session_id: str) -> tuple[Path, str]:
+    """Orca 세션 id → (설정 폴더, 작업 폴더). queue() 가 적어 둔 값을 쓰고, 없으면 history() 처럼 Orca 에게 묻는다.
+    작업 폴더는 등록 파일의 cwd(claude 를 띄운 폴더)이고, 등록 파일을 못 찾으면 Orca 워크스페이스 폴더와 Orca 가 새 터미널에
+    쓰는 계정의 설정 폴더로 대신한다."""
+    home, cwd = _session_place.get(session_id, (None, ""))
+    if not cwd:
+        places = orca("agent", "show", "--id", session_id).get("places") or []
+        if not places:
+            places = [a for a in orca("agent", "list").get("agents") or [] if a.get("orcaSessionId") == session_id]
+        place = places[0] if places else {}
+        cwd = (place.get("worktreeId") or "").split("::", 1)[-1]
+        reg = registration(place.get("title") or "", cwd, place.get("paneKey")) if place else None
+        if reg:
+            home, cwd = reg[0], reg[1].get("cwd") or cwd
+    if not cwd or not Path(cwd).is_dir():
+        raise ValueError("세션의 작업 폴더를 찾지 못했습니다")
+    return home or active_claude_home() or Path.home() / ".claude", cwd
 
 
 # ── 이미지 첨부 ───────────────────────────────────────────────
@@ -1266,8 +1655,11 @@ def queue() -> dict:
         )
         # 이 세션의 Claude 세션 등록 파일(registration) — 그 sessionId 로 마지막 답의 shortly 요약을 고르고, 작업 현황판의
         # 담당 세션(owner.session_id)과 맞댄다.
-        reg = registration(a.get("title") or "", (a.get("worktreeId") or "").split("::", 1)[-1], a.get("paneKey"), regs)
+        ws_path = (a.get("worktreeId") or "").split("::", 1)[-1]
+        reg = registration(a.get("title") or "", ws_path, a.get("paneKey"), regs)
         claude_sid = reg[1].get("sessionId") if reg else None
+        # 답 칸의 / 명령 목록이 이 세션의 설정 폴더·작업 폴더를 Orca 에게 다시 묻지 않고 찾게 적어 둔다(session_place).
+        _session_place[a.get("orcaSessionId")] = (reg[0], reg[1].get("cwd") or ws_path) if reg else (None, ws_path)
         summary = summary_of(message, shortly_by_head(claude_sid)) if message and claude_sid else None
         items.append(
             {
@@ -1746,6 +2138,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, out)
             except Exception as e:  # noqa: BLE001
                 log("history_error", id=sid[:8], error=snip(e))
+                return self._json(502, {"error": str(e)})
+        if self.path == "/api/commands" or self.path.startswith("/api/commands?"):
+            # 답 칸의 / 명령 목록(commands_for). id 가 없으면 고정 목록만 준다 — 페이지가 세션 목록을 받기 전에 쓴다.
+            if not self._authed():
+                return self._json(403, {"error": "token"})
+            sid = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+            if sid and not _SESSION_ID.match(sid):
+                return self._json(400, {"error": "id"})
+            try:
+                if not sid:
+                    return self._json(200, static_list())
+                return self._json(200, commands_for(*session_place(sid)))
+            except Exception as e:  # noqa: BLE001
+                log("commands_error", id=sid[:8], error=snip(e))
                 return self._json(502, {"error": str(e)})
         if self.path in ("/api/repos", "/api/resumable"):
             if not self._authed():

@@ -884,8 +884,32 @@ def _teammate_busy(path: Path) -> bool:
 
 
 def transcript_file(home: Path, reg: dict) -> Path | None:
-    """등록 파일 → 대화 파일. 첫 메시지를 받기 전의 세션은 대화 파일이 없다."""
-    return next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+    """등록 파일 → 대화 파일. 첫 메시지를 받기 전의 세션은 대화 파일이 없다. 다만 fork 한 세션(claude --resume <id> --fork-session)은
+    새 세션 id 를 받고도 첫 메시지 전까지 제 대화 파일을 쓰지 않으므로, 그동안은 이어받은 원래 세션의 대화 파일을 준다(fork_parent)."""
+    found = next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+    if found is None and (parent := fork_parent(reg.get("pid"))):
+        found = next(iter((home / "projects").glob(f"*/{parent}.jsonl")), None)
+    return found
+
+
+_fork_parent: dict[int, str | None] = {}
+
+
+def fork_parent(pid) -> str | None:
+    """claude 프로세스가 --resume <id> --fork-session 으로 떴으면 그 <id>. 프로세스 명령줄(ps)에서 읽고 pid 마다 한 번만 묻는다."""
+    if not isinstance(pid, int):
+        return None
+    if pid not in _fork_parent:
+        try:
+            argv = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.split()
+        except Exception:  # noqa: BLE001 — 못 읽으면 fork 아님으로 본다
+            argv = []
+        parent = None
+        if "--fork-session" in argv and "--resume" in argv:
+            i = argv.index("--resume")
+            parent = argv[i + 1] if i + 1 < len(argv) else None
+        _fork_parent[pid] = parent
+    return _fork_parent[pid]
 
 
 def background_tasks(home: Path, reg: dict, path: Path | None) -> list[dict]:
@@ -2284,11 +2308,6 @@ def queue() -> dict:
             screen_dialog(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle)
             if a.get("state") in ("waiting", "blocked") else (None, None)
         )
-        # 대화 기록이 없는 done 세션 — 화면에 입력줄이 보이면 첫 요청을 기다리는 빈 세션이다(fresh_session).
-        fresh = (
-            a.get("state") == "done" and not message and not has_transcript
-            and fresh_session(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle, a.get("title") or "")
-        )
         # 이 세션의 Claude 세션 등록 파일(registration) — 그 sessionId 로 마지막 답의 shortly 요약을 고르고, 작업 현황판의
         # 담당 세션(owner.session_id)과 맞댄다.
         ws_path = (a.get("worktreeId") or "").split("::", 1)[-1]
@@ -2301,6 +2320,11 @@ def queue() -> dict:
         summary = summary_of(message, shortly_by_head(claude_sid)) if message and claude_sid else None
         # 대화 파일 — 1초마다 오는 /api/history 가 이걸로 찾는다(_transcript_of).
         tpath = transcript_file(*reg) if reg else None
+        # fork 한 세션은 첫 메시지 전까지 Orca 가 agent_no_transcript 를 주지만, 이어받은 대화(tpath)가 있으니 빈 세션이 아니다.
+        fresh = (
+            a.get("state") == "done" and not message and not has_transcript and tpath is None
+            and fresh_session(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle, a.get("title") or "")
+        )
         if tpath is not None:
             _transcript_of[a.get("orcaSessionId")] = tpath
         items.append(

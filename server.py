@@ -1704,7 +1704,10 @@ def queue() -> dict:
         # working 이거나, Orca 가 마지막 답을 비워 준 세션은 대화 기록을 직접 읽는다.
         if a.get("state") == "working" or not message:
             read_reply, request, has_transcript = working_info(a.get("orcaSessionId"), a.get("updatedAt") or 0)
-            message = message or read_reply
+            # working 세션의 lastAssistantMessage 는 믿지 않는다 — Orca 는 도구가 끝날 때(PostToolUse·PostToolUseFailure 훅) 이 칸을
+            # 도구 출력(「Exit code 1 …」 등)으로 채워, 턴이 도는 중인데도 답이 있는 것처럼 보이게 한다. 대화 기록의 맨 끝이 도구 호출
+            # 없는 답일 때만 답으로 본다(working_info) — 턴은 끝났고 백그라운드 작업만 도는 세션이 여기에 든다.
+            message = read_reply if a.get("state") == "working" else message or read_reply
             if a.get("state") != "working":
                 request = None
         handle = handle_of.get(a.get("paneKey"))

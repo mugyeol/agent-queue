@@ -416,7 +416,7 @@
   .next .row .wsd { width: 7px; height: 7px; border-radius: 50%; background: var(--ws, var(--muted)); flex: none; }
   .next .row .wsn { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .next .row .sub .tail { flex: none; }
-  /* 줄 오른쪽 끝 — 평소에는 단축키(⌃n), 마우스를 올리거나 키보드 포커스가 오면 그 자리에 세션 종료(×)가 나온다. */
+  /* 줄 오른쪽 끝 — 평소에는 단축키(⌃n), 마우스를 올리거나 키보드 포커스가 오면 그 자리에 일시 정지·슬립·세션 종료 단추가 나온다. */
   .next .row .rend { flex: none; display: grid; justify-items: end; }
   .next .row .rend > * { grid-area: 1 / 1; }
   .next .row .key { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 3px; }
@@ -427,6 +427,7 @@
   .next .row .racts { display: flex; gap: 4px; }
   .next .row .rz { font-size: 13px; }
   .next .row .rz:hover { color: var(--accent); border-color: var(--accent); }
+  .next .row .rp svg { width: 11px; height: 11px; }
   /* 「슬립」 머리 — 기본으로 접혀 있고, 누르면 펼친다. 접혀 있어도 개수와 급한 세션 수가 보인다. */
   .next .sleep-head { align-self: flex-start; display: flex; align-items: center; gap: 6px; margin: 18px 0 6px; padding: 2px 8px;
     border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12px; line-height: 16px; font-weight: 700;
@@ -438,7 +439,7 @@
   .next .sleep-head[aria-expanded="true"] .caret { transform: rotate(90deg); }
   .next .row:hover .rx, .next .row:focus-within .rx { opacity: 1; }
   .next .row:hover .rend:has(.rx) .key, .next .row:focus-within .rend:has(.rx) .key { visibility: hidden; }
-  /* 터치 화면에는 마우스 올림이 없어 × 를 늘 보인다. */
+  /* 터치 화면에는 마우스 올림이 없어 단추를 늘 보인다. */
   @media (hover: none) { .next .row .rx { opacity: 1; } .next .row .rend:has(.rx) .key { visibility: hidden; } }
   .choice { margin: 14px 0 6px; padding: 12px; border: 1px solid var(--waiting); border-radius: 10px; }
   .choice-head { font-size: 12px; font-weight: 700; color: var(--waiting); }
@@ -1661,10 +1662,26 @@ function renderList(all, held, slept) {
     }
     row.querySelector(".key").textContent = keyText;
     row.title = keyText ? `${titleOf(it)} — ${keyText.replace(" ", "·")} 로도 고를 수 있습니다` : titleOf(it);
-    // 마우스를 올리거나 키보드 포커스가 오면 단축키 자리에 슬립(☾, 슬립 줄에서는 ☀)과 세션 종료(×)가 나온다.
+    // 마우스를 올리거나 키보드 포커스가 오면 단축키 자리에 일시 정지(⏸, 일시 정지 줄에서는 해제 ▶)·슬립(☾, 슬립 줄에서는 ☀)·
+    // 세션 종료(×)가 나온다. 슬립 줄의 ⏸ 는 슬립에서 빼 일시 정지로 옮긴다.
     const acts = document.createElement("span");
     acts.className = "racts";
     const asleep = sleeping.has(it.id);
+    const held = paused.has(it.id);
+    const rp = document.createElement("button");
+    rp.type = "button";
+    rp.className = "rx rz rp";
+    rp.innerHTML = held ? RESUME_ICON : PAUSE_ICON;
+    if (held) setTip(rp, "일시 정지 해제", "이 세션을 대기 순서로 돌려놓습니다");
+    else setTip(rp, "일시 정지", asleep
+      ? "이 세션을 「슬립」에서 빼 「일시 정지」 목록으로 옮깁니다"
+      : "이 세션을 「일시 정지」 목록으로 옮깁니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다");
+    rp.setAttribute("aria-label", `${titleOf(it)} ${held ? "일시 정지 해제" : "일시 정지"}`);
+    rp.addEventListener("click", (e) => {
+      e.stopPropagation();
+      rowPause(latest(it.id) ?? it);
+    });
+    acts.appendChild(rp);
     const rz = document.createElement("button");
     rz.type = "button";
     rz.className = "rx rz";
@@ -2274,6 +2291,31 @@ function sleepSession(it) {
   if (ta) drafts.set(it.id, ta.value);
   selectReason = "sleep";
   leave("sleep");
+}
+// 목록 줄의 일시 정지 단추 — 정지한 세션이면 풀어 대기 순서로 돌려놓고, 아니면 「일시 정지」 목록으로 옮긴다(슬립에서도 옮긴다).
+// 세션 카드에 떠 있던 세션을 정지하면 카드의 ⏸·⌃P 처럼 다음 세션을 띄운다. 풀 때는 카드를 그대로 둔다.
+function rowPause(it) {
+  if (paused.has(it.id)) {
+    setPaused(it.id, false);
+    plog("unpause", { id: it.id.slice(0, 8), title: it.title, from: "list" });
+    render();
+    setStatus(`「${titleOf(it)}」의 일시 정지를 풀었습니다. 대기 순서로 돌아갔습니다`);
+    return;
+  }
+  const onFront = it.id === currentId && frontItem?.id === it.id && document.getElementById("front").dataset.id === it.id;
+  if (onFront && leaving) return;
+  setPaused(it.id, true);
+  moveToBack(it);
+  plog("pause", { id: it.id.slice(0, 8), title: it.title, from: "list" });
+  if (!onFront || view !== "queue") {
+    render();
+    setStatus(`「${titleOf(it)}」을 일시 정지에 넣었습니다`);
+    return;
+  }
+  const ta = document.querySelector("#front textarea");
+  if (ta) drafts.set(it.id, ta.value);
+  selectReason = "pause";
+  leave("pause");
 }
 function wakeSession(it) {
   setSleeping(it.id, false);

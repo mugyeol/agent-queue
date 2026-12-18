@@ -232,7 +232,7 @@
   #bgPop { position: fixed; z-index: 9; width: 320px; max-width: calc(100vw - 32px); max-height: 50vh; overflow: auto; background: var(--panel);
     border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); display: grid; gap: 8px; }
   #bgPop[hidden] { display: none; }
-  /* 문서함 — 카드 머리의 문서 단추(.docs-btn)와 이 세션에서 만든 문서 목록(#docsPop). 자리는 placeDocsPop 이 맞춘다. */
+  /* 문서함 — 카드 머리의 문서 단추(.docs-btn)와 이 세션에서 만들거나 고친 문서 목록(#docsPop). 자리는 placeDocsPop 이 맞춘다. */
   .docs-btn { position: relative; }
   .docs-btn .n { position: absolute; top: -6px; left: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px;
     background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
@@ -782,7 +782,7 @@
 <div id="tip" hidden role="tooltip"><div class="l"></div><div class="m"></div></div>
 <div id="toast" hidden role="status"><div class="tt"></div><div class="tp"></div></div>
 <div id="bgPop" hidden role="dialog" aria-label="백그라운드 작업"></div>
-<div id="docsPop" hidden role="dialog" aria-label="이 세션에서 만든 문서"></div>
+<div id="docsPop" hidden role="dialog" aria-label="이 세션에서 만들거나 고친 문서"></div>
 <div class="page">
   <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션이 세션 카드로 열립니다. 두 번 누르거나 ⌃클릭하면 대기 순서와 일시 정지에 그 워크스페이스의 세션만 보이고, 한 번 더 그렇게 하면 체크한 워크스페이스가 모두 보입니다">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div>
     <div class="usage" id="usage" hidden>
@@ -1404,7 +1404,7 @@ function render() {
         <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span><button type="button" class="bg-btn" aria-expanded="false" aria-controls="bgPop" title="이 세션이 지금 돌리는 백그라운드 작업 수입니다. 누르면 목록을 엽니다" hidden></button></div>
         <div class="owned"></div>
         <div class="acts">
-          <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만든 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
+          <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만들거나 고친 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
           <button class="deq" data-tip="dequeue ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="dequeue">${DEQ_ICON}</button>
           <button type="button" class="pause"></button>
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
@@ -1584,7 +1584,7 @@ document.addEventListener("mousedown", (e) => {
   if (!bgPop.hidden && !e.target.closest("#bgPop, .bg-btn")) closeBgPop();
 });
 
-// 문서함 — 이 세션에서 만든 문서(server.py session_docs). 카드가 대화 기록을 받을 때 함께 받고(loadConv),
+// 문서함 — 이 세션에서 만들거나 고친 문서(server.py session_docs). 카드가 대화 기록을 받을 때 함께 받고(loadConv),
 // 답을 쓰는 중이라 카드가 멈춰 있을 수 있어 단추를 누를 때도 다시 받는다.
 const docsOf = new Map();  // 세션 id → [{title, url, path, updatedAt}]
 let docsOpenId = null;
@@ -1601,7 +1601,7 @@ function fillDocs(id) {
   if (!open) return;
   const h = document.createElement("div");
   h.className = "h";
-  h.textContent = "이 세션에서 만든 문서";
+  h.textContent = "이 세션에서 만들거나 고친 문서";
   const rows = docs.map((d) => {
     const row = document.createElement("button");
     row.type = "button";

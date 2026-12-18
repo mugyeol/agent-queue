@@ -789,7 +789,7 @@ def _first_commit_at(path: Path, born: float) -> float | None:
 
 
 def session_docs(path: Path) -> list[dict]:
-    """대화 파일 → 이 세션에서 만든 문서 [{title, url, path, updatedAt}], 최근에 고친 순서."""
+    """대화 파일 → 이 세션에서 만들거나 고친 문서 [{title, url, path, updatedAt}], 최근에 고친 순서."""
     started = 0.0
     links: dict[str, str] = {}  # 파일 경로 → 마지막으로 링크한 글
     with path.open(encoding="utf-8") as f:
@@ -819,9 +819,14 @@ def session_docs(path: Path) -> list[dict]:
             continue  # 옮기거나 지운 파일
         if not real.is_file() or any(real.is_relative_to(d) for d in DOC_SKIP_DIRS):
             continue
-        # 파일을 통째로 바꿔 쓰는 편집기는 생성 시각도 새로 찍는다 — 저장소 파일은 처음 커밋된 때로 한 번 더 본다.
+        # 세션을 시작한 뒤에 생겼거나 고친 문서를 모은다 — 앞 세션이 만든 목업을 이 세션이 고쳐 링크한 것도 이 세션의 문서다.
+        # 저장소 파일(README 등)은 고친 것만으로는 넣지 않고 처음 커밋된 때로 본다 — 파일을 통째로 바꿔 쓰는 편집기는
+        # 생성 시각도 새로 찍어서다.
         added = _first_commit_at(real, stat.st_birthtime)
-        if stat.st_birthtime < started or (added is not None and added < started):
+        if added is not None:
+            if added < started:
+                continue
+        elif stat.st_birthtime < started and stat.st_mtime < started:
             continue
         home = str(Path.home())
         docs[real] = {

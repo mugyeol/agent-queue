@@ -168,6 +168,8 @@ _ASK_HEAD = re.compile(r"^\s*Ask\s*·\s*(.*?)\s*$")
 _OPTION = re.compile(r"^\s*(❯)?\s*(\d+)\.\s+(.*?)\s*$")
 _TAB_MARK = re.compile(r"[☐☒✔]")
 KEY_DOWN, KEY_UP, KEY_ENTER, KEY_ESC = "\x1b[B", "\x1b[A", "\r", "\x1b"
+# ⌃Enter 로 보낼 때 Esc 와 글 사이에 쉬는 시간(초) — Esc 뒤 바로 온 글자를 ⌥+글자로 읽지 않을 만큼.
+INTERRUPT_SETTLE_S = 0.3
 # 키 사이 간격 — 한 번에 몰아 쓰면 화면 프로그램이 키 여럿을 한 입력으로 읽을 수 있다.
 KEY_GAP_S = 0.08
 TYPE_SOMETHING = "Type something"
@@ -1896,12 +1898,17 @@ class Handler(BaseHTTPRequestHandler):
                 images = [str(x) for x in (body.get("images") or [])][:10]
                 if not text and not images:
                     return self._json(400, {"error": "빈 답"})
+                # ⌃Enter — 만들던 답을 Esc 로 먼저 멈춘다. 바로 이어 글을 치면 Claude Code 가 Esc 와 첫 글자를 ⌥+글자로
+                # 읽을 수 있어 INTERRUPT_SETTLE_S 만큼 쉬고 친다.
+                if body.get("interrupt"):
+                    orca("terminal", "send", "--terminal", handle, "--text", KEY_ESC)
+                    time.sleep(INTERRUPT_SETTLE_S)
                 attach_images(handle, images)
                 if text:
                     out = orca("terminal", "send", "--terminal", handle, "--text", text, "--enter")
                 else:
                     out = orca("terminal", "send", "--terminal", handle, "--text", KEY_ENTER)
-                log("send", **who, text=snip(text), images=len(images), ms=round((time.monotonic() - started) * 1000))
+                log("send", **who, text=snip(text), images=len(images), interrupt=bool(body.get("interrupt")), ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/rename":
                 # 세션 이름 바꾸기 — Claude Code 의 /rename 명령을 터미널에 친다. Orca 목록의 제목이 이 이름을 따른다.

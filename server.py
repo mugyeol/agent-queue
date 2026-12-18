@@ -7,9 +7,11 @@ Orca CLI 를 그대로 부른다.
 - 목록  orca agent list --json      (state · lastAssistantMessage · updatedAt · paneKey)
 - 작업중 working 세션의 마지막 답·요청은 orca agent read --id <id> 로 읽는다(working_info)
 - 대상  orca terminal list --json   (paneKey = tabId:leafId → 터미널 handle)
-- 답    orca terminal send --terminal <handle> --text <답> --enter --json (blocked 세션은 페이지가 막는다 — 권한 확인 창의 선택지를 누를 수 있다)
+- 답    orca terminal send --terminal <handle> --text <답> --enter --json (질문·권한 확인 창이 뜬 세션은 페이지가 입력칸을 막는다 — Enter 가 그 창의 선택지를 누를 수 있다)
 - 닫기  orca terminal close --terminal <handle> --json
-- 선택  waiting(선택지 질문 창)은 orca terminal read 로 화면을 읽고, ↑/↓·Enter 키를 orca terminal send 로 보낸다(choose)
+- 선택  waiting(선택지 질문 창)은 orca terminal read 로 화면을 읽고, ↑/↓·Enter 키를 orca terminal send 로 보낸다(choose).
+        권한 확인 창도 화면에서 읽고, 같은 창인지 다시 읽어 맞댄 뒤 고른다(permit)
+- 진행  카드에 띄운 working 세션의 터미널 화면에서 Claude Code 의 진행 줄(경과 시간·토큰 수)을 읽는다(screen_progress)
 - 파일  답 속 file:// 링크는 페이지가 /api/open 으로 넘기고 macOS open 으로 연다
 - 새 세션 orca agent launch --agent claude(launch) · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
 - 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
@@ -17,6 +19,7 @@ Orca CLI 를 그대로 부른다.
 - 터미널 페이지 오른쪽 「터미널」 탭은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 새로 생길 때마다 보내고, 키 입력·창 크기는
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
 - 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
+- 대화  카드의 대화는 대화 파일(.jsonl)을 처음 한 번만 다 읽고 그다음부터는 새로 붙은 줄만 읽어 /api/history 로 준다(conv_state)
 - 문서함 답에 file:// 로 링크한 문서 가운데 세션이 시작한 뒤 생긴 것을 대화 파일에서 모아 /api/history 에 함께 준다(session_docs)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 - 작업 현황 /taskboard 스킬이 쓰는 ~/docs/agent/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
@@ -33,6 +36,8 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -135,7 +140,7 @@ def my_request(text: str) -> str | None:
 
 
 # 터미널에서 도는 슬래시 명령(/rename·/model·/context 등)이 찍은 결과. 대화 파일에 <local-command-stdout>(실패면 stderr)로 남고,
-# 카드는 이 글을 「명령 결과」로 보인다(history_from_transcript). 결과 글에는 터미널 색 코드가 섞여 올 수 있어 지운다.
+# 카드는 친 명령 옆에 이 글을 흐린 한 줄로 보인다(_user_entry 의 output). 결과 글에는 터미널 색 코드가 섞여 올 수 있어 지운다.
 _CMD_OUT = re.compile(r"<local-command-(stdout|stderr)>(.*?)</local-command-\1>", re.S)
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
@@ -149,7 +154,9 @@ def command_output(text: str) -> str | None:
 def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | None, bool]:
     """대화 기록에서 읽은 (답 글, 요청 글, 기록 있음). working 세션과, 마지막 답이 비어 온 세션에 쓴다.
 
-    orca agent list 는 working 세션의 lastAssistantMessage 를 비워 준다. 그래서 대화 기록(orca agent read)을 본다.
+    orca agent list 의 lastAssistantMessage 는 working 세션의 답으로 쓸 수 없다. Orca 는 턴을 시작할 때(UserPromptSubmit 훅) 이 값을
+    비우고, 도구가 끝나거나 실패할 때마다(PostToolUse·PostToolUseFailure) 그 도구의 출력으로, 턴이 끝날 때(Stop) 마지막 답으로 채운다.
+    그래서 대화 기록(orca agent read)을 본다.
     - 답 글: 맨 끝 기록이 도구 호출 없는 assistant 글이면 그 글. 맨 끝이 도구 호출이면 정말 일하는 중이라
       None 이다. 백그라운드 작업을 걸어 두고 답을 남긴 세션은 Orca 가 working 으로 두지만 여기서 잡힌다.
     - 요청 글: 가장 최근 user 기록의 글 — 그 세션이 무엇을 위해 일하는지. 읽은 범위에 없으면 None.
@@ -195,7 +202,7 @@ INTERRUPT_SETTLE_S = 0.3
 # 키 사이 간격 — 한 번에 몰아 쓰면 화면 프로그램이 키 여럿을 한 입력으로 읽을 수 있다.
 KEY_GAP_S = 0.08
 TYPE_SOMETHING = "Type something"
-_choice_cache: dict[str, tuple[int, float, dict | None]] = {}
+_choice_cache: dict[str, tuple[int, float, tuple[dict | None, dict | None]]] = {}
 
 
 def screen_lines(handle: str) -> list[str]:
@@ -274,18 +281,113 @@ def parse_choice(lines: list[str]) -> dict | None:
     }
 
 
-# 질문 창을 못 읽은 세션 — (세션, updatedAt) 마다 로그를 한 번만 남긴다.
+# ── 권한 확인 창 ─────────────────────────────────────────────
+# Claude Code 가 도구를 쓰기 전에 허락을 묻는 창. Orca 는 이 창이 뜬 Claude 세션을 waiting 으로 준다(PermissionRequest 훅과
+# permission_prompt 알림을 waiting 으로 바꾼다. blocked 는 다른 에이전트에만 쓴다) — 선택지 질문 창과 같은 상태라 화면 모양으로 가린다.
+# 12-15–12-18 서버 기록(choice_unparsed)에 남은 실제 화면은 이렇다(Claude Code 2.1.35x).
+#   ─────────────────────────────────────── ← 창 위 가로줄
+#    Bash command · from the writer agent      ← 머리 줄(오른쪽 끝에 「ctrl+x r to report unwanted prompt」가 붙기도 한다)
+#    Capture section screenshots of v2         ← 설명
+#   ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+#    │ rm -rf shots/* sheets/*; …               ← 명령
+#   ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+#    │ Dangerous rm operation on 'shots/*': …  ← 이유
+#    ⚠ Claude Code will automatically block this request in 1:57, …   ← 알림(없기도 하다)
+#    Do you want to proceed?
+#    ❯ 1. Yes
+#      2. No
+#    tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+PERM_FOOTER = "esc to cancel"
+_PERM_SEP = re.compile(r"^[╌┄┈╍]{8,}$")
+_AUTO_BLOCK = re.compile(r"automatically block this request in (\d+):(\d{2})")
+
+
+def parse_permission(lines: list[str]) -> dict | None:
+    """터미널 화면 → 권한 확인 창 {header, description, command, reason, notes, question, options, answerable, complete, sig,
+    deadline}. 창이 아니면 None. 글은 Claude Code 원문 그대로다.
+    - complete: 창 위 가로줄과 머리 줄이 화면에 보인다. 명령이 길어 창 머리가 화면 위로 밀려나면 False 다.
+    - answerable: 다 보이고(complete), 지금 고른 선택지 ❯ 가 하나이고, 번호가 1부터 차례로 이어진다 — 아니면 클큐에서 고르지 않는다.
+    - sig: 머리·설명·명령·이유·질문·선택지 글의 지문. 고를 때 다시 읽은 창의 지문이 페이지가 보여 준 것과 같아야 누른다(permit).
+      초를 세는 알림 줄(notes)은 넣지 않는다 — 1초마다 바뀐다.
+    - deadline: 알림 줄의 「automatically block this request in 1:57」을 읽어 셈한 시각(epoch ms). 없으면 None."""
+    foot = max((i for i, line in enumerate(lines) if PERM_FOOTER in line.lower()), default=None)
+    # 선택지 질문 창의 맨 아래 줄에도 「Esc to cancel」이 있지만 거기에는 「Enter to select」·「Enter to submit」이 함께 있다.
+    if foot is None or "enter to" in lines[foot].lower():
+        return None
+    start = max((i for i in range(foot) if (m := _OPTION.match(lines[i])) and m.group(2) == "1"), default=None)
+    if start is None:
+        return None
+    options: list[dict] = []
+    num_col = None
+    for line in lines[start:foot]:
+        m = _OPTION.match(line)
+        if m and (num_col is None or m.start(2) == num_col):
+            num_col = m.start(2)
+            options.append({"n": int(m.group(2)), "label": m.group(3), "description": "", "current": bool(m.group(1))})
+        elif line.strip():
+            options[-1]["description"] = (options[-1]["description"] + " " + line.strip()).strip()
+    q = next((i for i in range(start - 1, -1, -1) if lines[i].strip()), None)
+    if q is None or not lines[q].strip().endswith("?") or lines[q].lstrip().startswith("│"):
+        return None
+    question = lines[q].strip()
+    top = max((i for i in range(q) if _is_rule(lines[i])), default=None)
+    header, description, groups, notes = "", [], [[]], []
+    boxed = False
+    for line in lines[(top + 1 if top is not None else 0):q]:
+        s = line.strip()
+        if not s:
+            continue
+        if _PERM_SEP.match(s) or s[0] in "╭╰":
+            if groups[-1]:
+                groups.append([])
+            boxed = True
+        elif s.startswith("│"):
+            body = s[1:].rstrip("│").rstrip()
+            groups[-1].append(body[1:] if body.startswith(" ") else body)
+            boxed = True
+        elif boxed:
+            notes.append(s)
+        elif top is None:
+            continue  # 창 머리가 화면 밖이면 첫 상자 위의 줄이 창의 것인지 모른다
+        elif not header:
+            header = re.split(r"\s{3,}", s)[0]
+        else:
+            description.append(s)
+    groups = [g for g in groups if g]
+    command = "\n".join(groups[0]) if groups else ""
+    reason = "\n".join("\n".join(g) for g in groups[1:])
+    labels = [o["label"] for o in options]
+    sig = hashlib.sha1("\x1f".join([header, *description, command, reason, question, *labels]).encode()).hexdigest()[:16]
+    deadline = None
+    for note in notes:
+        m = _AUTO_BLOCK.search(note)
+        if m:
+            deadline = int(time.time() * 1000) + (int(m.group(1)) * 60 + int(m.group(2))) * 1000
+    trusted = (
+        len(options) >= 2 and sum(o["current"] for o in options) == 1
+        and [o["n"] for o in options] == list(range(1, len(options) + 1))
+    )
+    complete = top is not None and bool(header)
+    return {
+        "header": header, "description": " ".join(description), "command": command, "reason": reason, "notes": notes,
+        "question": question, "options": options, "answerable": trusted and complete, "complete": complete,
+        "sig": sig, "deadline": deadline,
+    }
+
+
+# 화면의 창을 못 읽은 세션 — (세션, updatedAt) 마다 로그를 한 번만 남긴다.
 _unparsed_logged: set[tuple[str, int]] = set()
 UNPARSED_TAIL = 25
 
 
-def waiting_choice(session_id: str, updated_at: int, handle: str | None) -> dict | None:
-    """waiting 세션의 질문 창(parse_choice) — updatedAt 이 그대로면 INFO_TTL_S 동안 다시 읽지 않는다.
+def screen_dialog(session_id: str, updated_at: int, handle: str | None) -> tuple[dict | None, dict | None]:
+    """waiting·blocked 세션의 화면에 뜬 창 — (선택지 질문 창(parse_choice), 권한 확인 창(parse_permission)). 둘 가운데 하나만 채운다.
+    updatedAt 이 그대로면 INFO_TTL_S 동안 다시 읽지 않는다.
 
-    못 읽으면 choice_unparsed 로그에 화면 끝부분을 남긴다 — Claude Code 가 질문 창 모양을 바꿨는지 나중에 알 수 있게.
+    둘 다 못 읽으면 choice_unparsed 로그에 화면 끝부분을 남긴다 — Claude Code 가 창 모양을 바꿨는지 나중에 알 수 있게.
     """
     if not handle:
-        return None
+        return None, None
     now = time.monotonic()
     cached = _choice_cache.get(session_id)
     if cached and cached[0] == updated_at and now - cached[1] < INFO_TTL_S:
@@ -294,16 +396,80 @@ def waiting_choice(session_id: str, updated_at: int, handle: str | None) -> dict
     try:
         lines = screen_lines(handle)
         choice = parse_choice(lines)
-    except Exception:  # noqa: BLE001 — 화면을 못 읽으면 질문 창 없음으로 본다
-        choice = None
-    if choice is None and (session_id, updated_at) not in _unparsed_logged:
-        _unparsed_logged.add((session_id, updated_at))
-        log("choice_unparsed", id=(session_id or "")[:8], screen=lines[-UNPARSED_TAIL:])
-    elif choice is not None and not choice["answerable"] and (session_id, updated_at) not in _unparsed_logged:
-        _unparsed_logged.add((session_id, updated_at))
-        log("choice_unanswerable", id=(session_id or "")[:8], screen=lines[-UNPARSED_TAIL:])
-    _choice_cache[session_id] = (updated_at, now, choice)
-    return choice
+        permission = None if choice else parse_permission(lines)
+    except Exception:  # noqa: BLE001 — 화면을 못 읽으면 창 없음으로 본다
+        choice = permission = None
+    found = choice or permission
+    if (session_id, updated_at) not in _unparsed_logged:
+        if found is None:
+            _unparsed_logged.add((session_id, updated_at))
+            log("choice_unparsed", id=(session_id or "")[:8], screen=lines[-UNPARSED_TAIL:])
+        elif not found["answerable"]:
+            _unparsed_logged.add((session_id, updated_at))
+            log("choice_unanswerable", id=(session_id or "")[:8], kind="permission" if permission else "choice",
+                screen=lines[-UNPARSED_TAIL:])
+    _choice_cache[session_id] = (updated_at, now, (choice, permission))
+    return choice, permission
+
+
+# ── 진행 줄 ─────────────────────────────────────────────────
+# Claude 가 일하는 동안 터미널 입력줄 바로 위에 뜨는 줄 — 「✳ Discombobulating… (16s · ↓ 1.6k tokens)」. 동사는 무작위이고,
+# 경과 시간과 받은 토큰 수는 화면에만 있다(대화 파일에는 끝난 메시지만 적힌다). 턴이 끝난 뒤 서브에이전트를 기다리는 동안은
+# 「✻ Waiting for 2 background agents to finish」가 뜬다. 페이지가 카드에 띄운 working 세션 하나만 1초마다 묻는다(/api/history 의 screen).
+_SPIN_LINE = re.compile(r"^([·✢✳✶✻✽*]) (\S.*?)\s*$")
+_SPIN_BODY = re.compile(r"^(\S[^()]*…)\s*(?:\((.*)\))?$")
+_SPIN_WAIT = re.compile(r"^Waiting for (\d+) background (\w+?)s? to finish")
+_DURATION = re.compile(r"^(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?$")
+_TOKENS = re.compile(r"^([↓↑])\s*([\d.,]+\s*[kKmM]?)\s*tokens?$")
+PROGRESS_ABOVE = 14  # 입력줄 위에서 찾는 줄 수 — 진행 줄과 입력줄 사이에 대기 중인 메시지·shortly 요약 줄이 끼기도 한다
+PROGRESS_TTL_S = 0.5
+_progress_cache: dict[str, tuple[float, dict | None]] = {}
+
+
+def parse_progress(lines: list[str]) -> dict | None:
+    """터미널 화면 → 진행 줄 {verb, secs, tokens, extra} 또는 서브에이전트를 기다리는 줄 {verb, waiting(개수), what}. 없으면 None.
+    입력줄(가로줄 아래의 ❯ 줄) 위쪽에서만 찾는다 — 대화 글에 같은 모양의 줄이 있어도 잡지 않게. 글은 Claude Code 원문 그대로다."""
+    top = next((i - 1 for i in range(len(lines) - 1, 0, -1) if _PROMPT_LINE.match(lines[i]) and _is_rule(lines[i - 1])), None)
+    if top is None:
+        return None
+    for line in reversed(lines[max(0, top - PROGRESS_ABOVE):top]):
+        m = _SPIN_LINE.match(line)
+        if not m:
+            continue
+        body = m.group(2)
+        w = _SPIN_WAIT.match(body)
+        if w:
+            return {"verb": body, "waiting": int(w.group(1)), "what": w.group(2)}
+        b = _SPIN_BODY.match(body)
+        if not b:
+            continue
+        out: dict = {"verb": b.group(1)}
+        for part in (b.group(2) or "").split("·"):
+            part = part.strip()
+            d = _DURATION.match(part)
+            t = _TOKENS.match(part)
+            if part and d and any(d.groups()):
+                out["secs"] = int(d.group(1) or 0) * 3600 + int(d.group(2) or 0) * 60 + int(d.group(3) or 0)
+            elif t:
+                out["tokens"] = f"{t.group(1)} {t.group(2).strip()}"
+            elif part and not part.lower().startswith("esc to"):
+                out.setdefault("extra", []).append(part)
+        return out
+    return None
+
+
+def screen_progress(handle: str) -> dict | None:
+    """그 터미널 화면의 진행 줄(parse_progress). 같은 화면을 거의 동시에 두 번 묻으면 PROGRESS_TTL_S 동안은 다시 읽지 않는다."""
+    now = time.monotonic()
+    cached = _progress_cache.get(handle)
+    if cached and now - cached[0] < PROGRESS_TTL_S:
+        return cached[1]
+    try:
+        prog = parse_progress(screen_lines(handle))
+    except Exception:  # noqa: BLE001 — 화면을 못 읽으면 진행 줄 없음(페이지가 대화 파일로 센 경과 시간을 보인다)
+        prog = None
+    _progress_cache[handle] = (now, prog)
+    return prog
 
 
 # ── 빈 세션(첫 요청 없이 연 세션) ─────────────────────────────
@@ -395,6 +561,45 @@ def choose(handle: str, n: int, expect_question: str, text: str) -> dict:
         time.sleep(KEY_GAP_S)
     send_key(handle, KEY_ENTER)
     return {"chosen": n, "label": options[target]["label"]}
+
+
+# 권한 확인 창에서 ↑/↓ 를 보낸 뒤, 고른 선택지(❯)가 옮겨진 것을 화면에서 볼 때까지 기다리는 시간과 다시 읽는 간격.
+PERMIT_VERIFY_S = 1.5
+PERMIT_POLL_S = 0.1
+
+
+def permit(handle: str, n: int, sig: str, label: str) -> dict:
+    """권한 확인 창(parse_permission)에서 n 번 선택지를 고른다. 권한 확인 창의 Enter 는 명령을 허락하는 키라 두 번 본다.
+    - 보내기 전: 화면을 다시 읽어, 페이지가 보여 준 창(sig)과 n 번 선택지의 글(label)이 그대로일 때만 ↑/↓ 를 보낸다.
+    - Enter 전: 화면을 다시 읽어 ❯ 가 n 번(같은 글)에 와 있을 때만 Enter 를 보낸다. 키가 덜 먹었거나 그사이 창이 바뀌었으면
+      Enter 를 보내지 않는다 — 옮긴 ❯ 는 그대로 남지만 아무것도 허락하지 않는다.
+    """
+    perm = parse_permission(screen_lines(handle))
+    if not perm:
+        raise ValueError("권한 확인 창이 닫혔습니다 — 이미 답했거나 다른 화면입니다")
+    if not perm["answerable"]:
+        raise ValueError("클큐에서 답할 수 없는 권한 확인 창입니다 — 터미널에서 답하세요")
+    if perm["sig"] != sig:
+        raise ValueError("권한 확인 창이 바뀌었습니다 — 새로 읽은 창을 보고 다시 고르세요")
+    options = perm["options"]
+    target = next((i for i, o in enumerate(options) if o["n"] == n), None)
+    if target is None or options[target]["label"] != label:
+        raise ValueError("선택지가 바뀌었습니다 — 새로 읽은 창을 보고 다시 고르세요")
+    current = next(i for i, o in enumerate(options) if o["current"])  # answerable 이면 ❯ 가 꼭 하나 있다
+    key = KEY_DOWN if target > current else KEY_UP
+    for _ in range(abs(target - current)):
+        send_key(handle, key)
+    deadline = time.monotonic() + PERMIT_VERIFY_S
+    while True:
+        now = parse_permission(screen_lines(handle))
+        cur = next((o for o in now["options"] if o["current"]), None) if now and now["answerable"] else None
+        if now and now["sig"] == sig and cur is not None and cur["n"] == n and cur["label"] == label:
+            break
+        if time.monotonic() >= deadline:
+            raise ValueError("고른 선택지로 옮겨졌는지 화면에서 확인하지 못해 Enter 를 보내지 않았습니다 — 터미널에서 확인하세요")
+        time.sleep(PERMIT_POLL_S)
+    send_key(handle, KEY_ENTER)
+    return {"chosen": n, "label": label}
 
 
 # ── 이전 메시지 ───────────────────────────────────────────────
@@ -579,9 +784,13 @@ def _teammate_busy(path: Path) -> bool:
     return True
 
 
-def background_tasks(home: Path, reg: dict) -> list[dict]:
-    """이 세션에서 지금 도는 백그라운드 작업 [{kind, label, startedAt}] — 시작한 순서대로."""
-    path = next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+def transcript_file(home: Path, reg: dict) -> Path | None:
+    """등록 파일 → 대화 파일. 첫 메시지를 받기 전의 세션은 대화 파일이 없다."""
+    return next(iter((home / "projects").glob(f"*/{reg.get('sessionId')}.jsonl")), None)
+
+
+def background_tasks(home: Path, reg: dict, path: Path | None) -> list[dict]:
+    """이 세션에서 지금 도는 백그라운드 작업 [{kind, label, startedAt}] — 시작한 순서대로. path 는 그 세션의 대화 파일(transcript_file)."""
     if path is None:
         return []
     with _bg_lock:
@@ -674,89 +883,294 @@ def compact_summary(text: str) -> str:
     return re.sub(r"^Summary:\s*\n", "", text[:cut].strip()).strip()
 
 
-def history_from_transcript(path: Path) -> list[dict]:
-    """대화 파일 → 카드의 대화 [{role, text}]. role 은 user(내가 쓴 글) · assistant(Claude 답) · command(슬래시 명령의 결과)
-    · compact(대화 압축 경계) · error(API 오류·사용 한도 메시지).
-    터미널에서 도는 슬래시 명령과 그 결과에는 local 을 붙인다 — 페이지는 마지막 답 뒤에 온 이 줄들을 마지막 답 아래에 따로 그린다.
-    터미널에서 도는 명령은 대화 파일에 두 가지로 남는다. 2.1.33x 부터는 system 줄 두 개(친 명령의 <command-name>, 결과의
-    <local-command-stdout>)이고, 그 전 판과 세션을 막 연 때는 user 줄(친 명령 → 결과)이다.
-    user 에는 적힌 시각 at(epoch ms)을 붙인다 — 페이지가 일하는 중에 보낸 글이 대화에 들어왔는지 이 시각으로 가린다."""
-    out: list[dict] = []
+# ── 대화 파일 읽기 ─────────────────────────────────────────
+# 카드의 대화(/api/history)는 대화 파일을 처음 한 번만 다 읽고, 그다음부터는 새로 붙은 줄만 읽는다(백그라운드 작업과 같은 방식).
+# Claude 가 일하는 동안 페이지가 1초마다 묻기 때문이다 — 큰 대화 파일(이 맥에서 124 MB)을 매번 처음부터 읽을 수 없다.
+# 읽은 것은 파일마다 _conv_files 에 두고, 항목마다 번호(seq)와 마지막으로 바뀐 판(v)을 붙인다. 페이지는 자기가 받은 판(since)
+# 뒤에 생기거나 바뀐 항목만 받는다. 압축 경계 뒤에 붙는 요약, 명령 줄 뒤에 붙는 결과, 답보다 늦게 오는 shortly 요약처럼
+# 이미 준 항목이 나중에 바뀌면 v 를 올려 다시 준다. 항목을 지우는 일은 없다.
+# 읽은 상태를 처음부터 다시 만들면(서버를 다시 켜거나, 파일이 줄어들거나 바뀌면) epoch 가 바뀐다 — 페이지는 가진 것을 버리고 통째로 받는다.
+CONV_KEEP = HISTORY_LIMIT  # 파일마다 기억해 두는 최근 항목 수
+CONV_IDLE_S = 1800  # 이만큼 아무도 묻지 않은 파일의 읽은 상태는 버린다
+DOCS_TTL_S = 10  # 문서함을 다시 셀 때까지 — 링크한 파일이 바뀌거나 지워진 것을 이만큼 늦게 안다
+_conv_files: dict[Path, dict] = {}
+_conv_lock = threading.Lock()
+_EPOCH_BASE = str(int(time.time()))
+_epoch_n = 0
+# 쓸 줄만 JSON 으로 푼다 — 대부분은 도구 결과처럼 카드에 보이지 않는 줄이다.
+_CONV_MARKS = tuple(m.encode() for m in (
+    '"type":"user"', '"type":"assistant"', "queued_command", '"subtype":"local_command"', '"subtype":"compact_boundary"',
+    IDLE_COMPACT, '"type":"queue-operation"',
+))
+_TOOL_RESULT = b'"type":"tool_result"'
 
-    def last_compact() -> dict | None:
-        return next((e for e in reversed(out) if e["role"] == "compact"), None)
+# 백그라운드 작업 알림(<task-notification>) — 셸·서브에이전트·Workflow·Monitor 가 끝나거나 사건을 알리면 Claude Code 가 대화에 넣는다.
+# summary 는 「Background command "설명" completed (exit code 0)」, 「Agent "설명" finished」, 「Dynamic workflow "이름" completed」,
+# 「Monitor event: "…"」 꼴이다(이 맥의 대화 파일에서 본 것). 다른 꼴이면 kind 없이 summary 만 준다.
+_NOTE_FIELD = re.compile(r"<(task-id|status|summary)>(.*?)</\1>", re.S)
+_NOTE_SUMMARY = re.compile(r'^(Background command|Agent|Dynamic workflow|Monitor event):?\s*"(.*)"\s*(.*)$', re.S)
+NOTE_KINDS = {"Background command": "shell", "Agent": "agent", "Dynamic workflow": "workflow", "Monitor event": "monitor"}
+_EXIT_CODE = re.compile(r"exit code (-?\d+)")
+# 글 없는 enqueue 바로 뒤에 오는 dequeue — 쉬는 세션에 친 명령처럼 줄을 서지 않고 곧바로 꺼낸 것이다. 이 맥의 대화 파일에서는
+# 둘 사이가 1–40ms 였다. 이만큼 안에 온 dequeue 는 맨 앞이 아니라 그 글 없는 줄을 꺼낸 것으로 본다.
+QUEUE_PAIR_MS = 1000
 
-    with path.open(encoding="utf-8") as f:
+
+def task_notes(text: str) -> list[dict]:
+    """<task-notification> 이 든 글 → 알림 항목 [{role: task, text(summary 원문), taskId, status, kind, label, exitCode}]."""
+    out = []
+    for body in _BG_NOTE.findall(text or ""):
+        f = {k: html.unescape(v.strip()) for k, v in _NOTE_FIELD.findall(body)}
+        summary = f.get("summary") or ""
+        m = _NOTE_SUMMARY.match(summary)
+        code = _EXIT_CODE.search(m.group(3) if m else summary)
+        out.append({
+            "role": "task", "text": summary, "taskId": f.get("task-id"), "status": f.get("status"),
+            **({"kind": NOTE_KINDS[m.group(1)], "label": m.group(2)} if m else {}),
+            **({"exitCode": int(code.group(1))} if code else {}),
+        })
+    return out
+
+
+def _conv_new() -> dict:
+    global _epoch_n
+    _epoch_n += 1
+    return {
+        "epoch": f"{_EPOCH_BASE}-{_epoch_n}", "lock": threading.Lock(), "offset": 0, "ino": None, "used": time.monotonic(),
+        "ver": 0, "seq": 0, "dirty": False, "entries": [],
+        # 대기 중인 메시지 — enqueue 뒤 아직 dequeue·remove·popAll 되지 않은 글 [{text, at}](_queue_op).
+        "queue": [],
+        # 지금 턴을 연 내 메시지의 시각(epoch ms) — 진행 줄을 화면에서 못 읽으면 이 시각부터 센 경과 시간을 보인다.
+        "turnAt": 0,
+        # 문서함 — 답에 링크한 파일 경로 → 마지막으로 링크한 글, 대화 파일의 첫 기록 시각(초), 센 결과와 그 시각.
+        "links": {}, "started": 0.0, "docs": None, "docsAt": 0.0,
+        "shortlyMtime": None,
+    }
+
+
+def _emit(st: dict, entry: dict) -> dict:
+    entry["seq"] = st["seq"]
+    st["seq"] += 1
+    entry["_dirty"] = True
+    st["entries"].append(entry)
+    if len(st["entries"]) > CONV_KEEP:
+        del st["entries"][: len(st["entries"]) - CONV_KEEP]
+    st["dirty"] = True
+    return entry
+
+
+def _touch(st: dict, entry: dict) -> None:
+    entry["_dirty"] = True
+    st["dirty"] = True
+
+
+def _last(st: dict, role: str) -> dict | None:
+    return next((e for e in reversed(st["entries"]) if e["role"] == role), None)
+
+
+def _queue_take(st: dict, raw: str) -> None:
+    """대화에 들어온 글을 대기 목록에서 뺀다 — dequeue 를 먼저 들어간 순서대로 짝짓다 어긋나도 이미 읽힌 글이 남지 않게."""
+    text = _PASTED_TAG.sub("", raw or "").strip()
+    i = next((k for k, q in enumerate(st["queue"]) if _PASTED_TAG.sub("", q["text"]).strip() == text), None)
+    if i is not None:
+        st["queue"].pop(i)
+
+
+def _queue_op(st: dict, row: dict) -> None:
+    """queue-operation 줄 — Claude 가 일하는 동안 보낸 글은 enqueue 로 쌓이고, 턴 중간에 읽히면 remove(reason absorbed_mid_turn),
+    턴이 끝난 뒤 읽히면 dequeue(글 없음 — 먼저 들어간 것부터), 사용자가 입력줄로 되돌리면 popAll 로 빠진다."""
+    q = st["queue"]
+    op = row.get("operation")
+    at = _iso_ms(row.get("timestamp"))
+    content = row.get("content") if isinstance(row.get("content"), str) else None
+    if op == "enqueue":
+        q.append({"text": content or "", "at": at})
+    elif op == "dequeue" and q:
+        q.pop(-1 if not q[-1]["text"] and at - q[-1]["at"] < QUEUE_PAIR_MS else 0)
+    elif op == "remove" and content is not None:
+        i = next((k for k, x in enumerate(q) if x["text"] == content), None)
+        if i is not None:
+            q.pop(i)
+    elif op == "popAll":
+        q.clear()
+
+
+def _user_entry(st: dict, raw: str, at: int, local: bool = False, mid: bool = False) -> None:
+    """내 쪽에서 온 글 한 줄(user 줄, 터미널 명령의 system 줄, 턴 중간에 읽힌 첨부) → 항목."""
+    if _CMD_OUT.search(raw):
+        # 명령 결과 — 바로 앞의 친 명령에 붙인다. 예전 판은 친 명령을 user 줄로 적어, 결과가 붙을 때 터미널 명령(local)이 된다.
+        result = command_output(raw) or ""
+        last = st["entries"][-1] if st["entries"] else None
+        if last and last["role"] == "user" and last["text"].startswith("/") and "output" not in last:
+            last["local"] = True
+            last["output"] = result
+            _touch(st, last)
+        elif result:
+            _emit(st, {"role": "command", "text": result, "local": True, "at": at})
+        return
+    text = raw.strip()
+    if text.startswith("[Request interrupted"):
+        # Esc 나 ⌃Enter 로 멈춘 자리 — 「… for tool use」는 도구를 돌리다, 아니면 글을 쓰다 멈췄다.
+        _emit(st, {"role": "interrupt", "text": text, "tool": "for tool use" in text, "at": at})
+        return
+    if text.startswith("<task-notification>"):
+        for note in task_notes(text):
+            _note_entry(st, note, at)
+        _queue_take(st, raw)
+        if not mid:
+            st["turnAt"] = at  # 쉬는 세션에 온 알림은 새 턴을 연다
+        return
+    mine = my_request(raw)
+    if not mine:
+        return
+    last = st["entries"][-1] if st["entries"] else None
+    if not local and last and last["role"] == "user" and not last.get("local") and last["text"] == mine:
+        return  # 같은 메시지가 queued_command 와 user 로 두 번 적힌 경우(예전 판). 터미널 명령(local)은 거듭 칠 수 있어 거르지 않는다
+    _emit(st, {"role": "user", "text": mine, "at": at, **({"local": True} if local else {}), **({"mid": True} if mid else {})})
+    _queue_take(st, raw)
+    if not local and not mid:
+        st["turnAt"] = at
+
+
+def _note_entry(st: dict, note: dict, at: int) -> None:
+    last = st["entries"][-1] if st["entries"] else None
+    if last and last["role"] == "task" and last.get("taskId") == note.get("taskId") and last.get("status") == note.get("status"):
+        return  # 같은 알림이 턴 중간 첨부와 user 줄로 두 번 적힌 경우
+    _emit(st, {**note, "at": at})
+
+
+def _conv_row(st: dict, row: dict) -> None:
+    """대화 파일 한 줄 → 카드의 대화 항목. role 은 아래와 같다.
+    user(내가 쓴 글 — 터미널에서 돈 명령이면 local 과 그 결과 output, 턴 중간에 읽혔으면 mid) · assistant(Claude 답)
+    · command(친 명령 없이 남은 명령 결과) · compact(대화 압축 경계) · error(API 오류·사용 한도 메시지)
+    · interrupt(Esc 로 멈춘 자리) · task(백그라운드 작업 알림).
+    user·command·interrupt·task 에는 적힌 시각 at(epoch ms)을 붙인다."""
+    kind = row.get("type")
+    if kind == "queue-operation":
+        _queue_op(st, row)
+        st["dirty"] = True
+        return
+    if row.get("isSidechain"):
+        return
+    if kind == "assistant":
+        for title, url in _DOC_LINK.findall(_texts((row.get("message") or {}).get("content"))):
+            st["links"][unquote(urlsplit(url).path)] = title.strip(" `*")
+            st["docs"] = None
+    if row.get("isMeta"):
+        return
+    at = _iso_ms(row.get("timestamp"))
+    if kind == "system":
+        sub = row.get("subtype")
+        if sub == "compact_boundary":
+            # compactMetadata.trigger 는 auto(Claude Code 가 저절로)나 manual(/compact)이다.
+            meta = row.get("compactMetadata") or {}
+            _emit(st, {"role": "compact", "text": "", "trigger": meta.get("trigger"),
+                       "preTokens": meta.get("preTokens"), "postTokens": meta.get("postTokens")})
+        elif sub == "informational" and str(row.get("content") or "").startswith(IDLE_COMPACT):
+            c = _last(st, "compact")
+            if c is not None and not c.get("idle"):
+                c["idle"] = True
+                _touch(st, c)
+        elif sub == "local_command":
+            # 2.1.33x 부터 터미널에서 도는 명령은 system 줄 두 개(친 명령의 <command-name>, 결과의 <local-command-stdout>)로 남는다.
+            _user_entry(st, _texts(row.get("content")), at, local=True)
+        return
+    if kind == "user":
+        if row.get("isCompactSummary"):
+            c = _last(st, "compact")
+            if c is not None and "compactSummary" not in c:
+                c["compactSummary"] = compact_summary(_texts((row.get("message") or {}).get("content")))
+                _touch(st, c)
+            return
+        content = (row.get("message") or {}).get("content")
+        if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+            return
+        _user_entry(st, _texts(content), at)
+        return
+    if kind == "attachment":
+        # 턴 중간에 읽힌 글(queued_command) — 내가 보낸 글이거나(origin human), 백그라운드 작업 알림이다.
+        # prompt 는 글이거나, 이미지를 붙였으면 블록 목록이다.
+        att = row.get("attachment") or {}
+        if att.get("type") == "queued_command":
+            _user_entry(st, _texts(att.get("prompt")), at, mid=True)
+        return
+    if kind == "assistant":
+        text = _texts((row.get("message") or {}).get("content")).strip()
+        if not text:
+            return
+        # API 오류·사용 한도 — Claude Code 가 모델 답 대신 적은 줄(model <synthetic>)이다. error 는 rate_limit·server_error 등.
+        if row.get("isApiErrorMessage"):
+            _emit(st, {"role": "error", "text": text, "error": row.get("error")})
+        else:
+            _emit(st, {"role": "assistant", "text": text})
+
+
+def _conv_read(path: Path, st: dict) -> None:
+    """대화 파일에서 st 가 아직 안 읽은 줄을 읽는다. 쓰는 도중인 마지막 줄은 다음에 다시 읽는다."""
+    with path.open("rb") as f:
+        f.seek(st["offset"])
         for line in f:
-            # 대부분의 줄은 메시지가 아니다 — 쓸 줄만 JSON 으로 푼다.
-            if ('"type":"user"' not in line and '"type":"assistant"' not in line and "queued_command" not in line
-                    and '"subtype":"local_command"' not in line and '"subtype":"compact_boundary"' not in line
-                    and IDLE_COMPACT not in line):
+            if not line.endswith(b"\n"):
+                break
+            st["offset"] += len(line)
+            if not st["started"]:
+                try:
+                    st["started"] = _iso_ms(json.loads(line).get("timestamp")) / 1000
+                except (ValueError, AttributeError):
+                    pass
+            if not any(m in line for m in _CONV_MARKS) or _TOOL_RESULT in line:
                 continue
             try:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if row.get("isSidechain") or row.get("isMeta"):
-                continue
-            kind = row.get("type")
-            local = False
-            if kind == "system" and row.get("subtype") == "compact_boundary":
-                # compactMetadata.trigger 는 auto(Claude Code 가 저절로)나 manual(/compact)이다.
-                meta = row.get("compactMetadata") or {}
-                out.append({"role": "compact", "text": "", "trigger": meta.get("trigger"),
-                            "preTokens": meta.get("preTokens"), "postTokens": meta.get("postTokens")})
-                continue
-            if kind == "system" and row.get("subtype") == "informational":
-                c = last_compact()
-                if c is not None and str(row.get("content") or "").startswith(IDLE_COMPACT):
-                    c["idle"] = True
-                continue
-            if kind == "user" and row.get("isCompactSummary"):
-                c = last_compact()
-                if c is not None and "compactSummary" not in c:
-                    c["compactSummary"] = compact_summary(_texts((row.get("message") or {}).get("content")))
-                continue
-            if kind == "attachment":
-                att = row.get("attachment") or {}
-                # prompt 는 글이거나, 이미지를 붙였으면 블록 목록이다.
-                text = my_request(_texts(att.get("prompt"))) if att.get("type") == "queued_command" else None
-                role = "user"
-            elif kind == "user" or (kind == "system" and row.get("subtype") == "local_command"):
-                content = row.get("content") if kind == "system" else (row.get("message") or {}).get("content")
-                if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
-                    continue
-                raw = _texts(content)
-                if _CMD_OUT.search(raw):
-                    # 결과 바로 앞의 친 명령도 터미널에서 돈 명령이다 — 예전 판은 그 명령을 user 줄로 적어 여기서 표시한다.
-                    if out and out[-1]["role"] == "user" and out[-1]["text"].startswith("/"):
-                        out[-1]["local"] = True
-                    result = command_output(raw)
-                    if result:
-                        out.append({"role": "command", "text": result, "local": True})
-                    continue
-                text = my_request(raw)
-                role = "user"
-                local = kind == "system"
-            elif kind == "assistant":
-                text = _texts((row.get("message") or {}).get("content")).strip() or None
-                role = "assistant"
-                # API 오류·사용 한도 — Claude Code 가 모델 답 대신 적은 줄(model <synthetic>)이다. error 는 rate_limit·server_error 등.
-                if row.get("isApiErrorMessage"):
-                    if text:
-                        out.append({"role": "error", "text": text, "error": row.get("error")})
-                    continue
-            else:
-                continue
-            if not text:
-                continue
-            if out and out[-1]["role"] == role == "user" and out[-1]["text"] == text:
-                continue  # 같은 메시지가 queued_command 와 user 로 두 번 적힌 경우
-            out.append({
-                "role": role, "text": text, **({"local": True} if local else {}),
-                **({"at": _iso_ms(row.get("timestamp"))} if role == "user" else {}),
-            })
-    return out[-HISTORY_LIMIT:]
+            if isinstance(row, dict):
+                _conv_row(st, row)
+
+
+def _conv_settle(st: dict) -> None:
+    """이번에 생기거나 바뀐 항목에 새 판 번호를 붙인다."""
+    if not st["dirty"]:
+        return
+    st["ver"] += 1
+    for e in st["entries"]:
+        if e.pop("_dirty", False):
+            e["v"] = st["ver"]
+    st["dirty"] = False
+
+
+def conv_state(path: Path) -> dict:
+    """대화 파일의 읽은 상태 — 새로 붙은 줄까지 읽고, shortly 요약이 새로 생긴 답에 붙인다. 쓰는 동안은 st["lock"] 을 잡는다."""
+    now = time.monotonic()
+    stat = path.stat()
+    with _conv_lock:
+        for p in [p for p, s in _conv_files.items() if now - s["used"] > CONV_IDLE_S and p != path]:
+            del _conv_files[p]
+        st = _conv_files.get(path)
+        if st is None or stat.st_size < st["offset"] or stat.st_ino != st["ino"]:
+            st = _conv_files[path] = _conv_new()
+            st["ino"] = stat.st_ino
+        st["used"] = now
+    with st["lock"]:
+        grew = stat.st_size > st["offset"]
+        if grew:
+            _conv_read(path, st)
+        # shortly 요약은 답보다 몇 초 늦게 파일에 적힌다 — 새 답을 읽었거나 요약 파일이 바뀌었을 때 요약이 없는 답에 다시 찾아 붙인다.
+        try:
+            mtime = (SHORTLY_DIR / f"{path.stem}.json").stat().st_mtime_ns
+        except OSError:
+            mtime = None
+        if grew or mtime != st["shortlyMtime"]:
+            st["shortlyMtime"] = mtime
+            by_head = shortly_by_head(path.stem) if mtime is not None else {}
+            for e in st["entries"]:
+                if e["role"] == "assistant" and "summary" not in e:
+                    summary = summary_of(e["text"], by_head)
+                    if summary:
+                        e["summary"] = summary
+                        _touch(st, e)
+        _conv_settle(st)
+    return st
 
 
 # ── 문서함 ───────────────────────────────────────────────
@@ -788,25 +1202,15 @@ def _first_commit_at(path: Path, born: float) -> float | None:
     return _git_added[key]
 
 
-def session_docs(path: Path) -> list[dict]:
-    """대화 파일 → 이 세션에서 만들거나 고친 문서 [{title, url, path, updatedAt}], 최근에 고친 순서."""
-    started = 0.0
-    links: dict[str, str] = {}  # 파일 경로 → 마지막으로 링크한 글
-    with path.open(encoding="utf-8") as f:
-        for line in f:
-            if started and ('"type":"assistant"' not in line or "file://" not in line):
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            started = started or _iso_ms(row.get("timestamp")) / 1000
-            if row.get("type") != "assistant" or row.get("isSidechain"):
-                continue
-            for title, url in _DOC_LINK.findall(_texts((row.get("message") or {}).get("content"))):
-                links[unquote(urlsplit(url).path)] = title.strip(" `*")
+def session_docs(st: dict) -> list[dict]:
+    """대화 파일의 읽은 상태(conv_state) → 이 세션에서 만들거나 고친 문서 [{title, url, path, updatedAt}], 최근에 고친 순서.
+    파일마다 크기와 생성 시각을 다시 봐야 해서, 링크가 늘지 않으면 DOCS_TTL_S 동안 센 결과를 그대로 준다."""
+    now = time.monotonic()
+    if st["docs"] is not None and now - st["docsAt"] < DOCS_TTL_S:
+        return st["docs"]
+    started = st["started"]
     docs: dict[Path, dict] = {}
-    for raw, title in links.items():
+    for raw, title in list(st["links"].items()):
         p = Path(raw)
         if p.suffix.lower() not in DOC_SUFFIXES or p.name in DOC_SKIP_NAMES:
             continue
@@ -835,26 +1239,50 @@ def session_docs(path: Path) -> list[dict]:
             "path": "~" + raw[len(home):] if raw.startswith(home + "/") else raw,
             "updatedAt": int(stat.st_mtime * 1000),
         }
-    return sorted(docs.values(), key=lambda d: -d["updatedAt"])
+    st["docs"] = sorted(docs.values(), key=lambda d: -d["updatedAt"])
+    st["docsAt"] = now
+    return st["docs"]
 
 
-def history(session_id: str) -> dict:
+# Orca 세션 id → 대화 파일. 세션 목록을 만들 때(queue) 등록 파일로 찾아 적어 둔다 — 1초마다 오는 /api/history 가
+# orca agent show 를 다시 부르지 않게. 목록에 없던 세션이면 history 가 직접 찾는다.
+_transcript_of: dict[str, Path] = {}
+
+
+def _history_path(session_id: str) -> Path | None:
+    path = _transcript_of.get(session_id)
+    if path is not None and path.exists():
+        return path
     places = orca("agent", "show", "--id", session_id).get("places") or []
     # 오래 쉰 세션은 agent show 가 places 를 비워 준다 — 같은 값이 있는 세션 목록에서 찾는다.
     if not places:
         places = [a for a in orca("agent", "list").get("agents") or [] if a.get("orcaSessionId") == session_id]
     place = places[0] if places else {}
     cwd = (place.get("worktreeId") or "").split("::", 1)[-1]
-    path = transcript_path(place.get("title") or "", cwd, place.get("paneKey"))
+    return transcript_path(place.get("title") or "", cwd, place.get("paneKey"))
+
+
+def history(session_id: str, since: int | None = None, epoch: str | None = None) -> dict:
+    """카드의 대화. 대화 파일을 찾으면 {entries, source: transcript, epoch, ver, full, queue, turnAt, docs}.
+    epoch 가 같고 since 를 주면 그 판 뒤에 생기거나 바뀐 항목만 준다(full False). 아니면 최근 HISTORY_LIMIT 개를 다 준다.
+    queue 는 대기 중인 메시지 가운데 내가 보낸 글 [{text, at}] — 백그라운드 작업 알림·예약 작업이 넣은 글은 뺀다.
+    대화 파일을 못 찾으면 Orca 기록(agent read)으로 대신한다(source orca, 늘 통째로)."""
+    path = _history_path(session_id)
     if path:
-        # Claude 답마다 그 답의 shortly 요약을 붙인다(없으면 summary 칸 없음).
-        by_head = shortly_by_head(path.stem)
-        entries = history_from_transcript(path)
-        for e in entries:
-            summary = summary_of(e["text"], by_head) if e["role"] == "assistant" else None
-            if summary:
-                e["summary"] = summary
-        return {"entries": entries, "source": "transcript", "docs": session_docs(path)}
+        try:
+            st = conv_state(path)
+        except OSError:
+            st = None
+        if st is not None:
+            with st["lock"]:
+                full = since is None or epoch != st["epoch"]
+                entries = [{k: v for k, v in e.items()} for e in st["entries"] if full or e.get("v", 0) > since]
+                queue = [{"text": mine, "at": q["at"]} for q in st["queue"]
+                         if (mine := my_request(q["text"])) and not mine.startswith("<scheduled-task")]
+                out = {"entries": entries, "source": "transcript", "epoch": st["epoch"], "ver": st["ver"], "full": full,
+                       "queue": queue, "turnAt": st["turnAt"]}
+                out["docs"] = session_docs(st)
+            return out
     entries = orca("agent", "read", "--id", session_id, "--limit", HISTORY_LIMIT_ORCA).get("entries") or []
     out = []
     for e in entries:
@@ -867,7 +1295,7 @@ def history(session_id: str) -> dict:
                 out.append({"role": "user", "text": mine})
         elif e.get("role") == "assistant":
             out.append({"role": "assistant", "text": text})
-    return {"entries": out, "source": "orca"}
+    return {"entries": out, "source": "orca", "full": True}
 
 
 # ── 새 세션·resume ─────────────────────────────────────────
@@ -1450,7 +1878,9 @@ def log_list_changes(items: list[dict]) -> None:
             "state": it["state"],
             "title": it["title"],
             "message": it.get("message") or "",
-            "choice": (it.get("choice") or {}).get("question") or "",
+            # 선택지 질문 창의 질문, 권한 확인 창이면 머리 줄과 질문.
+            "choice": (it.get("choice") or {}).get("question")
+            or " · ".join(x for x in ((it.get("permission") or {}).get("header"), (it.get("permission") or {}).get("question")) if x),
             "noTranscript": bool(it.get("noTranscript")),
             "fresh": bool(it.get("fresh")),
         }
@@ -1713,8 +2143,11 @@ def queue() -> dict:
         handle = handle_of.get(a.get("paneKey"))
         if handle in workers or a.get("paneKey") in workers:
             continue  # 다른 세션이 띄운 작업용 터미널(worker_marks)
-        # waiting — 선택지 질문 창. 화면에서 읽은 질문·선택지(waiting_choice), 못 읽으면 None.
-        choice = waiting_choice(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle) if a.get("state") == "waiting" else None
+        # waiting·blocked — 화면에 뜬 창(screen_dialog). 선택지 질문 창(choice)이나 권한 확인 창(permission), 못 읽으면 둘 다 None.
+        choice, permission = (
+            screen_dialog(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle)
+            if a.get("state") in ("waiting", "blocked") else (None, None)
+        )
         # 대화 기록이 없는 done 세션 — 화면에 입력줄이 보이면 첫 요청을 기다리는 빈 세션이다(fresh_session).
         fresh = (
             a.get("state") == "done" and not message and not has_transcript
@@ -1728,10 +2161,16 @@ def queue() -> dict:
         # 답 칸의 / 명령 목록이 이 세션의 설정 폴더·작업 폴더를 Orca 에게 다시 묻지 않고 찾게 적어 둔다(session_place).
         _session_place[a.get("orcaSessionId")] = (reg[0], reg[1].get("cwd") or ws_path) if reg else (None, ws_path)
         summary = summary_of(message, shortly_by_head(claude_sid)) if message and claude_sid else None
+        # 대화 파일 — 1초마다 오는 /api/history 가 이걸로 찾는다(_transcript_of).
+        tpath = transcript_file(*reg) if reg else None
+        if tpath is not None:
+            _transcript_of[a.get("orcaSessionId")] = tpath
         items.append(
             {
                 "id": a.get("orcaSessionId"),
                 "choice": choice,
+                # 권한 확인 창(parse_permission) — Claude Code 가 도구를 쓰기 전에 허락을 묻는 창. 없으면 None.
+                "permission": permission,
                 "state": a.get("state"),
                 "title": a.get("title") or "(제목 없음)",
                 "repo": a.get("repo"),
@@ -1752,7 +2191,7 @@ def queue() -> dict:
                 # Claude Code 세션 id(등록 파일의 sessionId) — 작업 현황판의 owner.session_id 와 같으면 그 작업의 담당 세션이다.
                 "claudeSessionId": claude_sid,
                 # 지금 도는 백그라운드 작업(background_tasks) — 세션 카드 제목 옆에 개수와 목록으로 보인다.
-                "background": background_tasks(*reg) if reg else [],
+                "background": background_tasks(*reg, tpath) if reg else [],
                 "updatedAt": a.get("updatedAt") or 0,
                 "handle": handle,
             }
@@ -2194,14 +2633,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "없는 셸입니다"})
             return self._term_stream(sh, int((q.get("from") or ["0"])[0] or 0))
         if self.path.startswith("/api/history?"):
+            # 카드의 대화(history). since·epoch 를 주면 그 판 뒤에 생기거나 바뀐 것만 준다. screen 에 터미널 handle 을 주면
+            # 그 화면의 진행 줄(screen_progress)을 progress 로 함께 준다 — 페이지는 카드에 띄운 working 세션에만 준다.
             if not self._authed():
                 return self._json(403, {"error": "token"})
-            sid = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+            q = parse_qs(urlsplit(self.path).query)
+            sid = (q.get("id") or [""])[0]
             if not _SESSION_ID.match(sid):
                 return self._json(400, {"error": "id"})
+            since = (q.get("since") or [""])[0]
+            screen = (q.get("screen") or [""])[0]
             try:
-                out = history(sid)
-                log("history", id=sid[:8], source=out["source"], count=len(out["entries"]))
+                out = history(sid, int(since) if since.isdigit() else None, (q.get("epoch") or [None])[0])
+                if screen.startswith("term_"):
+                    out["progress"] = screen_progress(screen)
+                # 1초마다 오는 이어 받기는 남기지 않는다 — 카드를 그릴 때 통째로 받은 것만 남긴다.
+                if out.get("full"):
+                    log("history", id=sid[:8], source=out["source"], count=len(out["entries"]))
                 return self._json(200, out)
             except Exception as e:  # noqa: BLE001
                 log("history_error", id=sid[:8], error=snip(e))
@@ -2407,6 +2855,10 @@ class Handler(BaseHTTPRequestHandler):
                 out = choose(handle, int(body.get("n") or 0), str(body.get("question") or ""), text)
                 log("choose", **who, n=out["chosen"], label=snip(out["label"]), text=snip(text),
                     ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            if self.path == "/api/permit":
+                out = permit(handle, int(body.get("n") or 0), str(body.get("sig") or ""), str(body.get("label") or ""))
+                log("permit", **who, n=out["chosen"], label=snip(out["label"]), ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
         except ValueError as e:
             log(f"{action}_refused", **who, error=snip(e))

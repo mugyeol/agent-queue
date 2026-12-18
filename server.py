@@ -11,6 +11,7 @@ Orca CLI 를 그대로 부른다.
 - 닫기  orca terminal close --terminal <handle> --json
 - 선택  waiting(선택지 질문 창)은 orca terminal read 로 화면을 읽고, ↑/↓·Enter 키를 orca terminal send 로 보낸다(choose).
         권한 확인 창도 화면에서 읽고, 같은 창인지 다시 읽어 맞댄 뒤 고른다(permit)
+- 되돌리기 Claude 가 일하는 동안 쌓인 글은 ↑ 로 꺼내 대화 파일의 popAll 줄에서 읽어 돌려주고, 터미널 입력줄은 ⌃U 로 비운다(unqueue)
 - 진행  카드에 띄운 working 세션의 터미널 화면에서 Claude Code 의 진행 줄(경과 시간·토큰 수)을 읽는다(screen_progress)
 - 파일  답 속 file:// 링크는 페이지가 /api/open 으로 넘기고 macOS open 으로 연다
 - 새 세션 orca agent launch --agent claude(launch) · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
@@ -139,10 +140,13 @@ def my_request(text: str) -> str | None:
     return text
 
 
-# 터미널에서 도는 슬래시 명령(/rename·/model·/context 등)이 찍은 결과. 대화 파일에 <local-command-stdout>(실패면 stderr)로 남고,
+# 터미널에서 도는 슬래시 명령(/model·/context 등)이 찍은 결과. 대화 파일에 <local-command-stdout>(실패면 stderr)로 남고,
 # 카드는 친 명령 옆에 이 글을 흐린 한 줄로 보인다(_user_entry 의 output). 결과 글에는 터미널 색 코드가 섞여 올 수 있어 지운다.
 _CMD_OUT = re.compile(r"<local-command-(stdout|stderr)>(.*?)</local-command-\1>", re.S)
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+# 세션 이름 바꾸기(/rename)는 친 명령도 결과(「Session renamed to: …」)도 카드 대화에 보이지 않는다. 이름은 카드 제목이 보이고,
+# 매 턴 끝에 세션 이름을 저절로 바꾸는 확장(~/.claude/mods/session-title-refresh)이 이 명령을 쳐 같은 줄이 턴마다 쌓인다.
+_RENAME = re.compile(r"/rename(\s|$)")
 
 
 def command_output(text: str) -> str | None:
@@ -602,6 +606,101 @@ def permit(handle: str, n: int, sig: str, label: str) -> dict:
     return {"chosen": n, "label": label}
 
 
+# ── 대기 중인 메시지 되돌리기 ─────────────────────────────────────
+# Claude 가 일하는 동안 보낸 글은 Claude Code 안에 쌓인다. 쌓인 글이 있으면 빈 입력줄에 QUEUED_HINT 가 흐리게 뜨고, ↑ 를 받으면
+# 쌓인 글을 모두 꺼내 입력줄에 줄바꿈으로 이어 넣는다. 대화 파일에는 꺼낸 글마다 popAll 한 줄이 같은 시각에 적히고, 턴은 멈추지 않는다.
+# Esc 는 다르다 — 만들던 답을 멈추고 쌓인 글을 바로 다음 턴으로 읽는다. 둘 다 12-18 에 Claude Code 2.1.352 로 본 것이다.
+# 클큐의 Esc 는 쌓인 글을 클큐 입력칸으로 되돌리는 키라, 터미널에는 ↑ 를 보내 꺼낸 글을 대화 파일에서 읽어 돌려주고 터미널 입력줄은
+# ⌃U 로 비운다. 터미널 입력줄에 남기면 클큐가 다음에 보내는 글이 그 뒤에 붙는다.
+QUEUED_HINT = "Press up to edit queued messages"
+KEY_KILL = "\x15"  # ⌃U — 커서 앞의 글을 그 줄 맨 앞까지 지운다. 커서가 줄 맨 앞이면 앞줄과 잇는 줄바꿈을 지운다.
+# ↑ 뒤 popAll 줄을 기다리는 시간(초) — 12-18 에 잰 두 번은 0.2–0.3초 뒤에 적혔다. 꺼낸 글들은 한꺼번에 적혀, 첫 줄을 본 뒤
+# UNQUEUE_SETTLE_S 동안 새 줄이 더 없으면 다 읽은 것으로 본다.
+UNQUEUE_WAIT_S = 2.0
+UNQUEUE_SETTLE_S = 0.3
+UNQUEUE_POLL_S = 0.1
+# ⌃U 를 보낸 뒤 화면을 다시 읽기까지 쉬는 시간과, 비우기를 해 보는 횟수.
+CLEAR_SETTLE_S = 0.4
+CLEAR_ROUNDS = 3
+# ↑ 가 쌓인 글 대신 이전 입력을 불러오면 입력칸 위 테두리에 「History 3/6」이 붙는다. 이때 Orca 의 draft 는 비어 와서 이 줄로 따로 본다.
+_HISTORY_BAR = re.compile(r"^─+\s*History \d+/\d+")
+
+
+def terminal_input(handle: str) -> tuple[str, list[str]]:
+    """터미널 입력줄의 글(Orca 가 읽어 준 draft — 비었으면 "")과 화면 끝 줄들. draft 에는 흐린 안내 글(QUEUED_HINT, 다음 요청 제안)도 온다."""
+    term = orca("terminal", "read", "--terminal", handle).get("terminal") or {}
+    return (term.get("draft") or "").strip(), [line.rstrip() for line in term.get("tail") or []]
+
+
+def _popped(path: Path, start: int) -> list[str]:
+    """대화 파일의 start 바이트 뒤에 적힌 popAll 줄의 글, 적힌 순서대로. 아직 다 안 적힌 마지막 줄은 다음에 다시 읽을 때 잡힌다."""
+    with path.open("rb") as f:
+        f.seek(start)
+        data = f.read()
+    out = []
+    for line in data.split(b"\n"):
+        if b'"popAll"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("type") == "queue-operation" and row.get("operation") == "popAll" and isinstance(row.get("content"), str):
+            out.append(row["content"])
+    return out
+
+
+def clear_input(handle: str, ours: str) -> bool:
+    """↑ 로 터미널 입력줄에 들어간 글(ours)을 ⌃U 로 지운다. 비웠으면 True.
+
+    줄마다 ⌃U 두 번(그 줄의 글, 앞줄과 잇는 줄바꿈)에 몇 번을 더 보낸다 — 빈 입력줄의 ⌃U 는 아무 일도 하지 않는다(12-18 확인).
+    보낸 뒤 화면을 다시 읽어, 남은 글이 ours 의 일부이거나 History 테두리가 있으면 더 지운다. 남은 글이 ours 와 다르면 그사이 들어온
+    다른 글이라 지우지 않는다 — 클큐가 앞서 보낸 다음 글을 Orca 가 늦게 넣었거나, 터미널에서 친 글이다.
+    """
+    lines = ours.count("\n") + 1
+    for _ in range(CLEAR_ROUNDS):
+        send_key(handle, KEY_KILL * (2 * lines + 3))
+        time.sleep(CLEAR_SETTLE_S)
+        draft, tail = terminal_input(handle)
+        history = any(_HISTORY_BAR.match(line.strip()) for line in tail[-12:])
+        if not history and (not draft or draft.startswith(QUEUED_HINT) or draft not in ours):
+            return True
+        lines = max(2 * lines, 10) if history else draft.count("\n") + 1
+    return False
+
+
+def unqueue(handle: str, session_id: str) -> dict:
+    """쌓인 글을 꺼내 돌려주고 터미널 입력줄을 비운다 → {texts: 쌓인 순서대로 꺼낸 글, cleared: 입력줄을 비웠는가}.
+
+    입력줄에 QUEUED_HINT 가 떠 있을 때만 ↑ 를 보낸다. 쌓인 글이 없을 때의 ↑ 는 이전 입력을 불러오고, 입력줄에 글이 있을 때는
+    커서를 옮긴다. 꺼낸 글은 대화 파일의 popAll 줄에서 읽는다 — 화면의 입력줄은 긴 글을 줄여 보일 수 있다.
+    """
+    path = _history_path(session_id)
+    if not path:
+        raise ValueError("이 세션의 대화 파일을 찾지 못해 꺼낸 글을 읽을 수 없습니다")
+    draft, _ = terminal_input(handle)
+    if not draft.startswith(QUEUED_HINT):
+        raise ValueError("터미널에 쌓인 글이 없습니다 — Claude 가 이미 읽었거나, 보낸 글이 아직 터미널에 들어가는 중입니다")
+    start = path.stat().st_size
+    send_key(handle, KEY_UP)
+    texts: list[str] = []
+    seen = 0.0
+    deadline = time.monotonic() + UNQUEUE_WAIT_S
+    while time.monotonic() < deadline:
+        time.sleep(UNQUEUE_POLL_S)
+        now = _popped(path, start)
+        if len(now) > len(texts):
+            texts, seen = now, time.monotonic()
+        elif texts and time.monotonic() - seen >= UNQUEUE_SETTLE_S:
+            break
+    # 꺼낸 글이 없어도 입력줄은 비운다 — ↑ 직전에 Claude 가 쌓인 글을 읽었으면 ↑ 는 이전 입력을 불러온다.
+    cleared = clear_input(handle, "\n".join(texts))
+    if not texts:
+        raise ValueError("↑ 를 보냈지만 꺼낸 글이 대화 파일에 적히지 않았습니다 — 그사이 Claude 가 읽었을 수 있습니다"
+                         + ("" if cleared else ". 터미널 입력줄을 비우지 못했으니 터미널에서 지우세요"))
+    return {"texts": [m for t in texts if (m := my_request(t))], "cleared": cleared}
+
+
 # ── 이전 메시지 ───────────────────────────────────────────────
 # 카드의 「이전 메시지」 — 내 메시지와 Claude 답을 실제로 쌓인 순서대로 준다.
 # Orca 의 agent read 는 Claude 가 일하는 중에 보낸 메시지(대화 파일의 attachment · queued_command)를 돌려주지
@@ -940,6 +1039,8 @@ def _conv_new() -> dict:
         "ver": 0, "seq": 0, "dirty": False, "entries": [],
         # 대기 중인 메시지 — enqueue 뒤 아직 dequeue·remove·popAll 되지 않은 글 [{text, at}](_queue_op).
         "queue": [],
+        # 바로 앞 줄에서 /rename 을 숨겼다 — 바로 다음 줄이 명령 결과면 그 결과라 숨긴다(_conv_row).
+        "hideOut": False,
         # 지금 턴을 연 내 메시지의 시각(epoch ms) — 진행 줄을 화면에서 못 읽으면 이 시각부터 센 경과 시간을 보인다.
         "turnAt": 0,
         # 문서함 — 답에 링크한 파일 경로 → 마지막으로 링크한 글, 대화 파일의 첫 기록 시각(초), 센 결과와 그 시각.
@@ -978,7 +1079,8 @@ def _queue_take(st: dict, raw: str) -> None:
 
 def _queue_op(st: dict, row: dict) -> None:
     """queue-operation 줄 — Claude 가 일하는 동안 보낸 글은 enqueue 로 쌓이고, 턴 중간에 읽히면 remove(reason absorbed_mid_turn),
-    턴이 끝난 뒤 읽히면 dequeue(글 없음 — 먼저 들어간 것부터), 사용자가 입력줄로 되돌리면 popAll 로 빠진다."""
+    턴이 끝난 뒤 읽히면 dequeue(글 없음 — 먼저 들어간 것부터), 입력줄로 꺼내면(↑, unqueue) popAll 로 빠진다. popAll 은 꺼낸 글마다
+    한 줄씩 같은 시각에 적히지만, 쌓인 글을 늘 모두 꺼내므로 첫 줄에서 목록을 비운다."""
     q = st["queue"]
     op = row.get("operation")
     at = _iso_ms(row.get("timestamp"))
@@ -995,9 +1097,12 @@ def _queue_op(st: dict, row: dict) -> None:
         q.clear()
 
 
-def _user_entry(st: dict, raw: str, at: int, local: bool = False, mid: bool = False) -> None:
-    """내 쪽에서 온 글 한 줄(user 줄, 터미널 명령의 system 줄, 턴 중간에 읽힌 첨부) → 항목."""
+def _user_entry(st: dict, raw: str, at: int, local: bool = False, mid: bool = False, hide_out: bool = False) -> None:
+    """내 쪽에서 온 글 한 줄(user 줄, 터미널 명령의 system 줄, 턴 중간에 읽힌 첨부) → 항목.
+    hide_out 이면 바로 앞 줄이 숨긴 /rename 이라, 명령 결과면 그 결과로 보고 숨긴다(_conv_row)."""
     if _CMD_OUT.search(raw):
+        if hide_out:
+            return
         # 명령 결과 — 바로 앞의 친 명령에 붙인다. 예전 판은 친 명령을 user 줄로 적어, 결과가 붙을 때 터미널 명령(local)이 된다.
         result = command_output(raw) or ""
         last = st["entries"][-1] if st["entries"] else None
@@ -1022,6 +1127,10 @@ def _user_entry(st: dict, raw: str, at: int, local: bool = False, mid: bool = Fa
         return
     mine = my_request(raw)
     if not mine:
+        return
+    if _RENAME.match(mine):
+        # 친 명령 줄이 system 줄(새 판)이든 user 줄(예전 판)이든 같은 글이 된다(my_request). 이어 오는 결과 줄도 숨긴다.
+        st["hideOut"] = True
         return
     last = st["entries"][-1] if st["entries"] else None
     if not local and last and last["role"] == "user" and not last.get("local") and last["text"] == mine:
@@ -1050,6 +1159,8 @@ def _conv_row(st: dict, row: dict) -> None:
         _queue_op(st, row)
         st["dirty"] = True
         return
+    # /rename 을 숨긴 바로 다음 줄만 그 결과로 본다 — 사이에 다른 줄이 오면 숨김을 푼다(_user_entry 가 다시 켠다).
+    hide_out, st["hideOut"] = st["hideOut"], False
     if row.get("isSidechain"):
         return
     if kind == "assistant":
@@ -1073,7 +1184,11 @@ def _conv_row(st: dict, row: dict) -> None:
                 _touch(st, c)
         elif sub == "local_command":
             # 2.1.33x 부터 터미널에서 도는 명령은 system 줄 두 개(친 명령의 <command-name>, 결과의 <local-command-stdout>)로 남는다.
-            _user_entry(st, _texts(row.get("content")), at, local=True)
+            # 결과 줄에는 commandRun 이 붙는다 — /rename 의 결과는 친 명령 줄을 못 보았어도 숨긴다(_RENAME).
+            run = row.get("commandRun")
+            if isinstance(run, dict) and run.get("command") == "rename":
+                return
+            _user_entry(st, _texts(row.get("content")), at, local=True, hide_out=hide_out)
         return
     if kind == "user":
         if row.get("isCompactSummary"):
@@ -1085,7 +1200,7 @@ def _conv_row(st: dict, row: dict) -> None:
         content = (row.get("message") or {}).get("content")
         if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
             return
-        _user_entry(st, _texts(content), at)
+        _user_entry(st, _texts(content), at, hide_out=hide_out)
         return
     if kind == "attachment":
         # 턴 중간에 읽힌 글(queued_command) — 내가 보낸 글이거나(origin human), 백그라운드 작업 알림이다.
@@ -2845,6 +2960,11 @@ class Handler(BaseHTTPRequestHandler):
                 # 답 멈추기 — 터미널에 Esc 하나를 보낸다. Claude Code 가 만들던 답을 멈춘다.
                 out = orca("terminal", "send", "--terminal", handle, "--text", KEY_ESC)
                 log("interrupt", **who, ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            if self.path == "/api/unqueue":
+                # 대기 중인 메시지 되돌리기 — 쌓인 글을 ↑ 로 꺼내 돌려주고 터미널 입력줄을 비운다(unqueue). 턴은 멈추지 않는다.
+                out = unqueue(handle, str(body.get("id") or ""))
+                log("unqueue", **who, n=len(out["texts"]), cleared=out["cleared"], ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/close":
                 out = orca("terminal", "close", "--terminal", handle)

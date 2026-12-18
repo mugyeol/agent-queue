@@ -275,6 +275,14 @@
   .req-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
   .req-body { white-space: pre-wrap; }
   .reply { position: relative; border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  /* 일하는 중인 세션에 보낸 글 — Claude 가 읽을 때까지 입력칸 바로 위에 둔다(fillQueued). */
+  .queue-box { display: flex; flex-direction: column; gap: 4px; max-height: 30vh; overflow: auto; }
+  .queue-box[hidden] { display: none; }
+  .queue-box .qh { font-size: 12px; font-weight: 700; color: var(--muted); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .queue-box .qh .x2 { margin-left: auto; font-weight: 400; }
+  .queue-box .qmsg { padding: 6px 10px; border: 1px dashed color-mix(in oklab, var(--accent) 45%, var(--line)); border-radius: 8px;
+    color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
+  .queue-box .qmsg .qimg { font-size: 12px; }
   /* 카드 알림 — 화면 가운데 위에서 내려온다(showToast). 둘째 줄은 새로 온 내용의 앞 두 줄이다. */
   #toast { position: fixed; top: 16px; left: 50%; z-index: 50; transform: translateX(-50%); width: max-content; max-width: min(560px, 90vw);
     padding: 10px 14px; border: 1px solid color-mix(in oklab, var(--waiting) 55%, var(--line)); border-radius: 12px;
@@ -427,6 +435,21 @@
     white-space: pre-wrap; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
   .conv-msg.cmd-out::before { content: "명령 결과"; display: block; margin-bottom: 2px; white-space: normal; color: var(--muted);
     font: 700 12px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+  /* 대화 압축 경계 — 가로줄 사이의 한 줄과, 그 아래 「요약 보기」로 펼치는 요약(server.py history_from_transcript 의 compact). */
+  .conv-msg.compact-msg { border: none; padding: 0; }
+  .conv-msg:has(+ .compact-msg) { border-bottom: none; }
+  .compact { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; margin: 20px 0 6px; }
+  .compact::before, .compact::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .compact-sub { text-align: center; font-size: 12px; color: var(--muted); }
+  .compact-sub button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+  .compact-sub button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .compact-sum { margin-top: 10px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: 13.5px; }
+  .compact-sum[hidden] { display: none; }
+  /* API 오류·사용 한도 — Claude 답이 아니라 Claude Code 가 적은 글이라 빨간 상자로 그린다(history 의 error). */
+  .conv-msg.err-msg { border: none; padding: 0; }
+  .errbox { margin: 12px 0; border: 1px solid color-mix(in oklab, var(--blocked) 55%, var(--line)); border-left: 3px solid var(--blocked);
+    border-radius: 6px; padding: 8px 12px; font-size: 14px; white-space: pre-wrap; }
+  .errbox .eh { font-size: 12px; font-weight: 700; color: var(--blocked); white-space: normal; }
   /* 마지막 답 뒤에 친 슬래시 명령과 그 결과 — 마지막 답(.latest) 아래에 둔다(convOf). */
   .after { margin-top: 18px; }
   .after:empty { display: none; }
@@ -989,8 +1012,18 @@ function inQueueOrder(list) {
     return a.updatedAt - b.updatedAt;
   });
 }
-// 답을 보낸 세션: id → 보낼 때의 {updatedAt, message, state}. 새 답(글이나 상태가 바뀜)이 오면 다시 넣는다.
+// 답을 보낸 세션: id → 보낼 때의 {kind, updatedAt, message, state, text, at, interrupt}. 서버가 새 턴을 알 때까지 카드에 보낸 글을 보인다(withSent).
 const handled = new Map();
+// 일하는 중인 세션에 보낸 글: id → [{text, images, at, baseUpdatedAt}]. Claude Code 는 이 글을 바로 읽지 않고 쌓아 두었다가
+// 도구 호출 사이나 턴이 끝난 뒤에 읽는다. 읽힐 때까지 카드의 입력칸 위 「대기 중인 메시지」에 보인다(fillQueued).
+// 대화 기록에 그 뒤 시각의 같은 글이 들어오거나(loadConv), 그 글로 새 턴이 열리거나, 세션이 QUEUED_DROP_MS 동안 일하지 않으면 뺀다(settleQueued).
+const queuedSends = new Map();
+const QUEUED_DROP_MS = 10000;
+// 보낸 글과 기록의 글을 맞댈 때 쓰는 모양 — 붙인 이미지 자리(「[Image #1]」)를 빼고 공백을 한 칸으로 줄인다.
+// 이미지를 붙여 보내면 Claude Code 가 글 앞에 그 자리를 넣어 적는다.
+const msgKey = (s) => (s || "").replace(/\[Image #\d+\]/g, " ").replace(/\s+/g, " ").trim();
+// 같은 글인가. 터미널에 붙여 넣은 뒤 일하는 중에 쌓인 글이 한 줄로 합쳐질 수 있어, 기록 쪽이 보낸 글을 품고 있으면 같다고 본다.
+const holdsMsg = (recorded, sent) => !!msgKey(sent) && msgKey(recorded).includes(msgKey(sent));
 // 닫은 세션: id → 닫은 터미널 handle. resume 하면 같은 id 로 돌아오지만 handle 은 새로 생기므로, handle 이 다르면 다시 보인다.
 // 닫은 직후에는 터미널이 먼저 사라져 handle 이 빈 채로 목록에 잠깐 남는데, 그때도 숨긴다.
 const closed = new Map();
@@ -1042,10 +1075,54 @@ async function api(path, body) {
 
 // 답을 보낸 세션을 Orca 가 아직 working 으로 안 바꾼 사이(1–2초)에는 서버가 옛 상태(done·직전 답)를 준다.
 // 그사이 목록에서 빼면 잠깐 사라졌다가 다시 나오므로, working 으로 보이게 바꿔 둔다(내 요청 = 방금 보낸 글).
+// working 이 된 뒤에도 서버의 요청 글이 보낸 글과 같아질 때까지 보낸 글을 그대로 보인다 — working 이 된 바로 그때는 대화 파일에
+// 새 요청이 아직 안 적혀 서버가 앞 턴의 요청·답을 줄 수 있다(server.py INFO_SETTLE_MS). 끝내 안 맞으면 SENT_HOLD_MS 뒤에 넘긴다.
+// ⌃Enter 로 멈추고 보냈으면 Esc 로 멈춘 턴이 잠깐 done 으로 보이므로, INTERRUPT_GRACE_MS 동안은 done 이어도 보낸 글을 보인다.
+const SENT_HOLD_MS = 8000;
+const INTERRUPT_GRACE_MS = 5000;
 function withSent(it) {
   const h = handled.get(it.id);
-  if (!h || (it.updatedAt > h.updatedAt && (it.message !== h.message || it.state !== h.state))) return it;
-  return { ...it, state: "working", message: null, request: h.text, fresh: false };
+  if (!h) return it;
+  const sent = { ...it, state: "working", message: null, request: h.text, fresh: false };
+  if (!(it.updatedAt > h.updatedAt && (it.message !== h.message || it.state !== h.state))) return sent;
+  // 질문 창에 쓴 답(choose)은 새 턴을 열지 않아 서버의 요청 글이 그 답이 되지 않는다 — 상태가 바뀌면 바로 넘긴다.
+  if (h.kind === "choose") return it;
+  if (it.state !== "working") return h.interrupt && it.state === "done" && Date.now() - h.at < INTERRUPT_GRACE_MS ? sent : it;
+  if (it.request && holdsMsg(it.request, h.text)) return it.message && it.message === h.message ? { ...it, message: null } : it;
+  h.movedAt ||= Date.now();
+  return Date.now() - h.movedAt < SENT_HOLD_MS ? sent : it;
+}
+
+// 대기 중인 메시지 정리 — 폴링마다 부른다. 그 글로 새 턴이 열렸거나(서버의 요청 글), 세션이 한동안 일하지 않으면 뺀다.
+// 턴 중간에 읽힌 글은 요청 글이 되지 않아, 카드에 띄운 세션은 대화 기록으로 가린다(loadConv → settleQueuedByHistory).
+// 띄우지 않은 세션은 턴이 끝난 뒤 QUEUED_DROP_MS 가 지나면 빠진다.
+function settleQueued(list) {
+  const now = Date.now();
+  for (const [id, qs] of queuedSends) {
+    const it = list.find((x) => x.id === id);
+    const keep = !it ? [] : qs.filter((q) => {
+      if (it.state === "working" && it.updatedAt > q.baseUpdatedAt && it.request && holdsMsg(it.request, q.text)) return false;
+      if (it.state === "working") {
+        q.idleSince = 0;
+        return true;
+      }
+      q.idleSince ||= now;
+      return now - q.idleSince < QUEUED_DROP_MS;
+    });
+    if (keep.length) queuedSends.set(id, keep);
+    else queuedSends.delete(id);
+  }
+}
+
+// 대화 기록에 보낸 뒤 시각의 같은 글(내 메시지)이 들어왔으면 Claude 가 읽은 것이다. 두 시계가 같은 맥이라 몇 초만 넉넉히 둔다.
+function settleQueuedByHistory(id, entries) {
+  const qs = queuedSends.get(id);
+  if (!qs) return false;
+  const keep = qs.filter((q) => !entries.some((e) => e.role === "user" && (e.at || 0) >= q.at - 3000 && holdsMsg(e.text, q.text)));
+  if (keep.length === qs.length) return false;
+  if (keep.length) queuedSends.set(id, keep);
+  else queuedSends.delete(id);
+  return true;
 }
 
 // 닫지 않은 모든 세션(뺀 워크스페이스 포함). 대기 순서에 서는 것은 그 가운데 지금 보는 범위(inScope)의 세션이다(render).
@@ -1307,8 +1384,9 @@ function render() {
     frontEl.className = enterNext ? "card entering" : "card";
     enterNext = false;
     frontEl.dataset.id = front.id;
+    // 마지막 답은 .latest-msg 에 둔다 — 그 답이 API 오류로 적힌 글이면 fillLatestMsg 가 이 자리를 오류 상자로 바꾼다.
     const html = front.message
-      ? DOMPurify.sanitize(marked.parse(front.message), PURIFY)
+      ? `<div class="latest-msg">${DOMPurify.sanitize(marked.parse(front.message), PURIFY)}</div>`
       // 첫 요청 없이 연 빈 세션 — 아래 입력칸에 첫 요청을 쓰면 Claude 가 시작한다(server.py fresh_session).
       : front.fresh ? '<p class="empty-ask">첫 요청을 입력해 주세요.</p><p class="empty-sub"></p>'
       : `${front.state === "working" && front.request ? '<div class="req"><div class="req-label">내 요청</div><div class="req-body"></div></div>' : ""}<p class="empty-msg">${
@@ -1331,13 +1409,14 @@ function render() {
       </div>
       <div class="body"><div class="conv"></div><div class="latest">${choiceHtml}${html}${front.message ? '<div class="shortly" hidden></div>' : ""}</div><div class="after"></div><button type="button" class="to-new" hidden>새 메시지 ↓</button></div>
       <div class="reply">
+        <div class="queue-box" hidden></div>
         <div class="atts"></div>
         <div class="ta-wrap"><textarea autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="${
           !front.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
           : front.noTranscript ? "대화 기록이 없는 세션이라 보낼 수 없습니다"
           : front.state === "blocked" ? "권한 확인을 기다리는 중입니다 — 터미널에서 답하세요"
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
-          : front.state === "working" ? "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다"
+          : front.state === "working" ? workingPlaceholder(front.id)
           : front.fresh ? "첫 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)"
           : "답을 쓰고 Enter — 이 세션 카드에서 대기 (⌃Enter 는 만들던 답을 멈추고 보내기, ⌘Enter 는 보내고 다음 세션으로, 줄바꿈은 Shift+Enter, / 로 시작하면 명령 목록)"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
         <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="status"></span></div>
@@ -1409,6 +1488,7 @@ function render() {
     // 앞 대화 — 받아 둔 것을 먼저 그리고, 기록을 다시 받아 새로 생긴 것만 덧붙인다(loadConv).
     drawConv(frontEl, front.id);
     drawAfter(frontEl, front.id);
+    fillLatestMsg(frontEl, front);
     const bodyEl = frontEl.querySelector(".body");
     const toNew = frontEl.querySelector(".to-new");
     bodyEl.addEventListener("scroll", () => { if (atEnd(bodyEl)) toNew.hidden = true; });
@@ -1425,6 +1505,8 @@ function render() {
   }
 
   if (!leaving && front) fillShortly(frontEl, front, fresh && !kept);
+  // 대기 중인 메시지 — 입력 중이라 카드가 멈춰 있어도 지금 목록으로 고친다(보내자마자 보여야 한다).
+  if (!leaving && front && frontEl.dataset.id === front.id) fillQueued(frontEl, live ?? front);
   // 카드를 다시 그리지 않아도 목록의 새 제목(rename 결과)은 머리말에 바로 반영한다.
   if (!leaving && front && !renamingNow && frontEl.dataset.id === front.id) {
     const tEl = frontEl.querySelector(".card-head .t");
@@ -2041,22 +2123,51 @@ function keepPlace(body, change) {
   if (anchor) body.scrollTop += anchor.getBoundingClientRect().top - before;
 }
 
-// 기록 → { list: .conv 에 쌓을 것, after: 마지막 답 아래(.after)에 둘 것 }.
-// 마지막 답 뒤에 터미널에서 돈 슬래시 명령(/rename 등)과 그 결과(local)만 붙어 있으면 after 로 뗀다 — 그대로 두면 마지막 답이
-// 기록 끝이 아니어서 아래 비교에 걸리지 않고, 마지막 답이 위 대화에 한 번 더 보인다.
+// 기록 → { list: .conv 에 쌓을 것, after: 마지막 답 아래(.after)에 둘 것, latestError: 마지막 답 자리에 그릴 오류 }.
+// 마지막 답 뒤에 터미널에서 돈 슬래시 명령(/rename 등)과 그 결과(local), 대화 압축 경계(compact), API 오류(error)만 붙어 있으면
+// after 로 뗀다 — 그대로 두면 마지막 답이 기록 끝이 아니어서 아래 비교에 걸리지 않고, 마지막 답이 위 대화에 한 번 더 보인다.
+// 마지막 답(front.message)이 곧 오류 글이면(Orca 가 오류 글을 마지막 답으로 준다) 그 오류는 after 에서 빼고 마지막 답 자리에 상자로 그린다.
 // list 에서는 .latest 가 이미 보이는 것을 뺀다 — 마지막 답, 답이 없는 working 이면 내 요청.
 // 내 요청은 출처(대화 파일 · Orca 기록 · 방금 보낸 글)마다 줄 끝 공백·빈 줄이 다를 수 있어, 공백을 한 칸으로 줄여 맞댄다.
 const sameText = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+const trails = (e) => e.local || e.role === "compact" || e.role === "error";
 function convOf(entries, front) {
   const list = entries.slice();
   let cut = list.length;
-  while (cut > 0 && list[cut - 1].local) cut--;
+  while (cut > 0 && trails(list[cut - 1])) cut--;
   const after = list.splice(cut);
+  const msg = front.message?.trim();
+  const errAt = msg ? after.findLastIndex((e) => e.role === "error" && e.text === msg) : -1;
+  const latestError = errAt >= 0 ? after.splice(errAt, 1)[0] : null;
   const last = list.at(-1);
-  if (front.message && last?.role === "assistant" && last.text === front.message.trim()) list.pop();
+  if (msg && !latestError && last?.role === "assistant" && last.text === msg) list.pop();
   else if (!front.message && front.state === "working" && front.request && last?.role === "user"
-    && sameText(last.text, front.request)) list.pop();
-  return { list, after };
+    && msgKey(last.text) === msgKey(front.request)) list.pop();
+  return { list, after, latestError };
+}
+
+// 대화 압축 경계의 한 줄 — 「대화를 압축했습니다 · 자동 · 37.2만 → 5.0만 토큰」. 토큰 수는 압축 앞뒤의 대화 길이(compactMetadata).
+const tokensOf = (n) => (n >= 10000 ? `${(n / 10000).toFixed(1)}만` : n.toLocaleString());
+function compactLine(e) {
+  const how = e.trigger === "manual" ? "/compact 로" : e.trigger === "auto" ? (e.idle ? "쉬는 동안 자동" : "자동") : e.trigger;
+  const size = e.preTokens ? `${tokensOf(e.preTokens)}${e.postTokens ? ` → ${tokensOf(e.postTokens)}` : ""} 토큰` : "";
+  return ["대화를 압축했습니다", how, size].filter(Boolean).join(" · ");
+}
+
+// API 오류 상자의 머리 줄 — 무슨 오류인지 한 줄에 원래 값(error)을 함께 적는다. 이 맥의 대화 파일에서 본 값은 rate_limit·server_error 둘이다.
+function errHead(e) {
+  if (e.error === "rate_limit") return "사용 한도 · rate_limit · 한도가 풀릴 때까지 답하지 않습니다";
+  const cut = /incomplete/i.test(e.text) ? " · 답이 중간에 끊겼을 수 있습니다" : "";
+  return `API 오류${e.error ? ` · ${e.error}` : ""}${cut}`;
+}
+function errBox(e) {
+  const box = document.createElement("div");
+  box.className = "errbox";
+  const head = document.createElement("div");
+  head.className = "eh";
+  head.textContent = errHead(e);
+  box.append(head, e.text);
+  return box;
 }
 
 function convMsg(e) {
@@ -2064,6 +2175,39 @@ function convMsg(e) {
   el.className = e.role === "user" ? "conv-msg mine" : e.role === "command" ? "conv-msg cmd-out" : "conv-msg";
   if (e.role === "user" || e.role === "command") {
     el.textContent = e.text;
+    return el;
+  }
+  if (e.role === "error") {
+    el.className = "conv-msg err-msg";
+    el.appendChild(errBox(e));
+    return el;
+  }
+  if (e.role === "compact") {
+    el.className = "conv-msg compact-msg";
+    const line = document.createElement("div");
+    line.className = "compact";
+    line.textContent = compactLine(e);
+    const sub = document.createElement("div");
+    sub.className = "compact-sub";
+    sub.textContent = "이 위의 대화는 Claude 가 요약으로만 기억합니다";
+    el.append(line, sub);
+    if (e.compactSummary) {
+      const sum = document.createElement("div");
+      sum.className = "compact-sum";
+      sum.hidden = true;
+      sum.innerHTML = DOMPurify.sanitize(marked.parse(e.compactSummary), PURIFY);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "요약 보기";
+      btn.setAttribute("aria-expanded", "false");
+      btn.addEventListener("click", () => {
+        sum.hidden = !sum.hidden;
+        btn.textContent = sum.hidden ? "요약 보기" : "요약 접기";
+        btn.setAttribute("aria-expanded", String(!sum.hidden));
+      });
+      sub.append(" · ", btn);
+      el.appendChild(sum);
+    }
     return el;
   }
   el.innerHTML = DOMPurify.sanitize(marked.parse(e.text), PURIFY);
@@ -2107,10 +2251,66 @@ function drawConv(frontEl, id) {
   for (const e of c.list.slice(from)) box.appendChild(convMsg(e));
 }
 
-// 마지막 답 아래 — 그 뒤에 친 슬래시 명령과 결과(convOf 의 after).
+// 마지막 답 아래 — 그 뒤에 친 슬래시 명령과 결과, 대화 압축 경계, API 오류(convOf 의 after).
 function drawAfter(frontEl, id) {
   const box = frontEl.querySelector(".after");
   if (box) box.replaceChildren(...(convs.get(id)?.after ?? []).map(convMsg));
+}
+
+// 마지막 답 자리(.latest-msg) — 받아 둔 기록에서 그 답이 API 오류·사용 한도 줄로 적혀 있으면 오류 상자로, 아니면 답으로 그린다.
+// 기록은 카드를 그린 뒤에 받으니, 처음 여는 세션은 답으로 그렸다가 기록이 오면 바꾼다(loadConv).
+function fillLatestMsg(frontEl, front) {
+  const box = frontEl.querySelector(".latest-msg");
+  if (!box || !front.message) return;
+  const err = convs.get(front.id)?.latestError;
+  const isErr = !!err && err.text === front.message.trim();
+  if (isErr === box.classList.contains("is-err")) return;
+  box.classList.toggle("is-err", isErr);
+  if (isErr) box.replaceChildren(errBox(err));
+  else box.innerHTML = DOMPurify.sanitize(marked.parse(front.message), PURIFY);
+}
+
+// 일하는 중인 세션의 입력칸 안내 — 대기 중인 메시지가 있으면 새 글이 거기 더해진다고 알린다.
+function workingPlaceholder(id) {
+  return queuedSends.get(id)?.length
+    ? "답을 만드는 중입니다 — 보내면 위 대기 중인 메시지에 더해집니다"
+    : "답을 만드는 중입니다 — 보내면 진행 중인 턴에 전달됩니다";
+}
+
+// 입력칸 위 「대기 중인 메시지」 — 일하는 중인 세션에 보내고 Claude 가 아직 읽지 않은 글(queuedSends).
+function fillQueued(frontEl, it) {
+  const box = frontEl.querySelector(".queue-box");
+  if (!box) return;
+  const qs = queuedSends.get(it.id) || [];
+  const sig = qs.map((q) => q.at).join(",");
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.hidden = !qs.length;
+  box.replaceChildren();
+  if (qs.length) {
+    const head = document.createElement("div");
+    head.className = "qh";
+    head.textContent = `대기 중인 메시지 ${qs.length}개 — Claude 가 지금 일을 마치거나 중간에 읽습니다`;
+    const x2 = document.createElement("span");
+    x2.className = "x2";
+    x2.textContent = "⌃Enter 로 보내면 멈추고 바로 읽힙니다";
+    head.appendChild(x2);
+    box.appendChild(head);
+    for (const q of qs) {
+      const m = document.createElement("div");
+      m.className = "qmsg";
+      m.textContent = q.text.trim();
+      if (q.images) {
+        const s = document.createElement("span");
+        s.className = "qimg";
+        s.textContent = `${q.text.trim() ? "\n" : ""}이미지 ${q.images}개`;
+        m.appendChild(s);
+      }
+      box.appendChild(m);
+    }
+  }
+  const ta = frontEl.querySelector("textarea");
+  if (ta && !ta.disabled && frontItem?.id === it.id && frontItem.state === "working") ta.placeholder = workingPlaceholder(it.id);
 }
 
 // 터미널에서 도는 슬래시 명령은 모델 턴을 열지 않아 Orca 상태가 바뀌지 않는다 — 카드를 다시 그릴 일이 없어 그 결과가 보이지 않으므로,
@@ -2138,7 +2338,9 @@ async function loadConv(frontEl, front) {
   if (seq !== convSeq || frontEl.dataset.id !== front.id || frontKey !== key) return;
   docsOf.set(front.id, d.docs ?? []);
   fillDocs(front.id);
-  const { list, after } = convOf(d.entries || [], front);
+  // 일하는 중에 보낸 글이 대화에 들어왔으면(Claude 가 읽었으면) 입력칸 위 「대기 중인 메시지」에서 뺀다.
+  if (settleQueuedByHistory(front.id, d.entries || [])) fillQueued(frontEl, items.find((x) => x.id === front.id) ?? front);
+  const { list, after, latestError } = convOf(d.entries || [], front);
   // 보낸 글이 터미널에서 도는 슬래시 명령으로 적혔다 — 모델 턴이 열리지 않아 Orca 상태는 done 그대로다. 보낸 뒤 working 으로
   // 보이던 카드(withSent)를 지금 상태로 되돌려 다시 그린다(다시 그리며 이 기록을 다시 받는다).
   const sent = handled.get(front.id);
@@ -2149,15 +2351,23 @@ async function loadConv(frontEl, front) {
     return;
   }
   const old = convs.get(front.id);
-  const same = (a, b) => a.role === b.role && a.text === b.text;
+  // 압축 경계는 글이 없고, 요약과 「쉬는 동안」 표시가 경계 뒤 몇 줄에 걸쳐 적혀 그것까지 맞댄다.
+  const same = (a, b) => a.role === b.role && a.text === b.text
+    && (a.role !== "compact" || (a.idle === b.idle && a.compactSummary === b.compactSummary));
   // 그려 둔 것이 새 기록의 앞부분과 같으면 뒤에 생긴 것만 덧붙인다. 아니면(대화 압축 등) 통째로 다시 그린다.
   const prefix = !!old && old.source === d.source && old.list.length <= list.length && old.list.every((e, i) => same(e, list[i]));
   const afterSame = !!old && old.after.length === after.length && after.every((e, i) => same(e, old.after[i]));
-  if (prefix && old.list.length === list.length && afterSame) return;
+  if (prefix && old.list.length === list.length && afterSame) {
+    if ((old.latestError?.text ?? null) !== (latestError?.text ?? null)) {
+      old.latestError = latestError;
+      fillLatestMsg(frontEl, front);
+    }
+    return;
+  }
   const body = frontEl.querySelector(".body");
   const wasEnd = atEnd(body);
   const added = list.slice(prefix ? old.list.length : list.length);
-  const c = { list, after, shown: (old?.shown ?? CONV_STEP) + added.length, source: d.source };
+  const c = { list, after, latestError, shown: (old?.shown ?? CONV_STEP) + added.length, source: d.source };
   convs.set(front.id, c);
   keepPlace(body, () => {
     if (!prefix) drawConv(frontEl, front.id);
@@ -2166,6 +2376,7 @@ async function loadConv(frontEl, front) {
       for (const e of added) box.appendChild(convMsg(e));
     }
     if (!afterSame) drawAfter(frontEl, front.id);
+    fillLatestMsg(frontEl, front);
   });
   if (wasEnd) scrollBodyToEnd(frontEl);
   else if (added.length || !prefix || !afterSame) frontEl.querySelector(".to-new").hidden = false;
@@ -3199,8 +3410,15 @@ async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) 
     closed.set(it.id, it.handle);
     noteGone(it);
   }
-  // working 세션에 보낸 답은 숨기지 않는다 — 아직 답을 만드는 중이라 working 목록에 그대로 둔다.
-  else if (it.state !== "working") handled.set(it.id, { updatedAt: it.updatedAt, message: it.message, state: it.state, text });
+  // working 세션에 그냥 보낸 글은 진행 중인 턴이 읽을 때까지 「대기 중인 메시지」로 둔다 — 카드는 하던 일을 그대로 보인다.
+  // ⌃Enter 로 멈추고 보냈거나 쉬는 세션에 보냈으면 새 턴이 열리니, 카드에 보낸 글을 내 요청으로 보인다(withSent).
+  let queued = null;
+  if (kind === "send" && it.state === "working" && !interrupt) {
+    queued = { text, images: images.length, at: Date.now(), baseUpdatedAt: it.updatedAt };
+    queuedSends.set(it.id, [...(queuedSends.get(it.id) || []), queued]);
+  } else if (kind !== "close") {
+    handled.set(it.id, { kind, updatedAt: it.updatedAt, message: it.message, state: it.state, text, at: Date.now(), interrupt });
+  }
   drafts.delete(it.id);
   const savedAtts = attachments.get(it.id) || [];
   if (kind === "send") attachments.delete(it.id);
@@ -3212,7 +3430,9 @@ async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) 
     // 이미 working 인 세션은 카드 내용이 안 바뀌어 다시 그리지 않으니, 입력칸·첨부를 비우려고 강제로 다시 그린다.
     frontKey = "";
     render();
-    setStatus(`${interrupt ? "만들던 답을 멈추고 " : ""}보냈습니다 — 이 세션 카드에서 답을 기다립니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 답 멈추기)`);
+    setStatus(queued
+      ? `보냈습니다 — Claude 가 지금 일을 마치거나 중간에 읽습니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 답 멈추기)`
+      : `${interrupt ? "만들던 답을 멈추고 " : ""}보냈습니다 — 이 세션 카드에서 답을 기다립니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 답 멈추기)`);
   } else if (!onFront) {
     render();
   } else {
@@ -3233,7 +3453,11 @@ async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) 
       closed.delete(it.id);
       setGone(gone.filter((g) => g.sid !== it.claudeSessionId));
     } else {
-      handled.delete(it.id);
+      if (queued) {
+        const left = (queuedSends.get(it.id) || []).filter((q) => q !== queued);
+        if (left.length) queuedSends.set(it.id, left);
+        else queuedSends.delete(it.id);
+      } else handled.delete(it.id);
       if (!(drafts.get(it.id) || "").trim()) drafts.set(it.id, text);
       if (savedAtts.length && !attachments.get(it.id)?.length) attachments.set(it.id, savedAtts);
     }
@@ -3265,11 +3489,16 @@ async function poll() {
     worktrees = data.worktrees || [];
     assignWsColors([...workspaces.map((w) => w.name), ...items.map((it) => it.workspace)]);
     syncOrder(items);
+    settleQueued(items);
     loaded = true;
     setErr("err", "");
     if (lastPollErr) plog("poll_recovered", { after: lastPollErr });
     lastPollErr = "";
     render();
+    // 카드에 띄운 세션에 대기 중인 메시지가 있으면 대화 기록을 폴링마다 다시 받는다 — 턴 중간에 읽힌 글은 Orca 상태를
+    // 바꾸지 않아 카드를 다시 그릴 일이 없고, 기록에 들어온 것을 봐야 대기 목록에서 뺄 수 있다.
+    const frontEl = document.getElementById("front");
+    if (!leaving && frontItem && frontEl.dataset.id === frontItem.id && queuedSends.has(frontItem.id)) void loadConv(frontEl, frontItem);
   } catch (e) {
     setErr("err", `목록을 못 읽음: ${e.message}`);
     if (e.message !== lastPollErr) plog("poll_error", { error: e.message });

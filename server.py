@@ -102,6 +102,11 @@ _working_info: dict[str, tuple[int, float, str | None, str | None, bool]] = {}
 # updatedAt 이 그대로여도 이만큼 지나면 다시 읽는다 — 턴이 끝날 때 updatedAt 이 안 바뀌어도 놓치지 않게.
 # 답을 보낸 직후에는 새 요청이 아직 기록에 없어 앞 턴(done)을 읽을 수 있어, 그 값이 오래 남지 않게 짧게 둔다.
 INFO_TTL_S = 3
+# Orca 가 상태를 바꾼 시각(updatedAt)에서 이만큼이 지나기 전에 읽은 값은 캐시에 두지 않고 다음 폴링에 다시 읽는다.
+# 답을 보내 working 이 된 바로 그때는 대화 파일에 새 요청이 아직 안 적혀 앞 턴의 요청·답을 읽을 수 있는데,
+# 그 값을 INFO_TTL_S 동안 쥐고 있으면 카드에 앞 턴이 몇 초 보인다. 12-18 에 working 으로 바뀐 여덟 번을 지켜보니
+# updatedAt 0.3–1.2초 뒤에 읽은 기록에 여덟 번 모두 새 요청이 이미 있었다 — 늦게 적히는 틈은 그보다 짧다.
+INFO_SETTLE_MS = 3000
 # 읽는 최근 기록 수 — 마지막 요청 뒤에 도구 호출이 쌓여도 그 요청까지 닿게 넉넉히(Orca 상한 100).
 READ_LIMIT = "60"
 
@@ -169,7 +174,10 @@ def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | No
                     break
     except Exception as e:  # noqa: BLE001 — 못 읽으면 답·요청 없음으로 본다
         has_transcript = "agent_no_transcript" not in str(e)
-    _working_info[session_id] = (updated_at, now, reply, request, has_transcript)
+    if time.time() * 1000 - updated_at >= INFO_SETTLE_MS:
+        _working_info[session_id] = (updated_at, now, reply, request, has_transcript)
+    else:
+        _working_info.pop(session_id, None)
     return reply, request, has_transcript
 
 
@@ -646,17 +654,44 @@ def _texts(content) -> str:
     return ""
 
 
+# 대화 압축 — 경계 줄(system 줄, subtype compact_boundary) 바로 뒤에 Claude 가 이어 읽을 요약이 user 줄(isCompactSummary)로
+# 붙는다. 요약은 내가 쓴 글이 아닌데 isMeta 가 없어, 거르지 않으면 카드에 「내 메시지」로 보인다. 그래서 경계 줄 하나를
+# compact 로 내고 요약은 거기 접어 둔다. 요약 앞뒤의 Claude 에게 주는 안내 글과 system-reminder 는 뗀다.
+_SUMMARY_HEAD = re.compile(r"^This session is being continued from a previous conversation[^\n]*\n+")
+_SUMMARY_TAILS = (
+    "If you need specific details from before compaction", "Continue the conversation from where it left off",
+    "The messages after this summary are the most recent messages",
+)
+_REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>\s*", re.S)
+# 쉬는 동안 압축했을 때 경계·요약 뒤에 붙는 알림 줄(system 줄, subtype informational)의 글 앞부분.
+IDLE_COMPACT = "Compacted while idle"
+
+
+def compact_summary(text: str) -> str:
+    """요약 줄의 글 → 카드에 펼쳐 보일 요약 본문."""
+    text = _REMINDER.sub("", _SUMMARY_HEAD.sub("", text.strip()))
+    cut = min((i for i in (text.find(t) for t in _SUMMARY_TAILS) if i >= 0), default=len(text))
+    return re.sub(r"^Summary:\s*\n", "", text[:cut].strip()).strip()
+
+
 def history_from_transcript(path: Path) -> list[dict]:
-    """대화 파일 → 카드의 대화 [{role, text}]. role 은 user(내가 쓴 글) · assistant(Claude 답) · command(슬래시 명령의 결과).
+    """대화 파일 → 카드의 대화 [{role, text}]. role 은 user(내가 쓴 글) · assistant(Claude 답) · command(슬래시 명령의 결과)
+    · compact(대화 압축 경계) · error(API 오류·사용 한도 메시지).
     터미널에서 도는 슬래시 명령과 그 결과에는 local 을 붙인다 — 페이지는 마지막 답 뒤에 온 이 줄들을 마지막 답 아래에 따로 그린다.
     터미널에서 도는 명령은 대화 파일에 두 가지로 남는다. 2.1.33x 부터는 system 줄 두 개(친 명령의 <command-name>, 결과의
-    <local-command-stdout>)이고, 그 전 판과 세션을 막 연 때는 user 줄(친 명령 → 결과)이다."""
+    <local-command-stdout>)이고, 그 전 판과 세션을 막 연 때는 user 줄(친 명령 → 결과)이다.
+    user 에는 적힌 시각 at(epoch ms)을 붙인다 — 페이지가 일하는 중에 보낸 글이 대화에 들어왔는지 이 시각으로 가린다."""
     out: list[dict] = []
+
+    def last_compact() -> dict | None:
+        return next((e for e in reversed(out) if e["role"] == "compact"), None)
+
     with path.open(encoding="utf-8") as f:
         for line in f:
             # 대부분의 줄은 메시지가 아니다 — 쓸 줄만 JSON 으로 푼다.
             if ('"type":"user"' not in line and '"type":"assistant"' not in line and "queued_command" not in line
-                    and '"subtype":"local_command"' not in line):
+                    and '"subtype":"local_command"' not in line and '"subtype":"compact_boundary"' not in line
+                    and IDLE_COMPACT not in line):
                 continue
             try:
                 row = json.loads(line)
@@ -666,6 +701,22 @@ def history_from_transcript(path: Path) -> list[dict]:
                 continue
             kind = row.get("type")
             local = False
+            if kind == "system" and row.get("subtype") == "compact_boundary":
+                # compactMetadata.trigger 는 auto(Claude Code 가 저절로)나 manual(/compact)이다.
+                meta = row.get("compactMetadata") or {}
+                out.append({"role": "compact", "text": "", "trigger": meta.get("trigger"),
+                            "preTokens": meta.get("preTokens"), "postTokens": meta.get("postTokens")})
+                continue
+            if kind == "system" and row.get("subtype") == "informational":
+                c = last_compact()
+                if c is not None and str(row.get("content") or "").startswith(IDLE_COMPACT):
+                    c["idle"] = True
+                continue
+            if kind == "user" and row.get("isCompactSummary"):
+                c = last_compact()
+                if c is not None and "compactSummary" not in c:
+                    c["compactSummary"] = compact_summary(_texts((row.get("message") or {}).get("content")))
+                continue
             if kind == "attachment":
                 att = row.get("attachment") or {}
                 # prompt 는 글이거나, 이미지를 붙였으면 블록 목록이다.
@@ -690,13 +741,21 @@ def history_from_transcript(path: Path) -> list[dict]:
             elif kind == "assistant":
                 text = _texts((row.get("message") or {}).get("content")).strip() or None
                 role = "assistant"
+                # API 오류·사용 한도 — Claude Code 가 모델 답 대신 적은 줄(model <synthetic>)이다. error 는 rate_limit·server_error 등.
+                if row.get("isApiErrorMessage"):
+                    if text:
+                        out.append({"role": "error", "text": text, "error": row.get("error")})
+                    continue
             else:
                 continue
             if not text:
                 continue
             if out and out[-1]["role"] == role == "user" and out[-1]["text"] == text:
                 continue  # 같은 메시지가 queued_command 와 user 로 두 번 적힌 경우
-            out.append({"role": role, "text": text, **({"local": True} if local else {})})
+            out.append({
+                "role": role, "text": text, **({"local": True} if local else {}),
+                **({"at": _iso_ms(row.get("timestamp"))} if role == "user" else {}),
+            })
     return out[-HISTORY_LIMIT:]
 
 

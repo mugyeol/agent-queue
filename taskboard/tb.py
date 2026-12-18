@@ -169,9 +169,8 @@ def cmd_new(a):
         board = {"schema": SCHEMA, "id": a.board, "title": a.title, "created_at": t, "updated_at": t,
                  "order": "\n".join(a.order) if a.order else None, "tasks": []}
         save(board)
-        out = render(a.board)
-    print(f"보드 {a.board} 를 만들었다: {p}")
-    print(f"화면: {out}")
+        render(a.board)
+    print(f"보드 {a.board} 를 만들었다 — 클큐의 「작업 현황」 탭에 보인다")
 
 
 def cmd_add(a):
@@ -198,9 +197,8 @@ def cmd_add(a):
             "owner": owner, "created_at": t, "updated_at": t,
         })
         save(board)
-        out = render(a.board)
+        render(a.board)
     print(f"{a.board}#{tid} 를 더했다 [{status}] 담당: {owner['label']} ({owner['session_id'] or '세션 밖'})")
-    print(f"화면: {out}")
 
 
 def cmd_update(a):

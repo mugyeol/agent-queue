@@ -1597,7 +1597,7 @@ def fork(session_id: str) -> dict:
     )
     return orca(
         "terminal", "create", "--worktree", f"path:{ws_path}",
-        "--title", f"{title[:54]} (fork)", "--command", command,
+        "--title", f"(forked) {title[:51]}", "--command", command,
     )
 
 
@@ -2347,7 +2347,7 @@ def queue() -> dict:
                 "request": request,
                 # 대화 기록이 없는 세션(working_info) — 페이지가 보내기를 막고 맨 앞 카드로 저절로 고르지 않는다.
                 # 첫 요청을 기다리는 빈 세션(fresh)은 보낼 수 있으니 여기에 넣지 않는다.
-                "noTranscript": not has_transcript and not fresh,
+                "noTranscript": not has_transcript and not fresh and tpath is None,
                 # 첫 요청 없이 연 빈 세션(fresh_session) — 카드가 「첫 요청을 입력해 주세요」를 띄운다.
                 "fresh": fresh,
                 # Claude Code 세션 id(등록 파일의 sessionId) — 작업 현황판의 owner.session_id 와 같으면 그 작업의 담당 세션이다.

@@ -733,7 +733,7 @@
         <div class="kh">답 쓰는 칸</div>
         <div><span>보내고 이 세션 카드에서 대기</span><kbd>Enter</kbd></div>
         <div><span>만들던 답을 멈추고(Esc) 보낸 뒤 이 세션 카드에서 대기</span><kbd>⌃</kbd><kbd>Enter</kbd></div>
-        <div><span>보내고 다음 세션으로 넘기기(dequeue)</span><kbd>⌘</kbd><kbd>Enter</kbd></div>
+        <div><span>보내고 다음 세션으로 넘기기(dequeue) — 빈 칸이면 넘기기만</span><kbd>⌘</kbd><kbd>Enter</kbd></div>
         <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
         <div><span>답 멈추기(답을 만드는 중인 세션)</span><kbd>Esc</kbd></div>
         <div class="kh">세션 카드와 대기 순서</div>
@@ -1310,6 +1310,11 @@ function render() {
       // 같은 키와 같다). ⌘Enter 는 보내고 다음 세션으로 넘어간다(dequeue). 수식키를 둘 이상 누르거나 ⌥ 를 누르면 보내지 않는다.
       if (e.key === "Enter" && !e.shiftKey && !e.altKey && !(e.ctrlKey && e.metaKey) && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
+        // 글도 첨부도 없이 ⌘Enter 를 누르면 보낼 것이 없으니 ⌃G 처럼 넘기기만 한다.
+        if (e.metaKey && !ta.value.trim() && !(attachments.get(front.id) || []).length) {
+          dequeue();
+          return;
+        }
         const opts = { stay: !e.metaKey, interrupt: e.ctrlKey };
         if (front.state === "waiting") {
           if (typeOpt) void act("choose", front, ta.value, typeOpt.n, { stay: opts.stay });

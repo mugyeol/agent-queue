@@ -1439,8 +1439,8 @@ function render() {
   // 카드 머리의 작업 칩(이 세션이 담당한 내 차례 작업) — 작업 현황판이 바뀌면 카드를 다시 그리지 않고 칩만 고친다.
   if (!leaving && front && frontEl.dataset.id === front.id) fillOwned(frontEl, live ?? front);
   if (leaving || view !== "queue") closeBgPop();
-  if (leaving || view !== "queue" || frontEl.dataset.id !== docsOpenId) closeDocs();
   else fillBackground(front ? live ?? front : null);
+  if (leaving || view !== "queue" || frontEl.dataset.id !== docsOpenId) closeDocs();
 
   renderList(all, held, slept);
   // 다시 그리면서 사라진 단추의 이름표를 내린다.

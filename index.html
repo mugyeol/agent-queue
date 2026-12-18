@@ -468,7 +468,8 @@
   .prog .v { font-weight: 600; }
   .prog .m { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
   .prog .m:empty { display: none; }
-  .prog .k { margin-left: auto; font-size: 12px; color: var(--muted); }
+  /* 진행 줄 오른쪽 단축키 안내 — Esc(멈추기·되돌리기)와 ⌃G(dequeue, 다음 세션 보기). 넘기려다 Esc 를 누르지 않게 나란히 둔다. */
+  .prog .ks { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
   .prog kbd { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--line);
     border-bottom-width: 2px; border-radius: 5px; }
   /* 마지막 답 뒤에 친 슬래시 명령과 그 결과 — 마지막 답(.latest) 아래에 둔다(convOf). */
@@ -2777,7 +2778,7 @@ function fillProgress(frontEl) {
   if (!el) {
     el = document.createElement("div");
     el.className = "prog";
-    el.innerHTML = '<span class="g" aria-hidden="true"></span><span class="v"></span><span class="m"></span><span class="k"><kbd>Esc</kbd> <span class="kt"></span></span>';
+    el.innerHTML = '<span class="g" aria-hidden="true"></span><span class="v"></span><span class="m"></span><span class="ks"><span class="k"><kbd>Esc</kbd> <span class="kt"></span></span><span class="kn"><kbd>⌃G</kbd> 다음 보기</span></span>';
     const end = atEnd(body);
     slot.append(el);
     if (end) scrollBodyToEnd(frontEl);

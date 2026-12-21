@@ -417,6 +417,10 @@
   .rcol > .grip::after { content: ""; position: absolute; left: 5px; top: 50%; width: 4px; height: 44px; margin-top: -22px;
     border-radius: var(--r-pill); background: var(--line); }
   .rcol > .grip:hover::after, .rcol > .grip.dragging::after { background: var(--accent); }
+  /* 끄는 동안 손잡이 옆에 지금 폭을 보인다(「세션 카드 1020px」). 놓으면 사라진다. */
+  #gripSize { position: fixed; z-index: 30; transform: translate(-50%, -100%); padding: 2px 8px; border-radius: var(--r-sm); pointer-events: none;
+    background: var(--ink); color: var(--bg); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #gripSize[hidden] { display: none; }
   #term .tbar { flex: none; display: flex; align-items: stretch; height: 36px; padding: 0 8px; background: var(--panel);
     border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0; overflow: hidden;
     border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
@@ -5787,6 +5791,15 @@ function setTermWidth(w) {
     grip.classList.add("dragging");
     const startX = e.clientX;
     const wide = wideLayout();
+    const tag = document.getElementById("gripSize") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "gripSize" }));
+    const showSize = (y) => {
+      const g = grip.getBoundingClientRect();
+      tag.textContent = wide ? `세션 카드 ${center.offsetWidth}px` : `오른쪽 열 ${rcol.offsetWidth}px`;
+      tag.style.left = `${g.left + g.width / 2}px`;
+      tag.style.top = `${y - 12}px`;
+      tag.hidden = false;
+    };
+    showSize(e.clientY);
     const startW = wide ? center.offsetWidth : rcol.offsetWidth;
     let moved = false;
     const move = (ev) => {
@@ -5796,11 +5809,13 @@ function setTermWidth(w) {
       if (wide) setCardWidth(Math.round(startW + ev.clientX - startX));
       else setTermWidth(Math.round(startW + startX - ev.clientX));
       fitActive();
+      showSize(ev.clientY);
     };
     const up = () => {
       grip.classList.remove("dragging");
       grip.removeEventListener("pointermove", move);
       grip.removeEventListener("pointerup", up);
+      tag.hidden = true;
       if (moved) {
         // 끈 값이 한계를 넘었으면 실제로 잡힌 폭을 기억한다.
         if (wide) {

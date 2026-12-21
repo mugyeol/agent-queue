@@ -127,7 +127,10 @@
   /* Claude·Codex 사용률 — 왼쪽 열 맨 아래. 왼쪽 열이 숨는 좁은 창에서는 오른쪽 열 머리로 옮긴다(placeUsage).
      마우스를 올리거나 키보드 포커스가 오면 자세한 창(.u-pop)이 왼쪽 열에서는 위로, 오른쪽 열 머리에서는 아래로 열린다. */
   .usage { position: relative; z-index: 15; display: flex; align-items: center; }
-  .wsnav .usage { margin-top: auto; width: 100%; max-width: 220px; visibility: visible; }
+  .wsnav .usage { margin-top: auto; width: 100%; max-width: 220px; visibility: visible; flex-direction: column; align-items: flex-start; }
+  /* 사용률 소제목 — 왼쪽 열에서만 보인다(오른쪽 열 머리로 옮겨 가면 자리가 좁아 뺀다). 모양은 .wsnav-h 와 같다. */
+  .usage .u-h { display: none; }
+  .wsnav .usage .u-h { display: block; font-size: var(--fs-sm); line-height: 16px; font-weight: 700; color: var(--muted); margin: 0 0 4px; padding-left: 8px; }
   .usage[hidden] { display: none; }
   .u-chip { display: inline-flex; align-items: center; gap: 10px; height: 24px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent;
     color: var(--muted); font: inherit; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; cursor: default; }
@@ -871,6 +874,7 @@
 <div class="page">
   <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션이 세션 카드로 열립니다. 두 번 누르거나 ⌃클릭하면 대기 순서와 일시 정지에 그 워크스페이스의 세션만 보이고, 한 번 더 그렇게 하면 체크한 워크스페이스가 모두 보입니다">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div>
     <div class="usage" id="usage" hidden>
+      <div class="u-h" id="usageHead">사용량</div>
       <button class="u-chip" id="usageChip" type="button" aria-describedby="usagePop"></button>
       <div class="u-pop" id="usagePop" role="tooltip"><div class="u-box" id="usageBox"></div></div>
     </div>
@@ -911,7 +915,7 @@
         <div><span>dequeue</span><kbd>⌃</kbd><kbd>G</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
-        <div><span>대기 순서와 그 아래 일시 정지에서 고르기</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
+        <div><span>대기 순서와 그 아래 일시 정지에서 고르기 — ⌃9 는 늘 마지막 줄</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
         <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(터미널에 커서가 없을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div><span>세션 이름 바꾸기(카드 제목을 누른 것과 같습니다)</span><kbd>⌃</kbd><kbd>T</kbd></div>
@@ -1919,7 +1923,7 @@ function renderList(all, held, slept) {
     nextEl.appendChild(none);
   }
   const latest = (id) => pool().find((x) => x.id === id);
-  const sessionRow = (it, keyText) => {
+  const sessionRow = (it, keyText, alsoLast = false) => {
     const row = document.createElement("div");
     row.className = isCur(it) ? "row current" : "row";
     if (isCur(it)) row.setAttribute("aria-current", "true");
@@ -1947,7 +1951,7 @@ function renderList(all, held, slept) {
       sub.prepend(badge);
     }
     row.querySelector(".key").textContent = keyText;
-    row.title = keyText ? `${titleOf(it)} — ${keyText.replace(" ", "·")} 로도 고를 수 있습니다` : titleOf(it);
+    row.title = keyText ? `${titleOf(it)} — ${keyText} 로도 고를 수 있습니다${alsoLast ? ". ⌃9(마지막 줄)로도 고를 수 있습니다" : ""}` : titleOf(it);
     // 마우스를 올리거나 키보드 포커스가 오면 단축키 자리에 일시 정지(⏸)·슬립(☾)·세션 종료(×)가 나온다. 일시 정지 줄과 슬립 줄은
     // ⏸ 자리에 대기 순서로 돌려놓는 ▶ 가 나온다. 슬립 줄에서는 ☾ 자리에 ⏸ 가 나와 슬립에서 빼 일시 정지로 옮긴다.
     const acts = document.createElement("span");
@@ -2018,10 +2022,11 @@ function renderList(all, held, slept) {
   };
   const numberedRow = (it) => {
     // 단축키 표시 — 1–8 번째 줄은 ⌃1–⌃8, 마지막 줄은 ⌃9(9번째보다 뒤에 있어도). 일시 정지 줄은 대기 순서의 번호를 잇는다.
+    // 8줄 안의 마지막 줄은 제 번호만 적고, ⌃9 로도 고를 수 있다는 것은 줄의 title 로 알린다.
     const i = rowOrder.length;
     const last = i === rowsAll.length - 1;
     const label = i < 8 ? `⌃${i + 1}` : last ? "⌃9" : "";
-    rowOrder.push({ it, row: sessionRow(it, last && i < 8 ? `${label} ⌃9` : label) });
+    rowOrder.push({ it, row: sessionRow(it, label, last && i < 8) });
   };
   list.forEach(numberedRow);
   // 「여는 중」 줄은 대기 순서의 세션 줄 뒤에 둔다 — ⌃1–9 는 세션만 고른다.
@@ -4209,8 +4214,10 @@ function renderUsage() {
   document.getElementById("usageChip").innerHTML = provs.map((p) => {
     const w = p.windows[0];
     const n = w && Math.round(w.usedPercent);
-    return `<span class="u-one">${USAGE_ICONS[p.provider]}<span class="${w ? usageLevel(n) : ""}" aria-label="${USAGE_NAMES[p.provider]} ${w ? `${USAGE_WINDOWS[w.key]} ${n}% 사용` : "사용률 없음"}">${w ? `${n}%` : "–"}</span></span>`;
+    return `<span class="u-one">${USAGE_ICONS[p.provider]}${USAGE_NAMES[p.provider]} <span class="${w ? usageLevel(n) : ""}" aria-label="${USAGE_NAMES[p.provider]} ${w ? `${USAGE_WINDOWS[w.key]} ${n}% 사용` : "사용률 없음"}">${w ? `${n}%` : "–"}</span></span>`;
   }).join("");
+  const w0 = provs.find((p) => p.windows[0])?.windows[0];
+  document.getElementById("usageHead").textContent = w0 ? `사용량 · ${USAGE_WINDOWS[w0.key]}` : "사용량";
   document.getElementById("usageBox").innerHTML = provs.map((p) => {
     const rows = p.windows.map((w) => {
       const n = Math.round(w.usedPercent), lv = usageLevel(n);

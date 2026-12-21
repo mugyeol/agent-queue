@@ -15,19 +15,19 @@
 <style>
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
-    --accent: #2f6fed; --code: #f0eee9; --shortly: #1e7d36; --codex: #10a37f;
+    --accent: #2f6fed; --code: #f0eee9; --codex: #10a37f;
     --st-doing: #1e7d36; --st-turn: #d4620f; --st-error: #d0453b; --st-done: #6b6963; --st-idle: #c3c1ba; --warn: #b7791f;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
-      --accent: #6f9bff; --code: #2a2926; --shortly: #5cc97a; --codex: #3ccf9f;
+      --accent: #6f9bff; --code: #2a2926; --codex: #3ccf9f;
       --st-doing: #5cc97a; --st-turn: #f08a3c; --st-error: #f06a60; --st-done: #b4b2ab; --st-idle: #5a5853; --warn: #e0a93a;
     }
   }
   :root[data-theme="dark"] {
     --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
-    --accent: #6f9bff; --code: #2a2926; --shortly: #5cc97a; --codex: #3ccf9f;
+    --accent: #6f9bff; --code: #2a2926; --codex: #3ccf9f;
     --st-doing: #5cc97a; --st-turn: #f08a3c; --st-error: #f06a60; --st-done: #b4b2ab; --st-idle: #5a5853; --warn: #e0a93a;
   }
   /* 상태 색 — 색은 「내가 신경 써야 하는가」를 말한다. 상태마다 변수 하나만 쓰고, 다른 뜻에 빌려 쓰지 않는다.
@@ -242,7 +242,9 @@
   .card-head .t-save { font: inherit; font-size: var(--fs-sm); font-weight: 700; padding: 3px 10px; border-radius: 6px; cursor: pointer;
     border: 1px solid var(--accent); background: var(--accent); color: #fff; }
   .card-head .t-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-  .card-head .where { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+  /* 워크스페이스는 테두리 색이 아니라 이름으로 보인다 — 오른쪽 목록 줄(.wsd)과 같은 점 + 이름 · 시각. --ws 는 render 가 카드에 넣는다. */
+  .card-head .where { flex: none; color: var(--muted); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 5px; }
+  .card-head .where .wsd { width: 7px; height: 7px; border-radius: 50%; background: var(--ws, var(--muted)); flex: none; }
   /* Codex 세션 표시 — 카드 제목 옆과 대기 순서 줄의 제목 뒤. Claude 세션에는 붙이지 않는다. */
   .agent-tag { flex: none; font-size: var(--fs-xs); font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 5px;
     color: var(--codex); border: 1px solid var(--codex); vertical-align: 1px; }
@@ -295,7 +297,9 @@
   .body table { border-collapse: collapse; } .body td, .body th { border: 1px solid var(--line); padding: 4px 8px; }
   .body a { color: var(--accent); }
   .empty-msg { color: var(--muted); font-style: italic; padding-top: 12px; }
-  .req { margin-top: 14px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 6px; }
+  /* 글 블록 왼쪽 띠 — 색 띠는 상태(작업 카드·오류·보내기 전 띠)에만 쓰고, 대화 속 인용 블록(내 요청·내 메시지·shortly)은 무채색 하나로 둔다.
+     누가 쓴 글인지는 이름표(「내 요청」·「내 메시지」)가 알린다. */
+  .req { margin-top: 14px; padding: 10px 12px; border-left: 3px solid color-mix(in oklab, var(--ink) 25%, var(--panel)); background: var(--bg); border-radius: 6px; }
   .req-label { font-size: var(--fs-sm); font-weight: 700; color: var(--muted); margin-bottom: 4px; }
   .req-body { white-space: pre-wrap; }
   .reply { position: relative; border-top: 1px solid var(--line); padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
@@ -460,9 +464,9 @@
   .conv-more:hover { color: var(--accent); border-color: var(--accent); }
   .conv-note { font-size: var(--fs-sm); color: var(--muted); margin: 8px 0 12px; }
   .conv-msg { padding-bottom: 6px; margin-bottom: 18px; border-bottom: 1px dashed var(--line); }
-  .conv-msg.mine { padding: 10px 12px; border: none; border-left: 3px solid var(--accent); background: var(--bg);
+  .conv-msg.mine { padding: 10px 12px; border: none; border-left: 3px solid color-mix(in oklab, var(--ink) 25%, var(--panel)); background: var(--bg);
     border-radius: 6px; white-space: pre-wrap; }
-  .conv-msg.mine::before { content: "내 메시지"; display: block; font-size: var(--fs-sm); font-weight: 700; color: var(--accent);
+  .conv-msg.mine::before { content: "내 메시지"; display: block; font-size: var(--fs-sm); font-weight: 700; color: var(--muted);
     margin-bottom: 4px; white-space: normal; }
   /* 대화 압축 경계 — 가로줄 사이의 한 줄과, 그 아래 「요약 보기」로 펼치는 요약(server.py _conv_row 의 compact). */
   .conv-msg.compact-msg { border: none; padding: 0; }
@@ -513,8 +517,8 @@
     padding: 5px 12px; border: none; border-radius: 99px; background: var(--accent); color: #fff; cursor: pointer;
     box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
   .to-new[hidden] { display: none; }
-  /* shortly 모드가 만든 답 요약 — 답 바로 아래(터미널의 shortly 행과 같은 글). 초록은 왼쪽 선에만, 글자는 본문 색이다. */
-  .shortly { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--shortly); background: var(--bg);
+  /* shortly 모드가 만든 답 요약 — 답 바로 아래(터미널의 shortly 행과 같은 글). 왼쪽 선은 다른 인용 블록과 같은 무채색, 글자는 본문 색이다. */
+  .shortly { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid color-mix(in oklab, var(--ink) 25%, var(--panel)); background: var(--bg);
     color: var(--ink); border-radius: 6px; white-space: pre-wrap; }
   /* 보내기·닫기 뒤 전환 — 카드를 흐리게 하고 「보내는 중」을 띄운 뒤(LEAVE_MS), 다음 카드를 서서히 띄운다. */
   .card.leaving > :not(.leave-overlay) { opacity: .3; transition: opacity .25s; }
@@ -603,6 +607,8 @@
   .st-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px;
     background: var(--muted); }
   .st-dot.done { background: var(--st-done); }
+  .dot-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; padding-left: 8px; font-size: var(--fs-xs); color: var(--muted); }
+  .dot-legend .st-dot.working { animation: none; }
   .st-dot.waiting, .st-dot.blocked { background: var(--st-turn); }
   .st-dot.fresh { background: transparent; border: 1.5px solid var(--st-done); }
   .st-dot.closed { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
@@ -834,11 +840,6 @@
   .reassign select { flex: 1; min-width: 220px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
     color: var(--ink); font: inherit; font-size: var(--fs-md); padding: 0 8px; }
   .reassign .hint { flex-basis: 100%; font-size: var(--fs-sm); color: var(--muted); }
-  /* 카드의 위 띠·테두리에 워크스페이스 색을 입힌다. 배경은 --panel 그대로 둔다. --ws 는 render 가 카드마다 넣는다. */
-  .card { border-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line));
-    box-shadow: inset 0 4px 0 var(--ws, transparent); }
-  .card-head { border-bottom-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
-  .card .reply { border-top-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line)); }
   /* ── Codex ── 오른쪽 열의 「Codex」 탭. */
   #side { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line);
     border-radius: 12px; box-shadow: inset 0 3px 0 var(--codex); overflow: hidden; }
@@ -892,7 +893,7 @@
       <div class="actions">
         <button class="hbtn qmode" id="queueModeBtn" type="button" aria-pressed="false"></button>
         <button class="hbtn" id="newBtn" type="button" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N·⌘N)">+ 새 세션</button>
-        <button class="hbtn" id="resumeBtn" type="button" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume</button>
+        <button class="hbtn" id="resumeBtn" type="button" title="지난 세션을 골라 이어 엽니다(claude --resume, ⌃R)">↺ 이어 열기</button>
         <button class="hbtn icon" id="kbdHelp" type="button" aria-expanded="false" aria-controls="kbdPop" aria-label="단축키 보기"
           data-tip="단축키 보기 ⌃/" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg></button>
       </div>
@@ -912,7 +913,7 @@
         <div><span>목록이나 보내기 전 띠만 닫기(답을 멈추지 않음)</span><kbd>Esc</kbd></div>
         <div class="kh">세션 카드와 대기 순서</div>
         <div><span>고른 글을 복사하고 답 쓰는 칸으로 가기</span><kbd>⌘</kbd><kbd>C</kbd></div>
-        <div><span>dequeue</span><kbd>⌃</kbd><kbd>G</kbd></div>
+        <div><span>다음 세션으로(dequeue)</span><kbd>⌃</kbd><kbd>G</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서와 그 아래 일시 정지에서 고르기 — ⌃9 는 늘 마지막 줄</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
@@ -921,7 +922,7 @@
         <div><span>세션 이름 바꾸기(카드 제목을 누른 것과 같습니다)</span><kbd>⌃</kbd><kbd>T</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
-        <div><span>resume</span><kbd>⌃</kbd><kbd>R</kbd></div>
+        <div><span>이어 열기(claude --resume)</span><kbd>⌃</kbd><kbd>R</kbd></div>
         <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
         <div><span>터미널 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>`</kbd></div>
         <div><span>앞 셸 탭 · 뒤 셸 탭(터미널에 커서가 있을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
@@ -1549,7 +1550,9 @@ function render() {
     if (reqBody) reqBody.textContent = front.request;
     const freshSub = frontEl.querySelector(".empty-sub");
     if (freshSub) freshSub.textContent = `${front.workspace} 의 빈 세션입니다. 아래에 쓰고 Enter 를 누르면 Claude 가 시작합니다.`;
-    frontEl.querySelector(".where").textContent = ago(front.updatedAt);
+    const whereEl = frontEl.querySelector(".where");
+    whereEl.innerHTML = '<span class="wsd"></span><span class="wn"></span>';
+    whereEl.querySelector(".wn").textContent = `${front.workspace ? `${front.workspace} · ` : ""}${ago(front.updatedAt)}`;
     const ta = frontEl.querySelector("textarea");
     // blocked 와 권한 확인 창이 뜬 waiting 은 Enter 가 그 창의 선택지를 누를 수 있어 막는다 — 선택지 버튼이나 터미널로 답한다.
     // 대화 기록이 없는 세션은 /resume 화면 같은 곳일 수 있어, 글과 Enter 가 다른 세션을 열 수 있다.
@@ -1948,6 +1951,7 @@ function renderList(all, held, slept) {
       const badge = document.createElement("span");
       badge.className = `badge ${it.state}`;
       badge.textContent = it.state;
+      badge.title = dotTitle(it);
       sub.prepend(badge);
     }
     row.querySelector(".key").textContent = keyText;
@@ -2039,7 +2043,7 @@ function renderList(all, held, slept) {
     nextEl.appendChild(hh);
     heldList.forEach(numberedRow);
   }
-  if (!sleptList.length) return;
+  if (!sleptList.length) { nextEl.appendChild(dotLegend()); return; }
   const sh = document.createElement("button");
   sh.type = "button";
   sh.className = "sleep-head";
@@ -2055,6 +2059,15 @@ function renderList(all, held, slept) {
   });
   nextEl.appendChild(sh);
   if (sleepOpen) sleptList.forEach(numberedRow);
+  nextEl.appendChild(dotLegend());
+}
+// 상태 점 범례 — 대기 순서 목록 맨 아래. 점은 목록 줄과 같은 .st-dot 클래스라 색이 상태 색 변수와 함께 바뀐다.
+function dotLegend() {
+  const el = document.createElement("div");
+  el.className = "dot-legend";
+  el.innerHTML = [["done", "답 마침"], ["working", "만드는 중"], ["waiting", "내 차례"], ["fresh", "빈 세션"]]
+    .map(([c, t]) => `<span><span class="st-dot ${c}"></span>${t}</span>`).join("");
+  return el;
 }
 
 // 질문 창을 카드에 그린다 — 선택지를 누르면 서버가 그 터미널에 ↑/↓·Enter 를 보낸다(/api/choose).
@@ -2148,7 +2161,7 @@ function emptyTip(name) {
 function openWorkspaceChoice(w) {
   openPanel((panel) => {
     panel.innerHTML = `<h2></h2><div class="msg">지금 열린 세션이 없습니다. 지난 세션을 이어 열거나 새 세션을 엽니다.</div>
-      <div class="row2"><button type="button" class="go">↺ resume</button><button type="button" class="hbtn alt">+ 새 세션</button></div>`;
+      <div class="row2"><button type="button" class="go">↺ 이어 열기</button><button type="button" class="hbtn alt">+ 새 세션</button></div>`;
     panel.querySelector("h2").textContent = w.name;
     panel.querySelector(".go").addEventListener("click", () => openResume(w.repoPath ?? null));
     panel.querySelector(".alt").addEventListener("click", () => openNewSession(w.repoPath ?? null));
@@ -2246,7 +2259,7 @@ function renderFilters(everyone) {
     item.title = nameTip;
     bindWorkspaceName(item, w);
     const res = row.querySelector(".ws-res");
-    setTip(res, "resume", `${w.name} 의 지난 세션을 골라 이어 엽니다`);
+    setTip(res, "이어 열기", `${w.name} 의 지난 세션을 골라 이어 엽니다(claude --resume)`);
     res.setAttribute("aria-label", `${w.name} 의 지난 세션을 골라 이어 엽니다`);
     res.addEventListener("click", () => openResume(w.repoPath ?? null));
     const add = row.querySelector(".ws-new");
@@ -3852,7 +3865,7 @@ async function reopenClosed() {
   const g = gone[0];
   plog("shortcut_reopen", { session: g?.sid.slice(0, 8) ?? null, title: g?.title ?? null });
   if (!g) {
-    flash("이어 열 닫힌 세션이 없습니다. 더 오래된 세션은 resume(⌃R)에서 고릅니다.");
+    flash("이어 열 닫힌 세션이 없습니다. 더 오래된 세션은 이어 열기(⌃R)에서 고릅니다.");
     return;
   }
   reopening = true;
@@ -4592,7 +4605,7 @@ document.getElementById("resumeBtn").addEventListener("click", () => openResume(
 function openResume(preferPath) {
   openPanel(async (panel) => {
     panel.innerHTML = `
-      <h2>resume</h2>
+      <h2>이어 열기</h2>
       <div class="np"></div>
       <div class="nr" hidden>
         <div class="row2"><b class="rname"></b><span class="path"></span><button type="button" class="hbtn back">프로젝트 바꾸기</button></div>
@@ -4930,7 +4943,7 @@ function ownerButton(t) {
     return `<button type="button" class="bgo" data-session="${esc(s.id)}" title="「답변 대기」 탭으로 돌아가 이 세션을 세션 카드에 띄웁니다">${t.status === "ask" ? "담당 세션에서 답하기" : "담당 세션 열기"}</button>`;
   }
   if (!t.owner?.session_id) return "";
-  return `<button type="button" class="bgo ghost" data-resume="${esc(t.owner.session_id)}" data-label="${esc(t.owner.label || "")}" title="닫힌 세션을 claude --resume 으로 다시 엽니다">세션 이어 열기(resume)</button>`;
+  return `<button type="button" class="bgo ghost" data-resume="${esc(t.owner.session_id)}" data-label="${esc(t.owner.label || "")}" title="닫힌 세션을 claude --resume 으로 다시 엽니다">세션 이어 열기</button>`;
 }
 function wireOwnerButtons(root) {
   root.querySelectorAll("[data-session]").forEach((x) => x.addEventListener("click", () => {

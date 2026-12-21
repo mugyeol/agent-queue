@@ -2805,8 +2805,10 @@ class CodexSide:
         self.models_cache = (time.monotonic(), models)
         return models
 
-    def send(self, text: str, cwd: str = "", model: str = "") -> None:
+    def send(self, text: str, cwd: str = "", model: str = "", keep: bool = False) -> None:
         """질문을 보낸다. cwd — 페이지가 고른 기준 폴더(빈 값이면 지금 대화의 폴더, 대화가 없으면 SIDE_CWD).
+        keep — 폴더가 지금 대화와 다를 때 사용자가 「이 대화에서 이어 가기」를 골랐다. 새 대화를 열지 않고 turn/start 의 cwd 로
+        이번 질문부터 폴더를 바꾼다(그 폴더의 AGENTS.md 는 대화를 열 때만 읽어 이때는 실리지 않을 수 있다).
         model — 페이지가 고른 모델(빈 값이면 지금 대화의 모델). 지금 대화와 다르면 이번 질문부터 그 모델로 답한다."""
         want_cwd = side_cwd(cwd) if cwd else None
         self._ensure()
@@ -2814,9 +2816,13 @@ class CodexSide:
             if self.status == "working":
                 raise ValueError("답을 만드는 중입니다 — 끝난 뒤 보내거나 Esc 로 멈추세요")
         # 페이지는 폴더를 바꿀 때 새 대화를 연다(/reset). 다른 창에서 고른 폴더가 늦게 오면 여기서 새 대화로 연다.
+        move_cwd = None
         if self.thread_id and want_cwd and want_cwd != self.cwd:
-            log("sidechat_cwd_changed", old=self.cwd, new=want_cwd)
-            self._forget()
+            log("sidechat_cwd_changed", old=self.cwd, new=want_cwd, keep=keep)
+            if keep:
+                move_cwd = want_cwd
+            else:
+                self._forget()
         if not self.thread_id:
             start_cwd = want_cwd or self.cwd or SIDE_CWD
             out = self._call("thread/start", {**SIDE_THREAD_OPTS, "cwd": start_cwd, **({"model": model} if model else {})})
@@ -2827,6 +2833,8 @@ class CodexSide:
         turn = {"threadId": self.thread_id, "input": [{"type": "text", "text": text}]}
         if model and model != self.model:
             turn["model"] = model
+        if move_cwd:
+            turn["cwd"] = move_cwd
         with self.lock:
             self.entries.append({"role": "user", "text": text})
             self.status, self.error = "working", None
@@ -2839,6 +2847,11 @@ class CodexSide:
         with self.lock:
             if "model" in turn:
                 self.model = model
+            if move_cwd:
+                self.cwd = move_cwd
+        if move_cwd:
+            self._remember()
+        with self.lock:
             # turn/started 가 먼저 와서 끝났을 수도 있다 — 아직 working 일 때만 turn id 를 채운다.
             if self.status == "working":
                 self.turn_id = self.turn_id or (out.get("turn") or {}).get("id")
@@ -3199,8 +3212,9 @@ class Handler(BaseHTTPRequestHandler):
                     if engine not in SIDE_ENGINES:
                         return self._json(400, {"error": f"아직 쓸 수 없는 엔진입니다: {engine}"})
                     cwd, model = str(body.get("cwd") or ""), str(body.get("model") or "")
-                    side_chat.send(text, cwd, model)
-                    log("sidechat_send", text=snip(text), cwd=cwd, model=model)
+                    keep = bool(body.get("keepThread"))
+                    side_chat.send(text, cwd, model, keep)
+                    log("sidechat_send", text=snip(text), cwd=cwd, model=model, keep=keep)
                 elif action == "interrupt":
                     side_chat.interrupt()
                     log("sidechat_interrupt")

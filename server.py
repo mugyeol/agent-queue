@@ -2338,6 +2338,12 @@ def taskboards() -> dict:
                     for t in tasks
                     if t.get("status") in TURN_STATES
                 ],
+                # 끝나지 않은 작업(완료·취소가 아닌 것) — 세션 카드 머리의 작업 칩이 담당 세션의 작업을 이것으로 그린다.
+                "open": [
+                    {"id": str(t.get("id")), "title": t.get("title") or "", "status": t["status"], "owner": _owner_id(t)}
+                    for t in tasks
+                    if t.get("status") in TASK_STATES and t.get("status") not in ("done", "canceled") and _owner_id(t)
+                ],
             }
         )
     with _boards_lock:

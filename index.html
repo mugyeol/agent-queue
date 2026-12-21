@@ -102,6 +102,8 @@
     color: var(--muted); font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer; white-space: nowrap; }
   .vtab:hover { color: var(--ink); }
   .vtab[aria-selected="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  /* 고른 보기의 수는 그 보기 안(대기 순서 목록·모아 보기)이 이미 보이므로 다른 보기의 수만 남긴다. */
+  .vtab[aria-selected="true"] .cnt { display: none; }
   .vtab .cnt { font-size: var(--fs-xs); font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; border: 1px solid; }
   .vtab .cnt { color: var(--muted); border-color: color-mix(in oklab, var(--muted) 55%, transparent); background: transparent; }
   @media (max-width: 760px) {
@@ -250,8 +252,8 @@
   #bgPop[hidden] { display: none; }
   /* 문서함 — 카드 머리의 문서 단추(.docs-btn)와 이 세션에서 만들거나 고친 문서 목록(#docsPop). 자리는 placeDocsPop 이 맞춘다. */
   .docs-btn { position: relative; }
-  .docs-btn .n { position: absolute; top: -6px; left: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px;
-    background: var(--accent); color: #fff; font-size: var(--fs-xs); font-weight: 700; line-height: 16px; text-align: center; }
+  .docs-btn .n { position: absolute; top: -4px; left: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px;
+    background: var(--panel); color: var(--muted); border: 1px solid var(--line); font-size: var(--fs-xs); font-weight: 600; line-height: 14px; text-align: center; }
   .docs-btn .n:empty { display: none; }
   #docsPop { position: fixed; z-index: 9; width: 380px; max-width: calc(100vw - 32px); max-height: 60vh; overflow: auto; background: var(--panel);
     border: 1px solid var(--line); border-radius: 10px; padding: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
@@ -372,6 +374,11 @@
   .sl-warn .chips button:hover { border-color: var(--accent); }
   .hint { color: var(--muted); font-size: var(--fs-sm); display: flex; gap: 12px; }
   .hint .status { margin-left: auto; }
+  /* 입력칸 단축키 — placeholder 에 몰려 있던 안내를 첨부 단추 옆으로 옮겼다. 입력칸을 쓸 수 없는 카드에서는 숨긴다. */
+  .hint .keys { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .hint .keys kbd { font: var(--fs-xs)/16px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--line);
+    border-radius: 4px; }
+  .reply:has(textarea:disabled) .hint .keys { display: none; }
   /* 이미지 첨부를 못 하는 카드에서 알릴 글도 없으면 줄을 비운다. */
   .hint:has(.attach-btn[hidden]):has(.status:empty) { display: none; }
   .atts { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -435,6 +442,11 @@
   .fork-btn, .docs-btn, .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
   .fork-btn svg, .docs-btn svg, .deq svg, .pause svg { width: 16px; height: 16px; }
+  /* 카드 머리 단추의 무게 — 자주 쓰는 다음·일시 정지는 글자를 붙여 앞에 두고, 문서함·fork 는 테두리 없는 아이콘으로 한 단 낮춘다.
+     세션 종료(.x)는 세로 구분선(.sep) 뒤 맨 오른쪽에 떼어 둔다. */
+  .deq, .pause { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 10px; font: inherit; font-size: var(--fs-sm); white-space: nowrap; }
+  .fork-btn, .docs-btn { border-color: transparent; }
+  .acts .sep { width: 1px; align-self: stretch; margin: 6px 6px 6px 6px; background: var(--line); }
   .fork-btn:hover, .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
   .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: var(--fs-sm); padding: 4px 12px; border: 1px solid var(--line);
@@ -449,11 +461,10 @@
   /* 대화 압축 경계 — 가로줄 사이의 한 줄과, 그 아래 「요약 보기」로 펼치는 요약(server.py _conv_row 의 compact). */
   .conv-msg.compact-msg { border: none; padding: 0; }
   .conv-msg:has(+ .compact-msg) { border-bottom: none; }
-  .compact { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-sm); margin: 20px 0 6px; }
+  .compact { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-sm); margin: 12px 0; }
   .compact::before, .compact::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
-  .compact-sub { text-align: center; font-size: var(--fs-sm); color: var(--muted); }
-  .compact-sub button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
-  .compact-sub button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .compact button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+  .compact button:hover { text-decoration: underline; text-underline-offset: 3px; }
   .compact-sum { margin-top: 10px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: var(--fs-md); }
   .compact-sum[hidden] { display: none; }
   /* API 오류·사용 한도 — Claude 답이 아니라 Claude Code 가 적은 글이라 빨간 상자로 그린다(history 의 error). */
@@ -744,13 +755,16 @@
   .mcard { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--sc); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
   .mcard .th { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .mcard .num { font-weight: 700; color: var(--muted); }
-  .mcard .tt { font-weight: 700; flex: 1; min-width: 0; }
+  .mcard .tt { font: inherit; font-weight: 700; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+  .mcard .tt:hover { color: var(--accent); }
   .mcard .ask { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: color-mix(in oklab, var(--sc) 10%, var(--bg)); font-size: var(--fs-md);
     white-space: pre-wrap; }
   .mcard .ask .k { display: block; font-size: var(--fs-sm); font-weight: 700; color: var(--sc); margin-bottom: 2px; }
+  /* 담당 줄은 남는 폭에서 말줄임하고, 단추 묶음은 한 줄로 오른쪽 끝에 둔다. 폭이 모자라면 단추 묶음만 통째로 다음 줄로 내린다. */
   .mcard .foot { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
-  .mcard .foot .own { display: flex; align-items: center; min-width: 0; }
-  .mcard .foot .sp { flex: 1; }
+  .mcard .foot .own { display: flex; align-items: center; flex: 1 1 240px; min-width: 0; }
+  .mcard .foot .at { flex: none; white-space: nowrap; }
+  .mcard .foot .btns { display: flex; gap: 8px; flex: none; margin-left: auto; }
   .bgo { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-size: var(--fs-md);
     cursor: pointer; white-space: nowrap; }
   .bgo.ghost { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
@@ -765,6 +779,13 @@
   .mcard .sbadge { background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .mcard .ask { background: var(--bg) !important; }
   .mcard .ask .k { color: var(--muted) !important; }
+  /* 모아 보기 카드를 덜 무겁게 — 안 칸은 바탕 없이 이름표와 글 한 덩이로, 단추는 작은 높이로 둔다. */
+  .mcard { padding: 12px 16px; }
+  .mcard .th { font-size: var(--fs-md); }
+  .mcard .ask { margin-top: 6px; padding: 0; background: none !important; font-size: var(--fs-md); color: var(--ink); }
+  .mcard .ask .k { display: inline; font-size: var(--fs-sm); font-weight: 600; margin: 0 8px 0 0; }
+  .mcard .foot { margin-top: 8px; }
+  .mcard .bgo { height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
   .mcard .bgo[data-session] { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
   .mcard .bgo.done-btn { background: var(--accent); border-color: var(--accent); }
   .bgo:disabled { opacity: .5; cursor: default; }
@@ -1477,8 +1498,9 @@ function render() {
         <div class="acts">
           <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만들거나 고친 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
           ${front.agent === "codex" ? "" : `<button type="button" class="fork-btn" data-tip="세션 fork" data-more="이 대화를 그대로 이어받은 새 세션을 같은 워크스페이스의 새 터미널에 엽니다(claude --resume --fork-session). 이 세션은 그대로 남습니다" title="" aria-label="세션 fork">${FORK_ICON}</button>`}
-          <button class="deq" data-tip="dequeue ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="dequeue">${DEQ_ICON}</button>
+          <button class="deq" data-tip="다음 세션으로 ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="다음 세션으로">${DEQ_ICON}<span>다음</span></button>
           <button type="button" class="pause"></button>
+          <span class="sep" aria-hidden="true"></span>
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
         </div>
       </div>
@@ -1494,8 +1516,8 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : busy(front) ? workingPlaceholder(front.id)
           : front.fresh ? "첫 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)"
-          : "답을 쓰고 Enter — 이 세션 카드에서 대기 (⌃Enter 는 만들던 답을 멈추고 보내기, ⌘Enter 는 보내고 다음 세션으로, 줄바꿈은 Shift+Enter, / 로 시작하면 명령 목록)"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="status"></span></div>
+          : "답을 쓰고 Enter"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><kbd>⌘Enter</kbd> 보내고 다음 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령</span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -1669,6 +1691,7 @@ function fillDocs(id) {
   const docs = docsOf.get(id) ?? [];
   btn.querySelector(".n").textContent = docs.length ? String(docs.length) : "";
   btn.setAttribute("aria-label", `문서함 ${docs.length}개`);
+  setTip(btn, `문서함 · ${docs.length}개`, "이 세션에서 만들거나 고친 문서를 모아 봅니다");
   const open = docsOpenId === id;
   btn.setAttribute("aria-expanded", String(open));
   docsPop.hidden = !open;
@@ -2397,11 +2420,11 @@ function convMsg(e) {
     el.className = "conv-msg compact-msg";
     const line = document.createElement("div");
     line.className = "compact";
-    line.textContent = compactLine(e);
-    const sub = document.createElement("div");
-    sub.className = "compact-sub";
-    sub.textContent = "이 위의 대화는 Claude 가 요약으로만 기억합니다";
-    el.append(line, sub);
+    const txt = document.createElement("span");
+    txt.textContent = compactLine(e);
+    line.title = "이 위의 대화는 Claude 가 요약으로만 기억합니다";
+    line.appendChild(txt);
+    el.appendChild(line);
     if (e.compactSummary) {
       const sum = document.createElement("div");
       sum.className = "compact-sum";
@@ -2416,7 +2439,7 @@ function convMsg(e) {
         btn.textContent = sum.hidden ? "요약 보기" : "요약 접기";
         btn.setAttribute("aria-expanded", String(!sum.hidden));
       });
-      sub.append(" · ", btn);
+      txt.append(" · ", btn);
       el.appendChild(sum);
     }
     return el;
@@ -3656,7 +3679,7 @@ function fillPause(frontEl, front) {
   const on = asleep || paused.has(front.id);
   const label = asleep ? "슬립 해제" : on ? "일시 정지 해제" : "일시 정지";
   if (!btn || btn.getAttribute("aria-label") === label) return;
-  btn.innerHTML = on ? RESUME_ICON : PAUSE_ICON;
+  btn.innerHTML = `${on ? RESUME_ICON : PAUSE_ICON}<span>${label}</span>`;
   btn.setAttribute("aria-label", label);
   btn.classList.toggle("on", on);
   setTip(btn, `${label} ⌃P`, asleep
@@ -4828,10 +4851,11 @@ function ownerLine(t) {
   if (!t.owner) return '<span class="l">담당 없음</span>';
   const s = ownerSession(t);
   const name = t.owner.label || "이름 없는 세션";
-  const st = s ? (s.fresh ? "빈 세션" : s.state) : "세션 닫힘";
+  // 세션 상태는 앞의 점(과 그 title)이 알린다. 점만으로 모르는 「세션 닫힘」·「빈 세션」만 글로 남긴다.
+  const st = s ? (s.fresh ? "빈 세션" : "") : "세션 닫힘";
   const ws = ownerWorkspace(t, s);
   const wsHtml = ws ? `<span class="ow" style="--ws:${wsColor(ws)}" title="담당 세션의 워크스페이스">${esc(ws)}</span>` : "";
-  return `<span class="st-dot ${s ? dotClass(s) : "closed"}"></span>${wsHtml}<span class="l">${esc(name)} · ${esc(st)}</span>`;
+  return `<span class="st-dot ${s ? dotClass(s) : "closed"}" title="${esc(s ? `담당 세션 · ${dotTitle(s)}` : "담당 세션이 닫혔습니다")}"></span>${wsHtml}<span class="l">${esc(name)}${st ? ` · ${esc(st)}` : ""}</span>`;
 }
 function ownerButton(t) {
   const s = ownerSession(t);
@@ -4877,6 +4901,10 @@ function statusButtons(bid, t) {
     : btn("cancel-btn", "todo", "이 작업을 「대기」 열로 돌립니다(todo). 상태만 바꾸고, 담당 세션이 하던 일은 멈추지 않습니다. 다시 시작하면 담당 세션이 진행 중으로 바꿉니다", "대기 처리");
   return toTodo + btn("cancel-btn", "canceled", "이 작업을 하지 않기로 하고 취소로 바꿉니다. 담당 세션이 하던 일은 멈추지 않습니다. 잘못 눌렀으면 취소 목록에서 열어 「취소 되돌리기」를 누릅니다", "취소 처리")
     + btn("done-btn", "done", "이 작업을 완료로 바꿉니다. 잘못 눌렀으면 완료 목록에서 열어 「완료 취소」를 누릅니다", "완료 처리");
+}
+// 모아 보기 카드의 「완료 처리」 — 대기 처리·취소 처리는 작업 상세 창(제목을 누르면 열린다)에만 둔다.
+function doneButton(bid, t) {
+  return `<button type="button" class="bgo done-btn" data-sb="${esc(bid)}" data-st="${esc(t.id)}" data-to="done" data-title="${esc(t.title)}" title="이 작업을 완료로 바꿉니다. 잘못 눌렀으면 완료 목록에서 열어 「완료 취소」를 누릅니다">완료 처리</button>`;
 }
 function wireStatusButtons(root) {
   root.querySelectorAll("[data-sb]").forEach((x) => x.addEventListener("click", async (e) => {
@@ -4978,12 +5006,11 @@ function mineHtml() {
     const ask = askText(t);
     const last = t.status === "doing" ? resultsOf(t).at(-1) : "";  // 진행 중이면 담당 세션이 마지막으로 적은 결과 한 줄
     return `<div class="mcard${t.status === "doing" ? " doing" : ""}" style="--sc:${scolor(t.status)}">
-      <div class="th"><span class="num">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span><span class="sbadge">${esc(label(t.status))}</span></div>
+      <div class="th"><span class="num">${esc(t.id)}</span><button type="button" class="tt" data-b="${esc(bid)}" data-detail="${esc(t.id)}" title="작업 자세히 — 결과·링크와 대기 처리·취소 처리 단추가 있는 창을 엽니다">${esc(t.title)}</button>${t.status === "doing" ? `<span class="sbadge">${esc(label(t.status))}</span>` : ""}</div>
       ${t.status === "doing" ? (last ? `<div class="ask"><span class="k">마지막 진행</span>${esc(last)}</div>` : "")
         : ask ? `<div class="ask"><span class="k">${t.status === "check" ? "내가 할 일" : "질문"}</span>${esc(ask)}</div>` : ""}
-      <div class="foot"><span class="own">${ownerLine(t)}</span>${t.updated_at ? `<span>${agoSpan(t.updated_at)} 갱신</span>` : ""}<span class="sp"></span>
-        <button type="button" class="bgo ghost" data-b="${esc(bid)}" data-detail="${esc(t.id)}">작업 자세히</button>
-        ${ownerButton(t)}${full(bid) ? statusButtons(bid, t) : ""}</div></div>`;
+      <div class="foot"><span class="own">${ownerLine(t)}</span>${t.updated_at ? `<span class="at">${agoSpan(t.updated_at)} 갱신</span>` : ""}
+        <span class="btns">${ownerButton(t)}${full(bid) && t.status !== "done" ? doneButton(bid, t) : ""}</span></div></div>`;
   };
   return `<div class="bhead"><div class="top"><span class="bt">모아 보기</span><span class="bm">모든 보드에서 내 답이나 확인을 기다리는 작업 ${total}개 · 진행 중인 작업 ${doing}개</span></div></div>
     <div class="bbody">${groups.length

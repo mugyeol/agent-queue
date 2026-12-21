@@ -1,4 +1,4 @@
-"""클큐(Claude Code 세션 큐) — 답을 기다리는 Orca 의 Claude 세션을 마지막 답이 최근인 순서로 보여 주고,
+"""클큐(Claude Code 세션 큐) — 답을 기다리는 Orca 의 Claude·Codex 세션을 마지막 답이 최근인 순서로 보여 주고,
 답을 보내거나(터미널에 입력 + Enter) 세션을 닫는다(터미널 닫기).
 
 실행:  python3 -I ~/git-repos/claude-queue/server.py   →  http://127.0.0.1:8766  (README.md)
@@ -14,7 +14,7 @@ Orca CLI 를 그대로 부른다.
 - 되돌리기 Claude 가 일하는 동안 쌓인 글은 ↑ 로 꺼내 대화 파일의 popAll 줄에서 읽어 돌려주고, 터미널 입력줄은 ⌃U 로 비운다(unqueue)
 - 진행  카드에 띄운 working 세션의 터미널 화면에서 Claude Code 의 진행 줄(경과 시간·토큰 수)을 읽는다(screen_progress)
 - 파일  답 속 file:// 링크는 페이지가 /api/open 으로 넘기고 macOS open 으로 연다
-- 새 세션 orca agent launch --agent claude(launch) · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
+- 새 세션 orca agent launch --agent claude(launch). 이름을 주면 orca terminal create 로 claude -n <이름> · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
 - 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
 - 터미널 페이지 오른쪽 「터미널」 탭은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 새로 생길 때마다 보내고, 키 입력·창 크기는
@@ -85,6 +85,11 @@ INDEX = Path(__file__).with_name("index.html")
 # 페이지 목록에 싣는 상태 — done·waiting·blocked 는 답을 기다리고(큐), working 은 답을 만드는 중이다.
 # 맨 앞 카드를 저절로 고를 때는 페이지가 working 을 빼고 고른다.
 LISTED_STATES = {"done", "waiting", "blocked", "working"}
+# 큐에 싣는 Orca 에이전트(orca agent list 의 agent). Claude Code 에 기대는 기능(대화 파일·등록 파일·화면의 질문 창과 권한 확인 창·
+# 빈 세션 알아보기·/ 명령 목록·fork)은 claude 에만 쓴다. codex 세션의 카드 대화는 Orca 기록(agent read)으로 보인다.
+AGENTS = {"claude", "codex"}
+# 큐에 실린 codex 세션의 Orca 세션 id — history·session_place 가 제목으로 Claude 등록 파일을 잘못 고르지 않게 거른다.
+_codex_ids: set[str] = set()
 CLI_TIMEOUT_S = 20
 # 답 속 링크로 열지 않는 것 — 열면 프로그램이 실행된다.
 NO_OPEN_SUFFIXES = (".app", ".command", ".tool", ".terminal", ".sh", ".workflow", ".scpt", ".applescript", ".pkg", ".jar")
@@ -1412,6 +1417,8 @@ _transcript_of: dict[str, Path] = {}
 
 
 def _history_path(session_id: str) -> Path | None:
+    if session_id in _codex_ids:
+        return None
     path = _transcript_of.get(session_id)
     if path is not None and path.exists():
         return path
@@ -1573,15 +1580,23 @@ def resumable() -> dict:
     return {"sessions": out, "home": str(home)}
 
 
-def launch(repo_path: str, prompt: str, images: list[str]) -> dict:
+def launch(repo_path: str, prompt: str, images: list[str], title: str = "") -> dict:
     """새 세션을 연다. 이미지는 첫 요청 끝에 파일 경로로 붙인다 — 시작 인자로 받은 글은 첨부로 바뀌지 않으니
-    Claude 가 그 경로를 Read 로 읽는다."""
+    Claude 가 그 경로를 Read 로 읽는다.
+    이름(title)을 주면 orca agent launch 대신 resume 처럼 orca terminal create 로 claude -n <이름> 을 띄운다 — orca agent launch 는
+    claude 에 인자를 넘기지 못한다. 설정 폴더는 Orca 가 새 터미널에 쓰는 계정의 것(active_claude_home)이다."""
     if repo_path not in {r["path"] for r in repos()}:
         raise ValueError("Orca 에 등록된 프로젝트가 아닙니다")
     for p in images:
         check_upload(p)
     if images:
         prompt = "\n\n".join(x for x in [prompt, "첨부 이미지:\n" + "\n".join(images)] if x)
+    if title:
+        home = active_claude_home()
+        command = f"cd {shlex.quote(repo_path)} && "
+        command += f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} " if home else ""
+        command += f"claude -n {shlex.quote(title)}" + (f" -- {shlex.quote(prompt)}" if prompt else "")
+        return orca("terminal", "create", "--worktree", f"path:{repo_path}", "--title", title[:60], "--command", command)
     args = ["agent", "launch", "--agent", "claude", "--surface", "terminal", "--worktree", f"path:{repo_path}"]
     if prompt:
         args += ["--prompt", prompt]
@@ -1609,6 +1624,8 @@ def fork(session_id: str) -> dict:
     """세션 fork — 같은 워크스페이스에 새 터미널을 열어 claude --resume <Claude 세션 id> --fork-session 을 띄운다. 대화를 그대로
     이어받되 새 세션 id 로 갈라져, 원래 세션은 그대로 둔 채 다른 방향으로 이어 갈 수 있다. 설정 폴더(계정)와 작업 폴더는 원래
     세션 것을 쓴다(session_place)."""
+    if session_id in _codex_ids:
+        raise ValueError("Codex 세션은 아직 fork 할 수 없습니다")
     found = _session_fork.get(session_id)
     if not found:
         raise ValueError("이 세션의 Claude 세션 id 를 찾지 못해 fork 할 수 없습니다 — 대화를 한 번 주고받은 뒤 다시 누르세요")
@@ -2300,8 +2317,12 @@ def queue() -> dict:
     # 워크스페이스 → (순번, 프로젝트 폴더). 한 워크스페이스에 프로젝트가 여럿이면 사이드바에서 앞선 프로젝트.
     ws_repo: dict[str, tuple[int, str]] = {}
     for a in agents:
-        if a.get("agent") != "claude" or a.get("kind") != "terminal":
+        # Orca 세션 id 가 아직 없는 세션은 싣지 않는다 — 새로 띄운 Codex 가 시작 화면(업데이트 묻기 등)에 머무는 동안 그렇다.
+        if a.get("agent") not in AGENTS or a.get("kind") != "terminal" or not a.get("orcaSessionId"):
             continue
+        codex = a.get("agent") == "codex"
+        if codex:
+            _codex_ids.add(a.get("orcaSessionId"))
         ws = a.get("workspace") or "(워크스페이스 없음)"
         working.setdefault(ws, 0)
         repo_id = (a.get("worktreeId") or "").split("::", 1)[0]
@@ -2334,12 +2355,12 @@ def queue() -> dict:
         # waiting·blocked — 화면에 뜬 창(screen_dialog). 선택지 질문 창(choice)이나 권한 확인 창(permission), 못 읽으면 둘 다 None.
         choice, permission = (
             screen_dialog(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle)
-            if a.get("state") in ("waiting", "blocked") else (None, None)
+            if a.get("state") in ("waiting", "blocked") and not codex else (None, None)
         )
         # 이 세션의 Claude 세션 등록 파일(registration) — 그 sessionId 로 마지막 답의 shortly 요약을 고르고, 작업 현황판의
         # 담당 세션(owner.session_id)과 맞댄다.
         ws_path = (a.get("worktreeId") or "").split("::", 1)[-1]
-        reg = registration(a.get("title") or "", ws_path, a.get("paneKey"), regs)
+        reg = None if codex else registration(a.get("title") or "", ws_path, a.get("paneKey"), regs)
         claude_sid = reg[1].get("sessionId") if reg else None
         # 답 칸의 / 명령 목록이 이 세션의 설정 폴더·작업 폴더를 Orca 에게 다시 묻지 않고 찾게 적어 둔다(session_place).
         _session_place[a.get("orcaSessionId")] = (reg[0], reg[1].get("cwd") or ws_path) if reg else (None, ws_path)
@@ -2351,7 +2372,7 @@ def queue() -> dict:
         # fork 한 세션은 첫 메시지 전까지 Orca 가 agent_no_transcript 를 주지만, 이어받은 대화(tpath)가 있으니 빈 세션이 아니다.
         fresh = (
             a.get("state") == "done" and not message and not has_transcript and tpath is None
-            and fresh_session(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle, a.get("title") or "")
+            and not codex and fresh_session(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle, a.get("title") or "")
         )
         if tpath is not None:
             _transcript_of[a.get("orcaSessionId")] = tpath
@@ -2362,6 +2383,8 @@ def queue() -> dict:
                 # 권한 확인 창(parse_permission) — Claude Code 가 도구를 쓰기 전에 허락을 묻는 창. 없으면 None.
                 "permission": permission,
                 "state": a.get("state"),
+                # claude · codex — 페이지가 codex 카드에 표시를 붙이고, Claude Code 전용 단추(fork·/ 명령 목록)를 뺀다.
+                "agent": a.get("agent"),
                 "title": a.get("title") or "(제목 없음)",
                 "repo": a.get("repo"),
                 # 세션의 작업 폴더 — 터미널 패널의 「새 셸」이 이 폴더에서 연다.
@@ -2854,6 +2877,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if not sid:
                     return self._json(200, static_list())
+                if sid in _codex_ids:
+                    # Codex 의 / 명령은 아직 묻지 못한다 — 빈 목록을 준다(목록이 안 뜨고, 친 명령은 그대로 보낸다).
+                    return self._json(200, {"claudeVersion": "", "staticBase": "", "cwd": "", "readAt": 0, "stale": False,
+                                            "partial": True, "commands": [], "models": []})
                 return self._json(200, commands_for(*session_place(sid)))
             except Exception as e:  # noqa: BLE001
                 log("commands_error", id=sid[:8], error=snip(e))
@@ -2983,8 +3010,11 @@ class Handler(BaseHTTPRequestHandler):
                     repo_path = str(body.get("repoPath") or "")
                     prompt = str(body.get("prompt") or "").strip()
                     images = [str(x) for x in (body.get("images") or [])][:10]
-                    out = launch(repo_path, prompt, images)
-                    log("launch", repo=repo_path, prompt=snip(prompt), images=len(images), ms=round((time.monotonic() - started) * 1000))
+                    title = str(body.get("title") or "").strip()
+                    if "\n" in title or "\r" in title or len(title) > RENAME_MAX:
+                        return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
+                    out = launch(repo_path, prompt, images, title)
+                    log("launch", repo=repo_path, title=title, prompt=snip(prompt), images=len(images), ms=round((time.monotonic() - started) * 1000))
                 elif self.path == "/api/fork":
                     oid = str(body.get("id") or "")
                     out = fork(oid)

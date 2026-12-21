@@ -187,6 +187,10 @@
   .panel .row2 .attach-btn.hbtn { height: 32px; color: var(--muted); }
   /* 새 세션 창의 첫 요청 칸 — 긴 요청을 붙여 넣어도 한눈에 보이게 기본 칸(86px)보다 크게 연다. */
   .panel textarea.first-req { min-height: 220px; }
+  /* 새 세션 창의 세션 이름 칸 — 비우면 Claude Code 가 첫 요청으로 이름을 짓는다. */
+  .panel input.title-in { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink);
+    padding: 8px 12px; font: inherit; outline: none; }
+  .panel input.title-in:focus { border-color: var(--accent); }
   .panel .row2 .attach-btn.hbtn:hover { color: var(--accent); }
   .panel .row2 .hbtn.alt { height: 32px; }
   .rlist { display: flex; flex-direction: column; gap: 2px; }
@@ -223,6 +227,10 @@
     border: 1px solid var(--accent); background: var(--accent); color: #fff; }
   .card-head .t-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .card-head .where { flex: none; color: var(--muted); font-size: 12.5px; }
+  /* Codex 세션 표시 — 카드 제목 옆과 대기 순서 줄의 제목 뒤. Claude 세션에는 붙이지 않는다. */
+  .agent-tag { flex: none; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 5px;
+    color: var(--codex); border: 1px solid var(--codex); vertical-align: 1px; }
+  .row .nt .agent-tag { margin-left: 6px; }
   /* 백그라운드 작업 — 시각 옆의 「백그라운드 n개」(fillBackground). 누르면 작업 목록(#bgPop)이 아래로 열린다.
      카드가 넘치는 것을 자르므로(overflow) 목록은 카드 밖에 두고 자리를 맞춘다(placeBgPop). */
   .bg-btn { flex: none; font: inherit; font-size: 12.5px; color: var(--shortly); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
@@ -859,6 +867,7 @@
         <div><span>대기 순서와 그 아래 일시 정지에서 고르기</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
         <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(터미널에 커서가 없을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
+        <div><span>세션 이름 바꾸기(카드 제목을 누른 것과 같습니다)</span><kbd>⌃</kbd><kbd>T</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
         <div><span>resume</span><kbd>⌃</kbd><kbd>R</kbd></div>
@@ -1449,11 +1458,11 @@ function render() {
           : front.state === "working" ? "" : '<p class="empty-msg">마지막 답이 없습니다.</p>'}`;
     frontEl.innerHTML = `
       <div class="card-head">
-        <div class="t-row"><span class="st-dot"></span><span class="t"></span><span class="where"></span><button type="button" class="bg-btn" aria-expanded="false" aria-controls="bgPop" title="이 세션이 지금 돌리는 백그라운드 작업 수입니다. 누르면 목록을 엽니다" hidden></button></div>
+        <div class="t-row"><span class="st-dot"></span><span class="t"></span>${front.agent === "codex" ? '<span class="agent-tag" title="Codex 세션입니다. 카드 대화는 Orca 기록으로 보이고, / 명령 목록과 fork 는 쓰지 않습니다">Codex</span>' : ""}<span class="where"></span><button type="button" class="bg-btn" aria-expanded="false" aria-controls="bgPop" title="이 세션이 지금 돌리는 백그라운드 작업 수입니다. 누르면 목록을 엽니다" hidden></button></div>
         <div class="owned"></div>
         <div class="acts">
           <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만들거나 고친 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
-          <button type="button" class="fork-btn" data-tip="세션 fork" data-more="이 대화를 그대로 이어받은 새 세션을 같은 워크스페이스의 새 터미널에 엽니다(claude --resume --fork-session). 이 세션은 그대로 남습니다" title="" aria-label="세션 fork">${FORK_ICON}</button>
+          ${front.agent === "codex" ? "" : `<button type="button" class="fork-btn" data-tip="세션 fork" data-more="이 대화를 그대로 이어받은 새 세션을 같은 워크스페이스의 새 터미널에 엽니다(claude --resume --fork-session). 이 세션은 그대로 남습니다" title="" aria-label="세션 fork">${FORK_ICON}</button>`}
           <button class="deq" data-tip="dequeue ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="dequeue">${DEQ_ICON}</button>
           <button type="button" class="pause"></button>
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
@@ -1538,7 +1547,7 @@ function render() {
       fillBackground(items.find((x) => x.id === front.id) ?? front);
     });
     frontEl.querySelector(".docs-btn").addEventListener("click", () => toggleDocs(front.id));
-    frontEl.querySelector(".fork-btn").addEventListener("click", () => void forkSession(front));
+    frontEl.querySelector(".fork-btn")?.addEventListener("click", () => void forkSession(front));
     fillDocs(front.id);
     // 앞 대화 — 받아 둔 것을 먼저 그리고, 기록을 이어 받아 새로 생기거나 바뀐 것만 고친다(loadConv).
     drawConvAll(frontEl, front);
@@ -1869,6 +1878,12 @@ function renderList(all, held, slept) {
     dot.className = `st-dot ${dotClass(it)}`;
     dot.title = dotTitle(it);
     row.querySelector(".nt").append(dot, titleOf(it));
+    if (it.agent === "codex") {
+      const tag = document.createElement("span");
+      tag.className = "agent-tag";
+      tag.textContent = "Codex";
+      row.querySelector(".nt").append(tag);
+    }
     const sub = row.querySelector(".sub");
     sub.querySelector(".wsn").textContent = it.workspace;
     sub.querySelector(".tail").textContent = tailOf(it);
@@ -2820,7 +2835,7 @@ function renameBlock(it) {
 function markRenamable(tEl, it) {
   const why = renameBlock(it);
   tEl.classList.toggle("can-rename", !why);
-  tEl.title = why || "눌러서 세션 이름 바꾸기(/rename)";
+  tEl.title = why || "눌러서 세션 이름 바꾸기(/rename) — ⌃T 도 됩니다";
 }
 // 보낸 새 이름 — Orca 목록의 제목이 따라올 때까지(몇 초) 카드·목록에 이 이름을 보인다. titleOf 가 읽는다.
 const renamed = new Map();
@@ -3017,6 +3032,8 @@ function slashSrcLabel(c) {
 // 지금 카드의 답 칸(ta)에 목록 창과 보내기 전 띠를 붙인다. submit(meta, ctrl) 은 그 카드의 보내기다.
 // keep 은 카드를 다시 그리기 전의 상태(snapshot) — 같은 세션이고 열려 있었으면 같은 줄을 골라 다시 연다.
 function wireSlash(frontEl, front, ta, submit, keep) {
+  // Codex 세션은 명령 목록을 묻지 못해(server.py 가 빈 목록을 준다) 목록도 보내기 검사도 하지 않는다 — 친 명령은 그대로 보낸다.
+  if (front.agent === "codex") return { guard: () => false, onKey: () => false, listChanged() {}, snapshot: () => null };
   const wrap = ta.closest(".ta-wrap");
   const pop = document.createElement("div");
   pop.className = "slash";
@@ -3763,6 +3780,18 @@ document.addEventListener("keydown", (e) => {
   if (view === "queue" && !e.repeat) togglePause();
 });
 
+// ⌃T — 지금 카드의 세션 이름 바꾸기(카드 제목을 누른 것과 같다). 못 바꾸는 상태면 그 이유를 머리줄에 보인다(renameBlock).
+// 입력칸의 ⌃T(macOS 의 앞뒤 글자 바꾸기)는 이 키에 내준다. 터미널에 포커스가 있으면 셸로 간다.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyT" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  if (view !== "queue" || e.repeat || leaving || !frontItem || frontItem.id !== currentId) return;
+  const now = items.find((x) => x.id === frontItem.id) ?? frontItem;
+  const why = renameBlock(now);
+  if (why) setStatus(why);
+  else startRename(now);
+});
+
 // ⌃B — 보기 바꾸기(답변 대기 ↔ 작업 현황). 터미널에 포커스가 있으면 이 키는 셸로 간다(readline 의 한 글자 뒤로,
 // tmux 의 접두 키) — 터미널이 키를 여기로 넘기지 않는다(termEl 의 stopPropagation).
 document.addEventListener("keydown", (e) => {
@@ -4278,6 +4307,7 @@ function openNewSession(preferPath) {
       <div class="np"></div>
       <div class="nr" hidden>
         <div class="row2"><b class="rname"></b><span class="path"></span><button type="button" class="hbtn back">프로젝트 바꾸기</button></div>
+        <input class="title-in" maxlength="80" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="세션 이름 — 비우면 Claude 가 첫 요청을 보고 짓습니다">
         <textarea class="first-req" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
         <div class="atts"></div>
         <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg nr-msg"></span></div>
@@ -4291,6 +4321,7 @@ function openNewSession(preferPath) {
       none: "Orca 에 등록된 프로젝트가 없습니다.",
     });
     const ta = panel.querySelector("textarea");
+    const titleIn = panel.querySelector(".title-in");
     const go = panel.querySelector(".go");
     const msg = panel.querySelector(".nr-msg");
     let last = "";      // 지난번에 연 프로젝트의 경로
@@ -4379,11 +4410,12 @@ function openNewSession(preferPath) {
       msg.className = "msg";
       msg.textContent = "여는 중…";
       try {
-        const res = await api("/api/launch", { repoPath: repo.path, prompt: ta.value, images: imgs.map((a) => a.path) });
+        const title = titleIn.value.trim();
+        const res = await api("/api/launch", { repoPath: repo.path, prompt: ta.value, images: imgs.map((a) => a.path), title });
         try { localStorage.setItem(LAST_REPO_KEY, repo.path); } catch {}
-        plog("launch_clicked", { repo: repo.name, images: imgs.length });
+        plog("launch_clicked", { repo: repo.name, images: imgs.length, titled: !!title });
         closePanel();
-        addOpening(res, ta.value.trim().split("\n")[0].slice(0, 80) || "새 세션", repo.path, repo.name);
+        addOpening(res, title || ta.value.trim().split("\n")[0].slice(0, 80) || "새 세션", repo.path, repo.name);
       } catch (e) {
         msg.className = "msg bad";
         msg.textContent = `열지 못함: ${e.message}`;
@@ -4391,6 +4423,13 @@ function openNewSession(preferPath) {
       }
     }
     go.addEventListener("click", submit);
+    // 이름 칸 — Enter 는 첫 요청 칸으로, ⌘Enter 는 연다. Esc 는 창을 닫는다(문서의 Esc 처리).
+    titleIn.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
+      e.preventDefault();
+      if (e.metaKey || e.ctrlKey) void submit();
+      else ta.focus();
+    });
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
         e.preventDefault();

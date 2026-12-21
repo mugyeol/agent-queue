@@ -45,11 +45,11 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column;
     font: var(--fs-lg)/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
-  /* 세 열 — 왼쪽은 워크스페이스 목록(240px 고정), 가운데는 작업대(머리 줄·카드 또는 작업 현황, 1120px 까지), 오른쪽은 대기 순서·터미널·Codex.
-     가운데 1120px 상한은 답 본문 한 줄이 너무 길어지지 않게 막는 값이다. 창이 넓어 남는 폭은 오른쪽 열이 받아 터미널·Codex 가 넓어진다.
-     오른쪽 열의 가장 작은 폭(--rcol-w)은 왼쪽 가장자리(.grip)를 끌어 정한다(setTermWidth). 머리 줄 밑줄은 .page::before 하나로 세 열에 걸쳐 긋는다. */
+  /* 세 열 — 왼쪽은 워크스페이스 목록(240px 고정), 가운데는 작업대(머리 줄·카드 또는 작업 현황), 오른쪽은 대기 순서·터미널·Codex.
+     가운데 폭(--card-w)은 기본 920px 이고, 오른쪽 열 왼쪽 가장자리(.grip)를 끌어 560–1120px 사이로 바꾼다(setCardWidth). 1120px 상한은
+     답 본문 한 줄이 너무 길어지지 않게 막는 값이다. 창이 넓어 남는 폭은 오른쪽 열이 받는다. 머리 줄 밑줄은 .page::before 하나로 세 열에 걸쳐 긋는다. */
   .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px; position: relative;
-    grid-template-columns: 240px minmax(0, 1120px) minmax(var(--rcol-w, 340px), 1fr); }
+    grid-template-columns: 240px minmax(0, var(--card-w, 920px)) minmax(280px, 1fr); }
   .page::before { content: ""; position: absolute; left: 16px; right: 16px; top: calc(20px + var(--head-h) - 1px); border-top: 1px solid var(--line);
     pointer-events: none; }
   .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -5754,18 +5754,31 @@ document.addEventListener("keydown", (e) => {
   setRightTab(sideOpenNow() ? "list" : "codex");
 }, true);
 
-// 폭 — 왼쪽 가장자리를 끌어 오른쪽 열의 가장 작은 폭(--rcol-w)을 바꾸고 브라우저에 기억한다. 세 탭이 같은 폭을 써서 탭을 바꿔도 카드가
-// 움직이지 않는다. 가운데 카드가 560px 아래로 줄지 않게 묶는다 — 넓은 창은 왼쪽 열 240px·열 사이 40px·바깥 여백 32px, 1240px 아래는 열 사이 20px·여백 32px.
+// 폭 — 오른쪽 열 왼쪽 가장자리(.grip)를 끌어 바꾸고 브라우저에 기억한다. 두 번 누르면 기본값으로 돌아간다. 세 탭이 같은 폭을 써서 탭을 바꿔도
+// 카드가 움직이지 않는다.
+// 세 열(1240px 넘는 창)에서는 가운데 카드 폭(--card-w)을 바꾼다: 기본 920px, 560–1120px. 오른쪽 열은 남는 폭을 받는다.
+// 두 열(1240px 이하)에서는 오른쪽 열 폭(--rcol-w)을 바꾼다: 가운데 카드에 560px(열 사이 20px·바깥 여백 32px 을 빼고)은 남긴다.
+const CARD_W_KEY = "claude-queue:card-width";
+const CARD_W = { def: 920, min: 560, max: 1120 };
+const wideLayout = () => innerWidth > 1240;
+function setCardWidth(w) {
+  const root = document.documentElement.style;
+  if (w == null) root.removeProperty("--card-w");
+  else root.setProperty("--card-w", `${Math.max(CARD_W.min, Math.min(w, CARD_W.max))}px`);
+  placeUsage();
+}
 function setTermWidth(w) {
   const root = document.documentElement.style;
   if (w == null) { root.removeProperty("--rcol-w"); placeUsage(); return; }
-  const max = innerWidth - 560 - (innerWidth > 1240 ? 240 + 40 + 32 : 20 + 32);
-  root.setProperty("--rcol-w", `${Math.max(280, Math.min(w, max))}px`);
+  root.setProperty("--rcol-w", `${Math.max(280, Math.min(w, innerWidth - 560 - 20 - 32))}px`);
   placeUsage();
 }
 {
   const saved = loadJson(TERM_WIDTH_KEY, null);
   if (typeof saved === "number") setTermWidth(saved);
+  const savedCard = loadJson(CARD_W_KEY, null);
+  if (typeof savedCard === "number") setCardWidth(savedCard);
+  const center = document.querySelector(".center");
   const grip = document.getElementById("termGrip");
   const rcol = document.querySelector(".rcol");
   grip.addEventListener("pointerdown", (e) => {
@@ -5773,12 +5786,15 @@ function setTermWidth(w) {
     grip.setPointerCapture(e.pointerId);
     grip.classList.add("dragging");
     const startX = e.clientX;
-    const startW = rcol.offsetWidth;
+    const wide = wideLayout();
+    const startW = wide ? center.offsetWidth : rcol.offsetWidth;
     let moved = false;
     const move = (ev) => {
       if (ev.clientX === startX && !moved) return;
       moved = true;
-      setTermWidth(Math.round(startW + startX - ev.clientX));
+      // 가장자리를 오른쪽으로 끌면 카드가 넓어지고(오른쪽 열은 좁아진다), 왼쪽으로 끌면 그 반대다.
+      if (wide) setCardWidth(Math.round(startW + ev.clientX - startX));
+      else setTermWidth(Math.round(startW + startX - ev.clientX));
       fitActive();
     };
     const up = () => {
@@ -5787,8 +5803,13 @@ function setTermWidth(w) {
       grip.removeEventListener("pointerup", up);
       if (moved) {
         // 끈 값이 한계를 넘었으면 실제로 잡힌 폭을 기억한다.
-        setTermWidth(rcol.offsetWidth);
-        saveJson(TERM_WIDTH_KEY, rcol.offsetWidth);
+        if (wide) {
+          const w = parseInt(document.documentElement.style.getPropertyValue("--card-w"), 10) || CARD_W.def;
+          saveJson(CARD_W_KEY, w);
+        } else {
+          setTermWidth(rcol.offsetWidth);
+          saveJson(TERM_WIDTH_KEY, rcol.offsetWidth);
+        }
       }
       fitActive();
     };
@@ -5796,8 +5817,13 @@ function setTermWidth(w) {
     grip.addEventListener("pointerup", up);
   });
   grip.addEventListener("dblclick", () => {
-    setTermWidth(null);
-    saveJson(TERM_WIDTH_KEY, null);
+    if (wideLayout()) {
+      setCardWidth(null);  // 기본 920px
+      saveJson(CARD_W_KEY, null);
+    } else {
+      setTermWidth(null);
+      saveJson(TERM_WIDTH_KEY, null);
+    }
     fitActive();
   });
 }

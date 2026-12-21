@@ -75,7 +75,6 @@
   /* 머리 한 줄: 이름 · 보기 전환 · (오류 글) · 동작 버튼. 단축키는 버튼 툴팁과 단축키 팝업(#kbdPop)에만 둔다. */
   header.qh { position: relative; display: flex; align-items: center; gap: 12px; height: var(--head-h); flex: none;
     border-bottom: 1px solid var(--line); padding-bottom: 8px; }
-  header.qh h1 { font-size: var(--fs-xl); margin: 0; flex: none; }
   header.qh .err { color: var(--st-error); font-size: var(--fs-md); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   header.qh .err:empty { display: none; }
   header.qh #sendErr { cursor: pointer; }
@@ -845,7 +844,6 @@
   </nav>
   <div class="center">
     <header class="qh">
-      <h1>클큐</h1>
       <div class="vtabs" role="tablist" aria-label="보기">
         <button class="vtab" role="tab" id="tabQueue" aria-selected="true" type="button"
           title="Claude 가 답을 마치고 내 답을 기다리는 세션을 하나씩 띄웁니다(⌃B 로 보기를 바꿉니다). 숫자는 답을 기다리는 세션 수입니다">답변 대기 <span class="cnt" id="qCount">0</span></button>

@@ -93,7 +93,7 @@
   .hbtn.icon { width: 32px; padding: 0; color: var(--muted); justify-content: center; }
   .hbtn.icon svg { width: 18px; height: 18px; }
   .hbtn.icon[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-  /* 단축키 팝업 — 키보드 단추나 ⌃/ 로 열고, 바깥을 누르거나 Esc·⌃/ 로 닫는다. */
+  /* 단축키 팝업 — 키보드 단추로 열고, 바깥을 누르거나 Esc 로 닫는다. */
   .kbd-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--panel); border: 1px solid var(--line);
     border-radius: var(--r-lg); padding: 8px 12px 10px; display: grid; gap: 5px; font-size: var(--fs-sm); width: max-content; max-width: min(420px, 92vw);
     box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
@@ -939,7 +939,7 @@
         <button class="hbtn" id="newBtn" type="button" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N·⌘N)">+ 새 세션</button>
         <button class="hbtn" id="resumeBtn" type="button" title="지난 세션을 골라 이어 엽니다(claude --resume, ⌃R)">↺ 이어 열기</button>
         <button class="hbtn icon" id="kbdHelp" type="button" aria-expanded="false" aria-controls="kbdPop" aria-label="단축키 보기"
-          data-tip="단축키 보기 ⌃/" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg></button>
+          data-tip="단축키 보기" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg></button>
       </div>
       <div class="kbd-pop" id="kbdPop" hidden role="dialog" aria-label="단축키">
         <div class="kh">답 쓰는 칸</div>
@@ -968,12 +968,11 @@
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
         <div><span>이어 열기(claude --resume)</span><kbd>⌃</kbd><kbd>R</kbd></div>
         <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
-        <div><span>대기 순서 탭 열기</span><kbd>⌃</kbd><kbd>;</kbd></div>
+        <div><span>대기 순서 탭 열기</span><kbd>⌃</kbd><kbd>/</kbd></div>
         <div><span>터미널 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>`</kbd></div>
         <div><span>앞 셸 탭 · 뒤 셸 탭(터미널에 커서가 있을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
         <div><span>Chat 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>'</kbd></div>
-        <div><span>이 단축키 안내 열고 닫기</span><kbd>⌃</kbd><kbd>/</kbd></div>
       </div>
     </header>
     <div class="view" id="viewQueue">
@@ -988,7 +987,7 @@
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
     <div class="rhead" role="tablist" aria-label="오른쪽 열 보기">
-      <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서를 봅니다(⌃;). 터미널에서는 ⌃`, Chat 에서는 ⌃' 로도 돌아옵니다. 셸과 Chat 대화는 끝나지 않습니다">대기 순서</button>
+      <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서를 봅니다(⌃/). 터미널에서는 ⌃`, Chat 에서는 ⌃' 로도 돌아옵니다. 셸과 Chat 대화는 끝나지 않습니다">대기 순서</button>
       <button class="hbtn" id="tabTerm" type="button" role="tab" aria-selected="false">터미널</button>
       <button class="hbtn" id="tabChat" type="button" role="tab" aria-selected="false" title="클큐 서버가 띄운 Codex 와 대화합니다(⌃' 로 대기 순서와 오갑니다)">Chat</button>
     </div>
@@ -3830,8 +3829,7 @@ document.addEventListener("keydown", (e) => {
   toggleQueueMode();
 });
 
-// 단축키 안내 — 머리 줄의 키보드 단추나 ⌃/ 로 열고 닫는다. 바깥을 누르거나 Esc 로도 닫힌다.
-// ⌃/ 는 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 단축키 안내 — 머리 줄의 키보드 단추로 열고 닫는다. 바깥을 누르거나 Esc 로도 닫힌다.
 const kbdPop = document.getElementById("kbdPop");
 const kbdHelp = document.getElementById("kbdHelp");
 function setKbdPop(open) {
@@ -3844,11 +3842,6 @@ kbdHelp.addEventListener("click", (e) => {
 });
 kbdPop.addEventListener("click", (e) => e.stopPropagation());
 document.addEventListener("click", () => { if (!kbdPop.hidden) setKbdPop(false); });
-document.addEventListener("keydown", (e) => {
-  if (e.code !== "Slash" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-  e.preventDefault();
-  setKbdPop(kbdPop.hidden);
-});
 
 // Esc — 지금 카드 세션이 만들던 답을 멈춘다(터미널에서 Esc 를 누른 것과 같다). 한글 조합 중에 누른 Esc 는
 // 조합을 끝내는 키라 넘기지 않는다. 새 세션·resume·작업 상세 창이 열려 있을 때는 조합 중이어도 한 번에 창을 닫는다 —
@@ -5668,7 +5661,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃'·⌃;·⌘N·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃'·⌃/·⌘N·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));
@@ -5997,7 +5990,7 @@ sideModelSel.addEventListener("change", () => {
   setSideStatus(side?.threadId ? `다음 질문부터 ${name} 가 답합니다. 대화는 그대로 이어집니다` : `${name} 가 답합니다`);
   drawSide();
 });
-// Chat 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Chat 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, Chat 에 커서가 있어도 단축키가 먹는다.
+// Chat 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Chat 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B)은 넘겨, Chat 에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();
@@ -6011,9 +6004,9 @@ document.addEventListener("keydown", (e) => {
   e.stopPropagation();
   setRightTab(sideOpenNow() ? "list" : "chat");
 }, true);
-// ⌃; — 어느 탭에 있든 대기 순서 탭을 연다(⌃' 왼쪽 자리). 터미널·Chat 에 포커스가 있어도 캡처 단계에서 먼저 받는다.
+// ⌃/ — 어느 탭에 있든 대기 순서 탭을 연다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다. 터미널·Chat 에 포커스가 있어도 캡처 단계에서 먼저 받는다.
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Semicolon" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  if (e.code !== "Slash" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   e.stopPropagation();
   setRightTab("list");

@@ -190,8 +190,10 @@ Claude Code 가 명령 실행이나 파일 수정을 허락해 달라는 창을 
 
 문서함 단추 오른쪽의 갈래 단추를 누르면 지금 대화를 그대로 이어받은 새 세션이 같은 워크스페이스의 새 터미널에 열립니다. 서버가 그 세션의 작업 폴더와 계정으로 `claude --resume <세션 id> --fork-session` 을 띄웁니다(`server.py` 의 `fork`).
 
-- 원래 세션은 그대로 남고, 새 세션은 새 세션 id 로 따로 이어 갑니다. 이름은 원래 이름 앞에 「(forked)」를 붙여 `claude -n` 으로 줍니다. 다음 폴링에 대기 순서에 들어옵니다.
-- fork·resume·이름을 붙인 새 세션은 `orca terminal create` 로 엽니다. 이때 `--title` 은 주지 않습니다. 주면 Orca 탭 제목이 그 값에 고정되어, 뒤에 이름을 바꿔도 Orca 목록의 제목이 따라오지 않습니다.
+- 원래 세션은 그대로 남고, 새 세션은 새 세션 id 로 따로 이어 갑니다. 다음 폴링에 대기 순서에 들어옵니다.
+- fork·resume·이름을 붙인 새 세션은 `orca terminal create` 로 엽니다. Claude Code 는 첫 턴이 돌 때에야 터미널 제목을 정해, 그전에는 Orca 가 폴더 이름(예: agent_tutor)을 제목으로 보입니다. 그래서 열자마자 `orca terminal rename --title` 로 이름을 붙여 두고, 첫 턴이 시작되면 뗍니다(`server.py` 의 `pinned_create`·`unpin_title`). 떼고 나서 Claude Code 가 제목을 다시 정하기까지 몇 초 동안은 붙였던 이름을 대신 보입니다.
+- `orca terminal create --title` 은 쓰지 않습니다. 그 제목은 뒤에 뗄 수 없어, 이름을 바꿔도 Orca 목록의 제목이 따라오지 않습니다. 예전 판이 이 방법으로 연 터미널은 닫을 때까지 처음 제목으로 남습니다.
+- fork 이름은 원래 세션의 Claude 세션 이름(등록 파일의 name) 앞에 「(forked)」를 하나만 붙입니다.
 - Claude Code 는 fork 한 세션의 대화 파일을 첫 메시지를 보낼 때 씁니다. 그 전까지 카드는 이어받은 원래 세션의 대화를 보여 줍니다.
 - 대화 기록이 아직 없는 빈 세션은 fork 할 수 없습니다.
 

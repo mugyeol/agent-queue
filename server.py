@@ -1623,7 +1623,7 @@ def launch(repo_path: str, prompt: str, images: list[str], title: str = "") -> d
         command = f"cd {shlex.quote(repo_path)} && "
         command += f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} " if home else ""
         command += f"claude -n {shlex.quote(title)}" + (f" -- {shlex.quote(prompt)}" if prompt else "")
-        return orca("terminal", "create", "--worktree", f"path:{repo_path}", "--command", command)
+        return pinned_create(repo_path, title, command)
     args = ["agent", "launch", "--agent", "claude", "--surface", "terminal", "--worktree", f"path:{repo_path}"]
     if prompt:
         args += ["--prompt", prompt]
@@ -1641,8 +1641,7 @@ def resume(session_id: str) -> dict:
         f"cd {shlex.quote(item['cwd'])} && "
         f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} claude --resume {shlex.quote(session_id)}"
     )
-    # --title 은 주지 않는다(fork 와 같은 까닭). 이어 연 세션은 Claude Code 가 대화 파일의 이름으로 터미널 제목을 정한다.
-    return orca("terminal", "create", "--worktree", f"path:{item['projectPath']}", "--command", command)
+    return pinned_create(item["projectPath"], item["title"], command)
 
 
 def fork(session_id: str) -> dict:
@@ -1655,15 +1654,14 @@ def fork(session_id: str) -> dict:
     if not found:
         raise ValueError("이 세션의 Claude 세션 id 를 찾지 못해 fork 할 수 없습니다 — 대화를 한 번 주고받은 뒤 다시 누르세요")
     claude_sid, ws_path, title = found
+    name = f"(forked) {title.removeprefix('(forked) ')}"[:RENAME_MAX]
     home, cwd = session_place(session_id)
     command = (
         f"cd {shlex.quote(cwd)} && "
         f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} claude --resume {shlex.quote(claude_sid)} --fork-session"
-        f" -n {shlex.quote(f'(forked) {title[:RENAME_MAX - 9]}')}"
+        f" -n {shlex.quote(name)}"
     )
-    # --title 은 주지 않는다 — 주면 Orca 탭 제목이 그 값에 고정되어 뒤에 /rename 해도 Orca 목록의 제목이 따라오지 않는다.
-    # 이름은 claude -n 으로 주고, Orca 는 Claude Code 가 정한 터미널 제목을 따른다.
-    return orca("terminal", "create", "--worktree", f"path:{ws_path}", "--command", command)
+    return pinned_create(ws_path, name, command)
 
 
 # ── 답 칸의 / 명령 목록 ───────────────────────────────────────
@@ -1707,6 +1705,46 @@ _static_cache: tuple[float, dict] | None = None
 _session_place: dict[str, tuple[Path | None, str]] = {}
 # Orca 세션 id → (Claude 세션 id, Orca 워크스페이스 폴더, 제목). queue() 가 적어 두고 fork() 가 쓴다.
 _session_fork: dict[str, tuple[str, str, str]] = {}
+# 이름이 지어지기 전 Claude Code 가 붙이는 임시 세션 이름 — 폴더 이름 뒤에 짧은 16진수(「agent-tutor-9f」).
+_TEMP_NAME = re.compile(r"^[\w.-]+-[0-9a-f]{2,8}$")
+# 클큐가 탭 제목을 붙여 연 터미널 — handle → 붙인 이름. Claude Code 는 첫 턴이 돌 때에야 터미널 제목을 정해, 그전에는 Orca 가
+# 폴더 이름을 제목으로 보인다. 그래서 열자마자 orca terminal rename --title 로 이름을 붙여 두고, 첫 턴이 시작되면(queue) 뗀다.
+# 첫 턴은 처음 본 뒤 상태나 마지막 답이 바뀐 것으로 안다 — 짧은 턴은 1초마다 받는 목록에서 working 을 못 보고 지나갈 수 있다.
+# 떼지 않으면 Orca 제목이 그 이름에 고정되어 뒤의 /rename(세션 이름을 저절로 바꾸는 확장이 치는 것 포함)을 따르지 않는다.
+# orca terminal create --title 로 준 제목은 뒤에 뗄 수 없어(제목 없이 rename 해도 남는다) 쓰지 않는다.
+# 서버를 다시 켜면 이 목록이 비어, 그 전에 붙인 이름은 클큐에서 이름을 바꿀 때(/api/rename) 뗀다.
+_pinned: dict[str, str] = {}
+_pin_seen: dict[str, tuple] = {}  # handle → 처음 본 (상태, 마지막 답)
+# 이름을 뗀 터미널 — handle → (붙였던 이름, 뗀 때). 떼고 나서 Claude Code 가 터미널 제목을 다시 정하기까지(실측 3–10초) Orca 는
+# 폴더 이름을 제목으로 준다. 그동안(UNPIN_HOLD_S) 제목이 폴더 이름이면 붙였던 이름을 대신 보인다(queue).
+_unpinned: dict[str, tuple[str, float]] = {}
+UNPIN_HOLD_S = 20
+
+
+def pinned_create(worktree_path: str, title: str, command: str) -> dict:
+    out = orca("terminal", "create", "--worktree", f"path:{worktree_path}", "--command", command)
+    handle = (out.get("terminal") or {}).get("handle")
+    if handle:
+        try:
+            orca("terminal", "rename", "--terminal", handle, "--title", title[:RENAME_MAX])
+            _pinned[handle] = title[:RENAME_MAX]
+        except Exception as e:  # noqa: BLE001 — 못 붙이면 첫 턴 전까지 폴더 이름이 보일 뿐이다
+            log("pin_error", handle=handle, error=snip(e))
+    return out
+
+
+def unpin_title(handle: str, name: str | None = None) -> None:
+    """붙여 둔 탭 제목을 뗀다 — Orca 가 Claude Code 가 정한 터미널 제목을 따르게 된다. name 은 Claude Code 가 제목을 다시 정하기까지
+    대신 보일 이름이다(없으면 붙였던 이름)."""
+    name = name or _pinned.get(handle)
+    _pinned.pop(handle, None)
+    _pin_seen.pop(handle, None)
+    if name:
+        _unpinned[handle] = (name, time.monotonic())
+    try:
+        orca("terminal", "rename", "--terminal", handle)
+    except Exception as e:  # noqa: BLE001 — 못 떼면 제목만 고정된 채로 남는다
+        log("unpin_error", handle=handle, error=snip(e))
 
 
 def static_commands() -> dict:
@@ -2392,7 +2430,23 @@ def queue() -> dict:
         # 답 칸의 / 명령 목록이 이 세션의 설정 폴더·작업 폴더를 Orca 에게 다시 묻지 않고 찾게 적어 둔다(session_place).
         _session_place[a.get("orcaSessionId")] = (reg[0], reg[1].get("cwd") or ws_path) if reg else (None, ws_path)
         if claude_sid:
-            _session_fork[a.get("orcaSessionId")] = (claude_sid, ws_path, a.get("title") or "")
+            # fork 이름의 바탕은 Claude 가 아는 세션 이름(등록 파일의 name)이다. Orca 제목은 탭 제목이 고정된 터미널이면
+            # 옛 이름일 수 있다. 이름이 지어지기 전의 임시 이름(「agent-tutor-9f」)이면 Orca 제목을 쓴다.
+            name = reg[1].get("name") or ""
+            if not name or _TEMP_NAME.match(name):
+                name = a.get("title") or ""
+            _session_fork[a.get("orcaSessionId")] = (claude_sid, ws_path, name)
+        # 클큐가 이름을 붙여 연 터미널(_pinned) — 첫 턴이 시작되면 뗀다. 그 턴 동안 Claude Code 가 터미널 제목을 정한다.
+        if handle in _pinned:
+            seen = _pin_seen.setdefault(handle, (a.get("state"), message))
+            if a.get("state") == "working" or seen != (a.get("state"), message):
+                unpin_title(handle)
+        if handle in _unpinned:
+            held, at = _unpinned[handle]
+            if time.monotonic() - at >= UNPIN_HOLD_S:
+                _unpinned.pop(handle, None)
+            elif a.get("title") in (None, "", Path(ws_path).name):
+                a = {**a, "title": held}
         summary = summary_of(message, shortly_by_head(claude_sid)) if message and claude_sid else None
         # 대화 파일 — 1초마다 오는 /api/history 가 이걸로 찾는다(_transcript_of).
         tpath = transcript_file(*reg) if reg else None
@@ -3092,10 +3146,7 @@ class Handler(BaseHTTPRequestHandler):
                 out = orca("terminal", "send", "--terminal", handle, "--text", f"/rename {name}", "--enter")
                 # 탭 제목을 고정해 둔 터미널(예전 판이 --title 로 연 fork·resume)은 Orca 제목이 /rename 을 따르지 않는다 —
                 # 고정을 풀어(제목 없이 rename) Claude Code 가 정한 터미널 제목을 따르게 한다.
-                try:
-                    orca("terminal", "rename", "--terminal", handle)
-                except Exception as e:  # noqa: BLE001 — 못 풀어도 /rename 은 보냈다
-                    log("rename_unpin_error", **who, error=snip(e))
+                unpin_title(handle, name)
                 log("rename", **who, name=snip(name), ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/interrupt":

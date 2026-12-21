@@ -737,7 +737,7 @@
   .drow .num { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; min-width: 22px; }
   .drow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drow .at { flex: none; color: var(--muted); font-size: var(--fs-sm); }
-  /* 모아 보기 — 모든 보드의 답 필요·확인 필요 작업을 보드별로 넓은 카드로 */
+  /* 모아 보기 — 모든 보드의 답 필요·확인 필요·진행 중 작업을 보드별로 넓은 카드로. 진행 중 카드는 내 차례가 아니라 흐리게 둔다. */
   .mine-group + .mine-group { margin-top: 18px; }
   .mine-group h3 { font-size: var(--fs-md); color: var(--muted); margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; }
   .mine-group h3 button { font: inherit; font-size: var(--fs-sm); color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
@@ -768,6 +768,8 @@
   .mcard .bgo[data-session] { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
   .mcard .bgo.done-btn { background: var(--accent); border-color: var(--accent); }
   .bgo:disabled { opacity: .5; cursor: default; }
+  .mcard.doing { opacity: .78; }
+  .mcard.doing:hover { opacity: 1; }
   /* 작업 상세 창 — 새 세션·resume 창과 같은 자리(#panel)에 띄운다. 위 띠 색이 작업 상태 색(--sc)이다. */
   .panel.dpanel { width: min(680px, 100%); max-height: 84vh; border-top: 4px solid var(--sc, var(--line)); gap: 14px; }
   .dpanel .crumb { font-size: var(--fs-sm); color: var(--muted); display: flex; gap: 8px; align-items: center; }
@@ -4765,6 +4767,8 @@ const agoSpan = (s) => `<span data-ts="${esc(s ?? "")}">${esc(agoIso(s))}</span>
 const boardRev = (b) => b?.rev ?? b?.updated_at ?? "";
 const summaryOf = (id) => boardSummary?.find((b) => b.id === id) ?? null;
 const turnCountOf = (b) => (b.counts?.ask || 0) + (b.counts?.check || 0);
+// 모아 보기에 나오는 작업 수 — 내 차례(답 필요·확인 필요)와 진행 중.
+const mineCountOf = (b) => turnCountOf(b) + (b.counts?.doing || 0);
 const totalOf = (b) => TASK_STATES.reduce((n, s) => n + (b.counts?.[s] || 0), 0);
 // 모든 작업이 완료나 취소인 보드. 작업이 아직 없는 보드는 끝난 것으로 치지 않는다.
 const finishedBoard = (b) => totalOf(b) > 0 && (b.counts?.done || 0) + (b.counts?.canceled || 0) === totalOf(b);
@@ -4954,31 +4958,38 @@ function boardHtml(id, b) {
       ${closedBox("done", "✓")}${closedBox("canceled", "×")}
     </div>`;
 }
-// 모아 보기 — 모든 보드의 답 필요·확인 필요 작업. 보드 전체를 아직 못 받았으면 요약(turn)의 번호·제목만 그린다.
+// 모아 보기 — 모든 보드의 답 필요·확인 필요 작업과 진행 중 작업. 보드마다 내 차례 작업을 앞에, 진행 중 작업을 뒤에 둔다.
+// 보드 전체를 아직 못 받았으면 요약(open)의 번호·제목만 그린다.
+const MINE_STATES = ["ask", "check", "doing"];
 function mineHtml() {
-  const groups = sortedBoards().filter((b) => turnCountOf(b) > 0).map((s) => {
+  const groups = sortedBoards().filter((b) => mineCountOf(b) > 0).map((s) => {
     const full = boardFull.get(s.id)?.data;
-    const tasks = Array.isArray(full?.tasks)
-      ? full.tasks.filter((t) => t.status === "ask" || t.status === "check")
-      : (s.turn || []).map((t) => ({ ...t, owner: t.owner ? { session_id: t.owner } : null, result: [], user_todo: null }));
+    const tasks = (Array.isArray(full?.tasks)
+      ? full.tasks.filter((t) => MINE_STATES.includes(t.status))
+      : (s.open || s.turn || []).filter((t) => MINE_STATES.includes(t.status))
+        .map((t) => ({ ...t, owner: t.owner ? { session_id: t.owner } : null, result: [], user_todo: null })))
+      .sort((a, b) => MINE_STATES.indexOf(a.status) - MINE_STATES.indexOf(b.status));
     return { s, title: full?.title || s.title, tasks };
   });
-  const total = groups.reduce((k, g) => k + g.tasks.length, 0);
+  const total = groups.reduce((k, g) => k + g.tasks.filter((t) => t.status !== "doing").length, 0);
+  const doing = groups.reduce((k, g) => k + g.tasks.filter((t) => t.status === "doing").length, 0);
   const full = (bid) => Array.isArray(boardFull.get(bid)?.data?.tasks); // 요약만 받았을 때는 제목을 몰라 단추를 숨긴다
   const card = (bid, t) => {
     const ask = askText(t);
-    return `<div class="mcard" style="--sc:${scolor(t.status)}">
+    const last = t.status === "doing" ? resultsOf(t).at(-1) : "";  // 진행 중이면 담당 세션이 마지막으로 적은 결과 한 줄
+    return `<div class="mcard${t.status === "doing" ? " doing" : ""}" style="--sc:${scolor(t.status)}">
       <div class="th"><span class="num">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span><span class="sbadge">${esc(label(t.status))}</span></div>
-      ${ask ? `<div class="ask"><span class="k">${t.status === "check" ? "내가 할 일" : "질문"}</span>${esc(ask)}</div>` : ""}
+      ${t.status === "doing" ? (last ? `<div class="ask"><span class="k">마지막 진행</span>${esc(last)}</div>` : "")
+        : ask ? `<div class="ask"><span class="k">${t.status === "check" ? "내가 할 일" : "질문"}</span>${esc(ask)}</div>` : ""}
       <div class="foot"><span class="own">${ownerLine(t)}</span>${t.updated_at ? `<span>${agoSpan(t.updated_at)} 갱신</span>` : ""}<span class="sp"></span>
         <button type="button" class="bgo ghost" data-b="${esc(bid)}" data-detail="${esc(t.id)}">작업 자세히</button>
         ${ownerButton(t)}${full(bid) ? statusButtons(bid, t) : ""}</div></div>`;
   };
-  return `<div class="bhead"><div class="top"><span class="bt">모아 보기</span><span class="bm">모든 보드에서 내 답이나 확인을 기다리는 작업 ${total}개</span></div></div>
+  return `<div class="bhead"><div class="top"><span class="bt">모아 보기</span><span class="bm">모든 보드에서 내 답이나 확인을 기다리는 작업 ${total}개 · 진행 중인 작업 ${doing}개</span></div></div>
     <div class="bbody">${groups.length
       ? groups.map((g) => `<div class="mine-group"><h3>${esc(g.title)} <button type="button" data-open="${esc(g.s.id)}">보드 전체 보기</button></h3>
         ${g.tasks.map((t) => card(g.s.id, t)).join("")}</div>`).join("")
-      : '<div class="bnote">내 답이나 확인을 기다리는 작업이 없습니다.</div>'}</div>`;
+      : '<div class="bnote">내 답이나 확인을 기다리는 작업도, 진행 중인 작업도 없습니다.</div>'}</div>`;
 }
 
 // 전체 보드 합쳐 보기 — 합칠 보드(다 끝나고 3일 넘게 안 바뀐 보드는 토글을 켰을 때만)와 그 화면.
@@ -5016,7 +5027,7 @@ function renderBoardPills() {
   const finished = list.filter(finishedBoard).length;
   // 보고 있는 보드는 다 끝나도 다른 보드로 옮길 때까지 남긴다.
   const shown = list.filter((b) => !hideFinished || !finishedBoard(b) || b.id === boardSel);
-  bar.innerHTML = `<button type="button" class="bpill mine" data-id="${MINE}" aria-pressed="${boardSel === MINE}" title="모든 보드에서 내 답이나 확인을 기다리는 작업만 모아 봅니다"><span class="nm">모아 보기</span><span class="turn">${total}</span></button>`
+  bar.innerHTML = `<button type="button" class="bpill mine" data-id="${MINE}" aria-pressed="${boardSel === MINE}" title="모든 보드에서 내 답이나 확인을 기다리는 작업과 진행 중인 작업을 모아 봅니다. 숫자는 내 차례 작업 수입니다"><span class="nm">모아 보기</span><span class="turn">${total}</span></button>`
     + shown.map((b) => {
       const n = turnCountOf(b);
       const ended = endedBoard(b);
@@ -5069,7 +5080,7 @@ function refreshBoardView() {
     draw("empty", '<div class="bnote">작업 현황판이 없습니다. /taskboard 로 만든 보드(~/docs/agent/taskboard/boards)가 생기면 여기에 나옵니다.</div>');
     return;
   }
-  const ids = boardSel === MINE ? sortedBoards().filter((b) => turnCountOf(b) > 0).map((b) => b.id)
+  const ids = boardSel === MINE ? sortedBoards().filter((b) => mineCountOf(b) > 0).map((b) => b.id)
     : boardSel === ALL ? mergedIds() : [boardSel];
   ids.forEach(ensureBoard);
   // 담당 세션 상태 — 그린 작업들의 담당 세션이 지금 어떤 상태인지(바뀌면 다시 그린다).

@@ -1122,6 +1122,9 @@ def _conv_new() -> dict:
         "hideOut": False,
         # 지금 턴을 연 내 메시지의 시각(epoch ms) — 진행 줄을 화면에서 못 읽으면 이 시각부터 센 경과 시간을 보인다.
         "turnAt": 0,
+        # 지금 모델과 effort — 마지막 답(assistant 줄의 requestedModel·effort)이나 그 뒤에 터미널에서 친 /model·/effort 의 결과 줄에서
+        # 읽는다(_note_settings). 답 칸에 인자 없는 /model·/effort 를 치면 페이지가 이 값을 보인다. 모르면 None.
+        "model": None, "effort": None,
         # 문서함 — 답에 링크한 파일 경로 → 마지막으로 링크한 글, 대화 파일의 첫 기록 시각(초), 센 결과와 그 시각.
         "links": {}, "started": 0.0, "docs": None, "docsAt": 0.0,
         "shortlyMtime": None,
@@ -1227,6 +1230,31 @@ def _note_entry(st: dict, note: dict, at: int) -> None:
     _emit(st, {**note, "at": at})
 
 
+# /model·/effort 의 결과 줄 — 「Set model to `Opus 5.5` and saved … with `medium` effort」·「Set effort level to max (this session only)…」.
+_SET_MODEL = re.compile(r"Set model to `?([^`·\n]+?)`?(?=\s+and\s|\s*·|\s*$|\\)")
+_SET_EFFORT = re.compile(r"Set effort level to (\w+)|`(\w+)` effort")
+
+
+def _note_settings(st: dict, row: dict) -> None:
+    """대화 파일 한 줄에서 지금 모델·effort 를 읽어 st 에 적는다(대화 상태의 model·effort)."""
+    if row.get("type") == "assistant":
+        model = row.get("requestedModel") or (row.get("message") or {}).get("model")
+        if model and model != "<synthetic>":
+            st["model"] = model
+        if row.get("effort"):
+            st["effort"] = row["effort"]
+        return
+    out = command_output(_texts((row.get("message") or {}).get("content")) if row.get("type") == "user" else _texts(row.get("content")))
+    if not out:
+        return
+    m = _SET_MODEL.search(out)
+    if m:
+        st["model"] = m.group(1).strip()
+    e = _SET_EFFORT.search(out)
+    if e:
+        st["effort"] = e.group(1) or e.group(2)
+
+
 def _conv_row(st: dict, row: dict) -> None:
     """대화 파일 한 줄 → 카드의 대화 항목. role 은 아래와 같다.
     user(내가 쓴 글 — 터미널에서 돈 명령이면 local 과 그 결과 output, 턴 중간에 읽혔으면 mid) · assistant(Claude 답)
@@ -1242,6 +1270,8 @@ def _conv_row(st: dict, row: dict) -> None:
     hide_out, st["hideOut"] = st["hideOut"], False
     if row.get("isSidechain"):
         return
+    if row.get("type") in ("assistant", "user", "system"):
+        _note_settings(st, row)
     if kind == "assistant":
         for title, url in _DOC_LINK.findall(_texts((row.get("message") or {}).get("content"))):
             st["links"][unquote(urlsplit(url).path)] = title.strip(" `*")
@@ -1476,7 +1506,7 @@ def history(session_id: str, since: int | None = None, epoch: str | None = None)
                 queue = [{"text": mine, "at": q["at"]} for q in st["queue"]
                          if (mine := my_request(q["text"])) and not mine.startswith("<scheduled-task")]
                 out = {"entries": entries, "source": "transcript", "epoch": st["epoch"], "ver": st["ver"], "full": full,
-                       "queue": queue, "turnAt": st["turnAt"]}
+                       "queue": queue, "turnAt": st["turnAt"], "model": st["model"], "effort": st["effort"]}
                 out["docs"] = session_docs(st)
             return out
     entries = orca("agent", "read", "--id", session_id, "--limit", HISTORY_LIMIT_ORCA).get("entries") or []

@@ -15,22 +15,26 @@
 <style>
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
-    --accent: #2f6fed; --done: #d4620f; --waiting: #c98a12; --blocked: #d0453b; --code: #f0eee9;
-    --shortly: #1e7d36; --codex: #10a37f; --turn: #d4620f;
+    --accent: #2f6fed; --code: #f0eee9; --shortly: #1e7d36; --codex: #10a37f;
+    --st-doing: #1e7d36; --st-turn: #d4620f; --st-error: #d0453b; --st-done: #6b6963; --st-idle: #c3c1ba; --warn: #b7791f;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
-      --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
-      --shortly: #5cc97a; --codex: #3ccf9f; --turn: #f08a3c;
+      --accent: #6f9bff; --code: #2a2926; --shortly: #5cc97a; --codex: #3ccf9f;
+      --st-doing: #5cc97a; --st-turn: #f08a3c; --st-error: #f06a60; --st-done: #b4b2ab; --st-idle: #5a5853; --warn: #e0a93a;
     }
   }
   :root[data-theme="dark"] {
     --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
-    --accent: #6f9bff; --done: #f08a3c; --waiting: #e0a93a; --blocked: #f06a60; --code: #2a2926;
-    --shortly: #5cc97a; --codex: #3ccf9f; --turn: #f08a3c;
+    --accent: #6f9bff; --code: #2a2926; --shortly: #5cc97a; --codex: #3ccf9f;
+    --st-doing: #5cc97a; --st-turn: #f08a3c; --st-error: #f06a60; --st-done: #b4b2ab; --st-idle: #5a5853; --warn: #e0a93a;
   }
-  /* 주황(--turn)은 「내 차례」(답 필요·확인 필요·내 차례 배지) 한 뜻에만 쓴다.
+  /* 상태 색 — 색은 「내가 신경 써야 하는가」를 말한다. 상태마다 변수 하나만 쓰고, 다른 뜻에 빌려 쓰지 않는다.
+     --st-turn(주황) 내 차례: 답 필요·확인 필요, 세션의 질문 창·권한 확인 창(waiting·blocked).
+     --st-doing(초록) 진행 중: 일하는 세션·진행 중 작업. --st-error(빨강) 오류: API 오류·멈춤·보내기 막음.
+     --st-done(진한 무채색) 완료. --st-idle(흐린 무채색) 대기·취소.
+     --warn(노랑)은 상태가 아니라 경고다: 사용량 80% 이상·토스트·보내기 전 확인 띠·「터미널에서만」 딱지.
      머리 줄 높이(--head-h)를 고정해, 왼쪽 워크스페이스 목록과 오른쪽 대기 순서가 카드 윗선(--content-top)에서 함께 시작한다. */
   :root { --head-h: 49px; --content-top: calc(var(--head-h) + 12px); }
   * { box-sizing: border-box; }
@@ -69,7 +73,7 @@
   header.qh { position: relative; display: flex; align-items: center; gap: 12px; height: var(--head-h); flex: none;
     border-bottom: 1px solid var(--line); padding-bottom: 8px; }
   header.qh h1 { font-size: 17px; margin: 0; flex: none; }
-  header.qh .err { color: var(--blocked); font-size: 13px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  header.qh .err { color: var(--st-error); font-size: 13px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   header.qh .err:empty { display: none; }
   header.qh #sendErr { cursor: pointer; }
   .actions { margin-left: auto; display: flex; gap: 6px; flex: none; }
@@ -123,8 +127,8 @@
   .u-one { display: inline-flex; align-items: center; gap: 4px; }
   .usage svg { width: 12px; height: 12px; flex: none; }
   .usage svg.claude { color: #d97757; }
-  .usage .warn { color: var(--waiting); }
-  .usage .full { color: var(--blocked); }
+  .usage .warn { color: var(--warn); }
+  .usage .full { color: var(--st-error); }
   /* 창을 단추에 붙여, 단추에서 창으로 마우스를 옮기는 동안 닫히지 않게 한다. */
   .u-pop { display: none; position: absolute; top: 100%; right: 0; width: 320px; max-width: calc(100vw - 32px); }
   .wsnav .u-pop { top: auto; bottom: 100%; right: auto; left: 0; }
@@ -137,9 +141,9 @@
   .u-head .at { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--muted); }
   .u-line { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
   .u-bar { height: 5px; margin: 3px 0 2px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
-  .u-bar i { display: block; height: 100%; border-radius: inherit; background: var(--shortly); }
-  .u-bar i.warn { background: var(--waiting); }
-  .u-bar i.full { background: var(--blocked); }
+  .u-bar i { display: block; height: 100%; border-radius: inherit; background: var(--st-done); }
+  .u-bar i.warn { background: var(--warn); }
+  .u-bar i.full { background: var(--st-error); }
   .u-note { font-size: 11.5px; color: var(--muted); }
   @media (max-width: 760px) {
     .rhead { position: relative; justify-content: flex-end; }
@@ -183,7 +187,7 @@
     font: inherit; cursor: pointer; }
   .panel .go:disabled { opacity: .5; cursor: default; }
   .panel .msg { font-size: 12.5px; color: var(--muted); }
-  .panel .msg.bad { color: var(--blocked); }
+  .panel .msg.bad { color: var(--st-error); }
   .panel .row2 .attach-btn.hbtn { height: 32px; color: var(--muted); }
   /* 새 세션 창의 첫 요청 칸 — 긴 요청을 붙여 넣어도 한눈에 보이게 기본 칸(86px)보다 크게 연다. */
   .panel textarea.first-req { min-height: 220px; }
@@ -213,7 +217,7 @@
   .owned button { --c: var(--muted); flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
     font: inherit; font-size: 12px; font-weight: 700; line-height: 1; color: var(--c); cursor: pointer; border-radius: 99px;
     border: 1px solid color-mix(in oklab, var(--c) 40%, var(--line)); background: transparent; white-space: nowrap; }
-  .owned button.turn { --c: var(--turn); }
+  .owned button.turn { --c: var(--st-turn); }
   .owned button:hover { background: color-mix(in oklab, var(--c) 10%, transparent); }
   /* 빈 세션(첫 요청 없이 연 세션)의 카드 본문 */
   .empty-ask { font-size: 17px; font-weight: 700; margin: 14px 0 4px; }
@@ -234,7 +238,7 @@
   .row .nt .agent-tag { margin-left: 6px; }
   /* 백그라운드 작업 — 시각 옆의 「백그라운드 n개」(fillBackground). 누르면 작업 목록(#bgPop)이 아래로 열린다.
      카드가 넘치는 것을 자르므로(overflow) 목록은 카드 밖에 두고 자리를 맞춘다(placeBgPop). */
-  .bg-btn { flex: none; font: inherit; font-size: 12.5px; color: var(--shortly); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+  .bg-btn { flex: none; font: inherit; font-size: 12.5px; color: var(--st-doing); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
   .bg-btn[hidden] { display: none; }
   .bg-btn:hover, .bg-btn[aria-expanded="true"] { text-decoration: underline; text-underline-offset: 3px; }
   .bg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
@@ -265,13 +269,13 @@
     .card-head:has(.owned button) .t-row { flex-basis: 100%; }
   }
   .badge { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: #fff; margin-right: 6px; }
-  .badge.done { background: var(--done); } .badge.waiting { background: var(--waiting); } .badge.blocked { background: var(--blocked); }
+  .badge.done { background: var(--st-done); } .badge.waiting, .badge.blocked { background: var(--st-turn); }
   .badge.working { background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .acts { margin-left: auto; display: flex; gap: 6px; flex: none; }
   .x { border: 1px solid var(--line); background: transparent; color: var(--muted);
     width: 32px; height: 32px; border-radius: 8px; font-size: 18px; cursor: pointer; flex: none;
     display: grid; place-items: center; padding: 0; }
-  .x:hover { color: var(--blocked); border-color: var(--blocked); }
+  .x:hover { color: var(--st-error); border-color: var(--st-error); }
   /* overflow-anchor: none — 읽던 자리는 keepPlace 가 지킨다. 브라우저의 자리 맞춤과 겹치면 두 번 움직인다. */
   .body { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 24px; overflow-wrap: anywhere; overflow-anchor: none; }
   .body pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto; }
@@ -294,7 +298,7 @@
   .queue-box .qmsg .qimg { font-size: 12px; }
   /* 카드 알림 — 화면 가운데 위에서 내려온다(showToast). 둘째 줄은 새로 온 내용의 앞 두 줄이다. */
   #toast { position: fixed; top: 16px; left: 50%; z-index: 50; transform: translateX(-50%); width: max-content; max-width: min(560px, 90vw);
-    padding: 10px 14px; border: 1px solid color-mix(in oklab, var(--waiting) 55%, var(--line)); border-radius: 12px;
+    padding: 10px 14px; border: 1px solid color-mix(in oklab, var(--warn) 55%, var(--line)); border-radius: 12px;
     background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); cursor: pointer; animation: toast-in .28s ease-out; }
   #toast[hidden] { display: none; }
   /* 아이콘만 있는 단추의 이름표 — 마우스를 올리거나 키보드 포커스가 오면 바로 뜬다(showTip). */
@@ -303,7 +307,7 @@
   #tip[hidden], #tip .m:empty { display: none; }
   #tip .l { font-weight: 700; }
   #tip .m { color: var(--muted); }
-  #toast .tt { color: var(--waiting); font-weight: 700; font-size: 13.5px; }
+  #toast .tt { color: var(--warn); font-weight: 700; font-size: 13.5px; }
   #toast .tp { margin-top: 4px; color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #toast .tp:empty { display: none; }
@@ -337,8 +341,8 @@
   .sl-row.on .nm { white-space: normal; overflow-wrap: anywhere; }
   .sl-row.on .ds { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ink); }
   .sl-row .src { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 7px; white-space: nowrap; }
-  .sl-row .src.term { color: var(--blocked); border-color: color-mix(in oklab, var(--blocked) 45%, var(--line)); }
-  .sl-row .src.confirm { color: var(--waiting); border-color: color-mix(in oklab, var(--waiting) 45%, var(--line)); }
+  .sl-row .src.term { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, var(--line)); }
+  .sl-row .src.confirm { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, var(--line)); }
   .sl-none { padding: 10px 12px; color: var(--muted); font-size: 13.5px; }
   .sl-foot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 5px 12px; border-top: 1px solid var(--line);
     font-size: 11.5px; color: var(--muted); background: color-mix(in oklab, var(--ink) 3%, var(--panel)); }
@@ -351,11 +355,11 @@
     pointer-events: none; overflow: hidden; }
   .ta-ghost i { visibility: hidden; font-style: normal; }
   .ta-ghost span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-  /* 보내기 전에 붙는 띠 — 막음(빨강) · 확인(노랑) · 고르기(파랑). 글을 고치거나 Esc 를 누르면 사라진다. */
-  .sl-warn { border: 1px solid var(--line); border-left: 3px solid var(--waiting); border-radius: 8px; padding: 7px 10px; font-size: 13px;
-    background: color-mix(in oklab, var(--waiting) 8%, var(--panel)); }
+  /* 보내기 전에 붙는 띠 — 막음(오류 빨강) · 확인(경고 노랑) · 고르기(파랑). 글을 고치거나 Esc 를 누르면 사라진다. */
+  .sl-warn { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 8px; padding: 7px 10px; font-size: 13px;
+    background: color-mix(in oklab, var(--warn) 8%, var(--panel)); }
   .sl-warn[hidden] { display: none; }
-  .sl-warn.block { border-left-color: var(--blocked); background: color-mix(in oklab, var(--blocked) 8%, var(--panel)); }
+  .sl-warn.block { border-left-color: var(--st-error); background: color-mix(in oklab, var(--st-error) 8%, var(--panel)); }
   .sl-warn.pick { border-left-color: var(--accent); background: color-mix(in oklab, var(--accent) 7%, var(--panel)); }
   .sl-warn b { font-weight: 700; }
   .sl-warn p { margin: 2px 0 0; color: var(--muted); }
@@ -403,20 +407,20 @@
     border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   #term .tab:hover { color: var(--ink); }
   #term .tab.on { color: var(--ink); background: var(--term-bg); box-shadow: inset 0 2px 0 var(--accent); }
-  #term .tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--shortly); flex: none; }
+  #term .tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-doing); flex: none; }
   #term .tab .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #term .tab .lbl small { color: var(--muted); font-size: 11.5px; margin-left: 4px; }
   #term .tab.ended { opacity: .55; }
   #term .tab.ended .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
   #term .tab .close { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; color: var(--muted);
     font-size: 14px; line-height: 1; flex: none; }
-  #term .tab .close:hover { background: var(--line); color: var(--blocked); }
+  #term .tab .close:hover { background: var(--line); color: var(--st-error); }
   #term .newtab { align-self: center; flex: none; height: 24px; padding: 0 9px; margin-left: 4px; border: 1px dashed var(--line);
     border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
   #term .newtab:hover { border-color: var(--accent); color: var(--accent); border-style: solid; }
   #term .tright { margin-left: auto; display: flex; align-items: center; gap: 14px; flex: none; color: var(--muted); font-size: 12px; padding-left: 12px; }
   #term .tright > span { white-space: nowrap; }
-  #term .tright .note { color: var(--blocked); }
+  #term .tright .note { color: var(--st-error); }
   #term .tright .size { font-variant-numeric: tabular-nums; }
   #term .screens { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 0 0 11px 11px; }
   #term .tscreen { position: absolute; inset: 6px 4px 4px 12px; }
@@ -451,20 +455,20 @@
   .compact-sum[hidden] { display: none; }
   /* API 오류·사용 한도 — Claude 답이 아니라 Claude Code 가 적은 글이라 빨간 상자로 그린다(history 의 error). */
   .conv-msg.err-msg { border: none; padding: 0; }
-  .errbox { margin: 12px 0; border: 1px solid color-mix(in oklab, var(--blocked) 55%, var(--line)); border-left: 3px solid var(--blocked);
+  .errbox { margin: 12px 0; border: 1px solid color-mix(in oklab, var(--st-error) 55%, var(--line)); border-left: 3px solid var(--st-error);
     border-radius: 6px; padding: 8px 12px; font-size: 14px; white-space: pre-wrap; }
-  .errbox .eh { font-size: 12px; font-weight: 700; color: var(--blocked); white-space: normal; }
+  .errbox .eh { font-size: 12px; font-weight: 700; color: var(--st-error); white-space: normal; }
   /* Claude 가 일하는 중에 보냈고 그 턴 안에서 읽힌 내 메시지(server.py 의 mid). */
   .conv-msg.mine.mid::before { content: "내 메시지 · 일하는 중에 보냄"; }
   /* Esc·⌃Enter 로 멈춘 자리 — 멈춘 글이나 도구 바로 아래에 붙는다(history 의 interrupt). */
-  .conv-msg.intr { margin: -10px 0 18px 9px; padding: 0 0 0 12px; border: none; border-left: 2px solid var(--blocked);
-    font-size: 13.5px; color: var(--blocked); }
+  .conv-msg.intr { margin: -10px 0 18px 9px; padding: 0 0 0 12px; border: none; border-left: 2px solid var(--st-error);
+    font-size: 13.5px; color: var(--st-error); }
   .conv-msg.intr span { color: var(--muted); }
   .conv-msg:has(+ .intr) { border-bottom: none; }
   /* 터미널에서 돈 명령과 그 결과, 백그라운드 작업 알림 — 흐린 한 줄(history 의 local·command·task). */
   .conv-msg.sysline { padding: 0; border: none; margin: 10px 0 14px; font-size: 13px; color: var(--muted); }
   .conv-msg.sysline code { font-size: 12px; }
-  .conv-msg.sysline .bad { color: var(--blocked); }
+  .conv-msg.sysline .bad { color: var(--st-error); }
   .conv-msg.sysline button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; margin-left: 6px; cursor: pointer; }
   .conv-msg.sysline button:hover { text-decoration: underline; text-underline-offset: 3px; }
   .conv-msg.sysline pre { margin: 6px 0 0; padding: 8px 12px; border-left: 3px solid var(--muted); border-radius: 6px; color: var(--ink);
@@ -473,7 +477,7 @@
   /* 진행 줄 — Claude 가 일하는 동안 대화 맨 아래에 붙는다(fillProgress). 글자는 Claude Code 처럼 돌고, 초는 페이지가 센다. */
   .prog-slot:empty { display: none; }
   .prog { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 2px; font-size: 14px; flex-wrap: wrap; }
-  .prog .g { color: var(--shortly); display: inline-block; width: 1.1em; text-align: center; font-size: 15px; }
+  .prog .g { color: var(--st-doing); display: inline-block; width: 1.1em; text-align: center; font-size: 15px; }
   .prog .v { font-weight: 600; }
   .prog .m { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
   .prog .m:empty { display: none; }
@@ -530,7 +534,7 @@
   .next .row .key { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 3px; }
   .next .row .rx { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
     color: var(--muted); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; display: grid; place-items: center; opacity: 0; }
-  .next .row .rx:hover { color: var(--blocked); border-color: var(--blocked); }
+  .next .row .rx:hover { color: var(--st-error); border-color: var(--st-error); }
   .next .row .rx:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .next .row .racts { display: flex; gap: 4px; }
   .next .row .rz { font-size: 13px; }
@@ -549,41 +553,40 @@
   .next .row:hover .rend:has(.rx) .key, .next .row:focus-within .rend:has(.rx) .key { visibility: hidden; }
   /* 터치 화면에는 마우스 올림이 없어 단추를 늘 보인다. */
   @media (hover: none) { .next .row .rx { opacity: 1; } .next .row .rend:has(.rx) .key { visibility: hidden; } }
-  .choice { margin: 14px 0 6px; padding: 12px; border: 1px solid var(--waiting); border-radius: 10px; }
-  .choice-head { font-size: 12px; font-weight: 700; color: var(--waiting); }
+  .choice { margin: 14px 0 6px; padding: 12px; border: 1px solid var(--st-turn); border-radius: 10px; }
+  .choice-head { font-size: 12px; font-weight: 700; color: var(--st-turn); }
   .choice-q { margin: 4px 0 10px; }
   .choice-opts { display: flex; flex-direction: column; gap: 6px; }
   .choice .opt { display: flex; gap: 10px; align-items: flex-start; text-align: left; font: inherit; color: var(--ink);
     background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
   .choice .opt:hover:not(:disabled) { border-color: var(--accent); }
   .choice .opt:disabled { cursor: default; opacity: .6; }
-  .choice .opt.cur { border-color: var(--waiting); }
+  .choice .opt.cur { border-color: var(--st-turn); }
   .choice .opt-n { flex: none; width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .choice .opt-body { display: flex; flex-direction: column; }
   .choice .opt-d { font-size: 12.5px; color: var(--muted); }
   .choice-note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
   .choice-note:empty { display: none; }
   /* 권한 확인 창 — 무엇을 허락해 달라는지(머리 줄·설명·명령·이유)와 선택지. 글은 터미널 화면의 원문이다(fillPerm). */
-  .choice.perm { border-color: var(--blocked); }
-  .choice.perm .choice-head { color: var(--blocked); }
-  .choice.perm .opt.cur { border-color: var(--blocked); }
+  .choice.perm { border-color: var(--st-turn); }
+  .choice.perm .choice-head { color: var(--st-turn); }
+  .choice.perm .opt.cur { border-color: var(--st-turn); }
   .perm .pdesc { margin-top: 2px; }
   .perm pre { margin: 8px 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .perm .why { font-size: 13px; color: var(--muted); margin: 0 0 10px; white-space: pre-wrap; }
-  .perm .pnote { font-size: 12.5px; color: var(--blocked); margin: 0 0 8px; }
+  .perm .pnote { font-size: 12.5px; color: var(--st-turn); margin: 0 0 8px; }
   .perm .pdesc:empty, .perm pre:empty, .perm .why:empty { display: none; }
   /* 목록 줄 둘째 줄의 상태 배지 — 내가 터미널에서 답해야 하는 waiting·blocked 만 단다. */
   .next .row .sub .badge { font-size: 10.5px; padding: 0 6px; margin-right: 1px; }
-  /* 제목 앞 상태 점(목록 줄·가운데 카드·작업 현황의 담당 세션) — done 은 채운 회색, waiting·blocked 는 배지 색,
-     working 은 초록으로 깜빡인다. 첫 요청을 기다리는 빈 세션(fresh)은 빈 동그라미, 닫힌 세션은 흐린 고리다. */
+  /* 제목 앞 상태 점(목록 줄·가운데 카드·작업 현황의 담당 세션) — done 은 채운 무채색(--st-done), waiting·blocked 는 내 차례 주황,
+     working 은 진행 중 초록으로 깜빡인다. 첫 요청을 기다리는 빈 세션(fresh)은 빈 동그라미, 닫힌 세션은 흐린 고리다. */
   .st-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px;
     background: var(--muted); }
-  .st-dot.done { background: color-mix(in oklab, var(--ink) 55%, var(--panel)); }
-  .st-dot.waiting { background: var(--waiting); }
-  .st-dot.blocked { background: var(--blocked); }
-  .st-dot.fresh { background: transparent; border: 1.5px solid color-mix(in oklab, var(--ink) 55%, var(--panel)); }
+  .st-dot.done { background: var(--st-done); }
+  .st-dot.waiting, .st-dot.blocked { background: var(--st-turn); }
+  .st-dot.fresh { background: transparent; border: 1.5px solid var(--st-done); }
   .st-dot.closed { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
-  .st-dot.working { background: var(--shortly); animation: st-blink 1.2s ease-in-out infinite; }
+  .st-dot.working { background: var(--st-doing); animation: st-blink 1.2s ease-in-out infinite; }
   /* 가운데 카드 제목 앞 점 — 목록 점보다 조금 크게, 제목 글줄 가운데에 맞춘다. */
   .card-head .st-dot { flex: none; width: 9px; height: 9px; margin-right: 0; align-self: center; }
   @keyframes st-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
@@ -692,12 +695,12 @@
   .order ul { margin: 6px 0 0; padding-left: 18px; }
   .bbody { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 20px; }
   .bnote { color: var(--muted); padding: 30px 16px; text-align: center; }
-  .bnote.bad { color: var(--blocked); }
+  .bnote.bad { color: var(--st-error); }
   .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
   @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
   .col { border-radius: 12px; padding: 10px; background: var(--bg); min-height: 90px; }
   /* 「내 차례」 칸 — 칸 이름 옆 개수만 주황. 칸 안 카드는 모두 내 차례라 띠·딱지·「내가 할 일」 글씨는 중립색으로 둔다. */
-  .col.turn h3 .n { color: var(--turn); font-weight: 700; }
+  .col.turn h3 .n { color: var(--st-turn); font-weight: 700; }
   .col.turn .task { border-left-color: var(--line); }
   .col.turn .task:hover { border-color: color-mix(in oklab, var(--accent) 60%, var(--line)); }
   .col.turn .sbadge { background: transparent; color: var(--muted); border: 1px solid var(--line); }
@@ -726,7 +729,7 @@
   .drow { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: 13.5px; color: var(--ink);
     background: transparent; border: 0; border-bottom: 1px dashed var(--line); padding: 7px 4px; cursor: pointer; }
   .drow:hover { background: var(--bg); }
-  .drow .ck { color: var(--shortly); flex: none; }
+  .drow .ck { color: var(--st-done); flex: none; }
   .donebox.canceled .drow .ck, .donebox.canceled .drow .tt { color: var(--muted); }
   .drow .num { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; min-width: 22px; }
   .drow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -777,7 +780,7 @@
   .links { display: flex; flex-wrap: wrap; gap: 6px; }
   .links a, .links span { font-size: 13px; text-decoration: none; border-radius: 6px; padding: 2px 9px; border: 1px solid var(--line); }
   .links a { color: var(--accent); }
-  .bgo.done-btn { background: var(--shortly); border-color: var(--shortly); color: #fff; }
+  .bgo.done-btn { background: var(--accent); border-color: var(--accent); color: #fff; }
   .bgo.cancel-btn { background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .bgo.cancel-btn:hover { color: var(--ink); border-color: var(--muted); }
   .status-row { display: flex; justify-content: flex-end; gap: 8px; }
@@ -941,9 +944,9 @@ function loadExcluded() {
 function saveExcluded() {
   try { localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...excluded])); } catch {}
 }
-// 워크스페이스 고유 색 — 상태 색(done 주황·working 초록·waiting 노랑·blocked 빨강)과 헷갈리지 않는 색만 쓴다. 이름 해시로 팔레트 칸을 고르고, 지금 보이는 워크스페이스끼리 겹치면 다음 빈 칸으로 민다.
+// 워크스페이스 고유 색 — 상태 색(내 차례 주황·진행 중 초록·오류 빨강·경고 노랑)과 헷갈리지 않는 색만 쓴다. 빨강·주황·초록 계열은 넣지 않는다. 이름 해시로 팔레트 칸을 고르고, 지금 보이는 워크스페이스끼리 겹치면 다음 빈 칸으로 민다.
 // 같은 이름은 늘 같은 색이 나오도록 이름 순으로 배정한다(새 워크스페이스가 생겨도 겹치지 않는 한 기존 색은 그대로다).
-const WS_PALETTE = ["#3b82f6", "#a855f7", "#e0457b", "#0ea5c6", "#6366f1", "#94a3b8", "#a67c52"];
+const WS_PALETTE = ["#3b82f6", "#a855f7", "#d946ef", "#0ea5c6", "#6366f1", "#94a3b8", "#7dd3fc"];
 let wsColors = new Map();
 function hashName(s) {
   let h = 2166136261;
@@ -4703,9 +4706,9 @@ const boardLoadErr = new Map();  // 보드 id → { rev, msg } — 못 받은 �
 let boardDrawn = "";
 const TASK_STATES = ["todo", "wait", "doing", "ask", "check", "done", "canceled"];
 const LABEL = { todo: "대기", wait: "앞 작업 기다림", doing: "진행 중", ask: "답 필요", check: "확인 필요", done: "완료", canceled: "취소" };
-// 상태 색 — 내 차례(답 필요·확인 필요)는 주황 하나, 진행 중은 일하는 세션의 초록, 나머지는 회색. 둘은 글자(배지)로 가른다.
-const SCOLOR = { todo: "var(--muted)", wait: "var(--muted)", doing: "var(--shortly)", ask: "var(--turn)", check: "var(--turn)", done: "var(--muted)", canceled: "var(--muted)" };
-const scolor = (st) => SCOLOR[st] || "var(--muted)";
+// 상태 색 — CSS 의 --st-* 변수와 같은 체계다. 내 차례(답 필요·확인 필요)는 주황, 진행 중은 초록, 완료는 진한 무채색, 대기·취소는 흐린 무채색이다.
+const SCOLOR = { todo: "var(--st-idle)", wait: "var(--st-idle)", doing: "var(--st-doing)", ask: "var(--st-turn)", check: "var(--st-turn)", done: "var(--st-done)", canceled: "var(--st-idle)" };
+const scolor = (st) => SCOLOR[st] || "var(--st-idle)";
 const label = (st) => LABEL[st] || st || "";
 const ENDED_MS = 3 * 86400e3;  // 다 끝났고 이만큼 안 바뀐 보드는 알약 줄 끝으로 보내고 흐리게 그린다
 
@@ -4898,7 +4901,7 @@ function boardHtml(id, b) {
   const tasks = Array.isArray(b.tasks) ? b.tasks : [];
   const c = Object.fromEntries(TASK_STATES.map((s) => [s, tasks.filter((t) => t.status === s).length]));
   const segs = ["done", "check", "ask", "doing", "wait", "todo", "canceled"].filter((s) => c[s]);
-  const segColor = (s) => `background:${s === "done" ? "var(--shortly)" : scolor(s)};${s === "canceled" ? "opacity:.2" : s === "todo" || s === "wait" ? "opacity:.45" : ""}`;
+  const segColor = (s) => `background:${scolor(s)};${s === "canceled" ? "opacity:.4" : ""}`;
   const COLS = [
     { name: "내 차례", hint: "답하거나 확인해야 다음으로 넘어갑니다", states: ["ask", "check"], turn: true },
     { name: "진행 중", hint: "담당 세션이 하고 있습니다", states: ["doing"] },
@@ -5102,7 +5105,7 @@ async function openDetail(bid, tid) {
   }
   plog("task_detail", { board: bid, task: String(tid) });
   openPanel((panel) => {
-    const sc = t.status === "done" ? "var(--shortly)" : scolor(t.status);
+    const sc = scolor(t.status);
     panel.style.setProperty("--sc", sc);
     const res = resultsOf(t);
     const did = t.status === "ask" ? res.slice(0, -1) : res;

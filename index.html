@@ -676,13 +676,13 @@
     .ws-act { pointer-events: auto; }
   }
   /* ── 작업 현황 보기 ── /taskboard 보드 파일을 읽기만 해서 그린다(refreshBoardView). */
-  .boards { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; flex: none; }
-  .bpill { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; max-width: 420px;
+  /* 보드 알약이 넘치면 다음 줄로 내린다(가로 스크롤은 끝이 잘려도 단서가 없었다). 완료 수는 알약의 title 에 둔다. */
+  .boards { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 2px; flex: none; }
+  .bpill { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; max-width: 240px;
     border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-md); cursor: pointer; }
   .bpill:hover { border-color: var(--accent); }
   .bpill[aria-pressed="true"] { background: var(--panel); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .bpill .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .bpill .bprog { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .bpill .turn { flex: none; font-size: var(--fs-xs); font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; color: var(--ink);
     background: transparent; border: 1px solid var(--line); }
   .bpill.ended { opacity: .6; }
@@ -710,7 +710,8 @@
   .bbody { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 20px; }
   .bnote { color: var(--muted); padding: 30px 16px; text-align: center; }
   .bnote.bad { color: var(--st-error); }
-  .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .turn-none { margin-top: 8px; font-size: var(--fs-sm); color: var(--muted); }
+  .cols { display: grid; grid-template-columns: repeat(var(--ncol, 3), minmax(0, 1fr)); gap: 12px; align-items: start; }
   @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
   .col { border-radius: 12px; padding: 10px; background: var(--bg); min-height: 90px; }
   /* 「내 차례」 칸 — 칸 이름 옆 개수만 주황. 칸 안 카드는 모두 내 차례라 띠·딱지·「내가 할 일」 글씨는 중립색으로 둔다. */
@@ -729,7 +730,9 @@
   .task .th { display: flex; gap: 6px; align-items: baseline; }
   .task .num { font-size: var(--fs-md); font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
   .task .tt { font-weight: 600; font-size: var(--fs-md); line-height: 1.45; min-width: 0; }
-  .task .tb { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
+  .task .th .sbadge { margin-left: auto; align-self: center; flex: none; }
+  .task .tt { flex: 1; }
+  .task .own .at { flex: none; margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; }
   .task .pv { margin-top: 6px; font-size: var(--fs-md); line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .task .pv b { color: var(--sc); font-size: var(--fs-sm); margin-right: 4px; }
   .task .own { margin-top: 6px; font-size: var(--fs-sm); color: var(--muted); display: flex; align-items: center; min-width: 0; }
@@ -738,8 +741,12 @@
   .sbadge { font-size: var(--fs-xs); font-weight: 700; line-height: 17px; padding: 0 7px; border-radius: 99px; color: #fff; background: var(--sc); white-space: nowrap; }
   .sbadge.soft { color: var(--muted); background: transparent; border: 1px solid var(--line); }
   .sbadge.dashed { color: var(--muted); background: transparent; border: 1px dashed var(--muted); }
-  .donebox { margin-top: 14px; }
-  .donebox summary { cursor: pointer; font-size: var(--fs-md); font-weight: 700; color: var(--muted); padding: 4px 2px; }
+  /* 완료·취소 — 열과 같은 바탕·둥글기로 칸반 아래 한 줄에 나란히 두고, 펼치면 그 칸이 아래로 늘어난다. */
+  .closed-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
+  @media (max-width: 760px) { .closed-row { grid-template-columns: 1fr; } }
+  .donebox { border-radius: 12px; padding: 6px 10px; background: var(--bg); }
+  .donebox summary { cursor: pointer; font-size: var(--fs-md); font-weight: 600; color: var(--ink); padding: 4px 2px; }
+  .donebox summary .n { color: var(--muted); }
   .drow { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: var(--fs-md); color: var(--ink);
     background: transparent; border: 0; border-bottom: 1px dashed var(--line); padding: 7px 4px; cursor: pointer; }
   .drow:hover { background: var(--bg); }
@@ -4939,13 +4946,15 @@ function preview(t) {
   if (t.status === "wait" && (t.depends_on || []).length) return `<div class="pv">${esc(t.depends_on.map((d) => `${d}번`).join("·"))}이 끝나면 시작합니다.</div>`;
   return "";
 }
+// 보드 카드 — 제목 줄, 미리보기, 담당 줄(오른쪽 끝에 갱신 시각) 두세 줄. 상태 칩은 한 칸이 두 상태를 품을 때만
+// (내 차례 칸의 답 필요·확인 필요, 대기 칸의 대기·앞 작업 기다림) 제목 줄 끝에 둔다. 진행 중 칸은 칸 이름이 곧 상태다.
 function taskCard(bid, t) {
   const badgeCls = t.status === "wait" ? "sbadge dashed" : t.status === "todo" ? "sbadge soft" : "sbadge";
+  const chip = t.status === "doing" ? "" : `<span class="${badgeCls}">${esc(label(t.status))}</span>`;
   return `<button type="button" class="task" data-b="${esc(bid)}" data-t="${esc(t.id)}" style="--sc:${scolor(t.status)}">
-    ${t._btitle ? `<div class="bname">${esc(t._btitle)}</div>` : ""}<div class="th"><span class="num">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span></div>
-    <div class="tb"><span class="${badgeCls}">${esc(label(t.status))}</span><span>${agoSpan(t.updated_at)} 갱신</span></div>
+    ${t._btitle ? `<div class="bname">${esc(t._btitle)}</div>` : ""}<div class="th"><span class="num">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span>${chip}</div>
     ${preview(t)}
-    <div class="own">${ownerLine(t)}</div></button>`;
+    <div class="own">${ownerLine(t)}<span class="at">${agoSpan(t.updated_at)}</span></div></button>`;
 }
 function orderLines(b) {
   if (Array.isArray(b.order)) return b.order.map(String).filter((s) => s.trim());
@@ -4964,26 +4973,30 @@ function boardHtml(id, b) {
   // 끝난 작업은 완료·취소를 따로 접어 둔다. 남은 작업이 없으면 펼쳐 둔다.
   const closedBox = (st, mark) => {
     const list = tasks.filter((t) => t.status === st);
-    return list.length ? `<details class="donebox ${st}" data-key="${st}"${c.done + c.canceled === tasks.length ? " open" : ""}><summary>${esc(label(st))} ${list.length}개 펼치기</summary>
+    return list.length ? `<details class="donebox ${st}" data-key="${st}"${c.done + c.canceled === tasks.length ? " open" : ""}><summary>${esc(label(st))} <span class="n">${list.length}</span></summary>
         ${list.map((t) => `<button type="button" class="drow" data-b="${esc(t._bid || id)}" data-t="${esc(t.id)}"><span class="ck">${mark}</span><span class="num">${esc(t.id)}</span><span class="tt">${t._btitle ? `<span class="bname">${esc(t._btitle)}</span>` : ""}${esc(t.title)}</span><span class="at">${agoSpan(t.updated_at)}</span></button>`).join("")}
       </details>` : "";
   };
   const order = orderLines(b);
+  // 「내 차례」 칸은 비면 그리지 않고 보드 머리에 한 줄로 알린다. 진행 중·대기 칸은 비어도 둬서 보드가 어디까지 왔는지 보인다.
+  const turnEmpty = !tasks.some((t) => COLS[0].states.includes(t.status));
+  const cols = turnEmpty ? COLS.slice(1) : COLS;
   return `
     <div class="bhead">
       <div class="top"><span class="bt">${esc(b.title || id)}</span><span class="bm">${b.merged ? `보드 ${b.merged.count}개 · ` : ""}마지막 갱신 ${agoSpan(b.updated_at)} · 작업 ${tasks.length}개 중 ${c.done}개 완료${c.canceled ? `, ${c.canceled}개 취소` : ""}</span>${b.merged ? `<span class="sp"></span>${b.merged.toggle}` : ""}</div>
       ${b.merged?.errs.length ? `<div class="bnote bad">못 읽은 보드: ${esc(b.merged.errs.join(" · "))}</div>` : ""}
       <div class="bar">${segs.map((s) => `<span style="width:${(100 * c[s]) / tasks.length}%;${segColor(s)}"></span>`).join("")}</div>
       <div class="legend">${segs.map((s) => `<span><i style="${segColor(s)}"></i>${esc(label(s))} ${c[s]}</span>`).join("")}</div>
+      ${turnEmpty ? '<div class="turn-none">내 차례 작업 없음</div>' : ""}
       ${order.length ? `<details class="order" data-key="order"><summary>진행 순서 보기</summary><ul>${order.map((o) => `<li>${esc(o)}</li>`).join("")}</ul></details>` : ""}
     </div>
     <div class="bbody">
-      <div class="cols">${COLS.map((col) => {
+      <div class="cols" style="--ncol:${cols.length}">${cols.map((col) => {
         const list = tasks.filter((t) => col.states.includes(t.status));
         return `<div class="col${col.turn ? " turn" : ""}"><h3>${col.name} <span class="n">${list.length}</span></h3><div class="ch">${col.hint}</div>
           ${list.length ? list.map((t) => taskCard(t._bid || id, t)).join("") : '<div class="none">없습니다.</div>'}</div>`;
       }).join("")}</div>
-      ${closedBox("done", "✓")}${closedBox("canceled", "×")}
+      ${c.done || c.canceled ? `<div class="closed-row">${closedBox("done", "✓")}${closedBox("canceled", "×")}</div>` : ""}
     </div>`;
 }
 // 모아 보기 — 모든 보드의 답 필요·확인 필요 작업과 진행 중 작업. 보드마다 내 차례 작업을 앞에, 진행 중 작업을 뒤에 둔다.
@@ -5058,8 +5071,8 @@ function renderBoardPills() {
     + shown.map((b) => {
       const n = turnCountOf(b);
       const ended = endedBoard(b);
-      return `<button type="button" class="bpill${ended ? " ended" : ""}" data-id="${esc(b.id)}" aria-pressed="${boardSel === b.id}" title="${esc(b.title)}${ended ? " — 모든 작업이 끝났고 3일 넘게 바뀌지 않은 보드입니다" : ""}">
-        <span class="nm">${esc(b.title)}</span><span class="bprog">완료 ${b.counts?.done || 0}/${totalOf(b)}${b.counts?.canceled ? ` · 취소 ${b.counts.canceled}` : ""}</span>${n ? `<span class="turn">내 차례 ${n}</span>` : ""}</button>`;
+      return `<button type="button" class="bpill${ended ? " ended" : ""}" data-id="${esc(b.id)}" aria-pressed="${boardSel === b.id}" title="${esc(b.title)} — 완료 ${b.counts?.done || 0}/${totalOf(b)}${b.counts?.canceled ? ` · 취소 ${b.counts.canceled}` : ""}${ended ? " · 모든 작업이 끝났고 3일 넘게 바뀌지 않은 보드입니다" : ""}">
+        <span class="nm">${esc(b.title)}</span>${n ? `<span class="turn">내 차례 ${n}</span>` : ""}</button>`;
     }).join("")
     + (finished ? `<button type="button" class="bhide" id="hideFinished" title="모든 작업이 완료나 취소인 보드 ${finished}개를 이 줄에서 ${hideFinished ? "다시 보이게 합니다" : "숨깁니다. 보드는 지워지지 않습니다"}">완료된 보드 ${finished}개 ${hideFinished ? "보기" : "숨기기"}</button>` : "")
     + (list.length > 1 ? `<button type="button" class="bpill all" data-id="${ALL}" aria-pressed="${boardSel === ALL}" title="모든 보드의 작업을 칸반 하나로 합쳐 봅니다. 다 끝나고 3일 넘게 바뀌지 않은 보드는 빼고, 화면 위 토글로 넣을 수 있습니다"><span class="nm">전체 보드 합쳐 보기</span></button>` : "")

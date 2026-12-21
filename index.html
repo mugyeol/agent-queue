@@ -5124,7 +5124,8 @@ function boardHtml(id, b) {
 // 보드 전체를 아직 못 받았으면 요약(open)의 번호·제목만 그린다.
 const MINE_STATES = ["ask", "check", "doing"];
 function mineHtml() {
-  const groups = sortedBoards().filter((b) => mineCountOf(b) > 0).map((s) => {
+  // 익명 작업(common)은 늘 맨 위, 나머지는 sortedBoards 순서.
+  const groups = sortedBoards().filter((b) => mineCountOf(b) > 0).sort((x, y) => (y.id === COMMON) - (x.id === COMMON)).map((s) => {
     const full = boardFull.get(s.id)?.data;
     const tasks = (Array.isArray(full?.tasks)
       ? full.tasks.filter((t) => MINE_STATES.includes(t.status))

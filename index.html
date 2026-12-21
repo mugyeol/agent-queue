@@ -13,22 +13,19 @@
 <script src="/vendor/addon-fit.js"></script>
 <link rel="stylesheet" href="/vendor/xterm.css">
 <style>
+  /* 색 변수 — light-dark(밝은 테마 값, 어두운 테마 값). 어느 쪽을 쓸지는 color-scheme 이 정한다: 기본은 시스템 설정을 따르고,
+     <html data-theme="light|dark"> 로 한쪽에 고정할 수 있다. 화면의 색은 모두 이 변수로 쓴다(xterm 테마와 Claude 아이콘색은 바깥 색이라 그대로 둔다). */
+  :root { color-scheme: light dark; }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
   :root {
-    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #77756f; --line: #e4e2dc;
-    --accent: #2f6fed; --code: #f0eee9; --codex: #10a37f;
-    --st-doing: #1e7d36; --st-turn: #d4620f; --st-error: #d0453b; --st-done: #6b6963; --st-idle: #c3c1ba; --warn: #b7791f;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
-      --accent: #6f9bff; --code: #2a2926; --codex: #3ccf9f;
-      --st-doing: #5cc97a; --st-turn: #f08a3c; --st-error: #f06a60; --st-done: #b4b2ab; --st-idle: #5a5853; --warn: #e0a93a;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #98968f; --line: #2f2e2b;
-    --accent: #6f9bff; --code: #2a2926; --codex: #3ccf9f;
-    --st-doing: #5cc97a; --st-turn: #f08a3c; --st-error: #f06a60; --st-done: #b4b2ab; --st-idle: #5a5853; --warn: #e0a93a;
+    --bg: light-dark(#f6f5f2, #141413); --panel: light-dark(#ffffff, #1e1e1c); --ink: light-dark(#1d1d1b, #ecebe6);
+    --muted: light-dark(#77756f, #98968f); --line: light-dark(#e4e2dc, #2f2e2b);
+    --accent: light-dark(#2f6fed, #6f9bff); --on-accent: #fff; --code: light-dark(#f0eee9, #2a2926); --codex: light-dark(#10a37f, #3ccf9f);
+    --st-doing: light-dark(#1e7d36, #5cc97a); --st-turn: light-dark(#d4620f, #f08a3c); --st-error: light-dark(#d0453b, #f06a60);
+    --st-done: light-dark(#6b6963, #b4b2ab); --st-idle: light-dark(#c3c1ba, #5a5853); --warn: light-dark(#b7791f, #e0a93a);
+    /* 워크스페이스 색 일곱 — 상태 색(빨강·주황·초록·노랑)과 겹치지 않는 파랑·보라 계열. wsColor 가 이름마다 하나를 고른다. */
+    --ws-1: #3b82f6; --ws-2: #a855f7; --ws-3: #d946ef; --ws-4: #0ea5c6; --ws-5: #6366f1; --ws-6: #94a3b8; --ws-7: #7dd3fc;
   }
   /* 상태 색 — 색은 「내가 신경 써야 하는가」를 말한다. 상태마다 변수 하나만 쓰고, 다른 뜻에 빌려 쓰지 않는다.
      --st-turn(주황) 내 차례: 답 필요·확인 필요, 세션의 질문 창·권한 확인 창(waiting·blocked).
@@ -202,7 +199,7 @@
   .panel .keys { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: var(--fs-sm); }
   .panel .keys kbd { font: var(--fs-xs)/16px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--line);
     border-bottom-width: 2px; border-radius: var(--r-sm); }
-  .panel .go { height: 32px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: var(--accent); color: #fff;
+  .panel .go { height: 32px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent);
     font: inherit; cursor: pointer; }
   .panel .go:disabled { opacity: .5; cursor: default; }
   .panel .msg { font-size: var(--fs-sm); color: var(--muted); }
@@ -248,7 +245,7 @@
     border: 1px solid var(--accent); border-radius: var(--r-sm); padding: 1px 6px; width: min(44ch, 50vw); outline: none; }
   .card-head .t-edit { display: inline-flex; align-items: center; gap: 6px; }
   .card-head .t-save { font: inherit; font-size: var(--fs-sm); font-weight: 600; padding: 3px 10px; border-radius: var(--r-sm); cursor: pointer;
-    border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+    border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); }
   .card-head .t-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   /* 워크스페이스는 테두리 색이 아니라 이름으로 보인다 — 오른쪽 목록 줄(.wsd)과 같은 점 + 이름 · 시각. --ws 는 render 가 카드에 넣는다. */
   .card-head .where { flex: none; color: var(--muted); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 5px; }
@@ -289,7 +286,7 @@
     .card-head:has(.owned button) { flex-wrap: wrap; row-gap: 8px; }
     .card-head:has(.owned button) .t-row { flex-basis: 100%; }
   }
-  .badge { font-size: var(--fs-xs); font-weight: 700; padding: 1px 8px; border-radius: var(--r-pill); color: #fff; margin-right: 6px; }
+  .badge { font-size: var(--fs-xs); font-weight: 700; padding: 1px 8px; border-radius: var(--r-pill); color: var(--on-accent); margin-right: 6px; }
   .badge.done { background: var(--st-done); } .badge.waiting, .badge.blocked { background: var(--st-turn); }
   .badge.working { background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .acts { margin-left: auto; display: flex; gap: 6px; flex: none; }
@@ -404,7 +401,7 @@
   .att { position: relative; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
   .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
-    background: rgba(0, 0, 0, .6); color: #fff; font-size: var(--fs-sm); line-height: 18px; padding: 0; cursor: pointer; }
+    background: rgba(0, 0, 0, .6); color: var(--on-accent); font-size: var(--fs-sm); line-height: 18px; padding: 0; cursor: pointer; }
   /* ── 터미널 ── 오른쪽 열의 「터미널」 탭. 테마와 상관없이 어둡게 그린다.
      열 폭은 어느 탭이든 같다 — 탭을 바꿔도 가운데 카드와 왼쪽 목록이 움직이지 않는다.
      왼쪽 가장자리(.grip)를 끌어 정한 폭은 .page 의 오른쪽 열 최소 폭(--rcol-w)이 되어 세 탭에 함께 적용한다. 가운데 카드에 560px 은 남긴다(setTermWidth). */
@@ -515,7 +512,7 @@
   .after:empty { display: none; }
   /* 위로 올려 읽는 동안 새 내용이 왔다 — 끌어내리지 않고 이 단추만 띄운다. */
   .to-new { position: sticky; bottom: 4px; display: block; margin: 10px 0 0 auto; font: inherit; font-size: var(--fs-sm); font-weight: 600;
-    padding: 5px 12px; border: none; border-radius: var(--r-pill); background: var(--accent); color: #fff; cursor: pointer;
+    padding: 5px 12px; border: none; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); cursor: pointer;
     box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
   .to-new[hidden] { display: none; }
   /* shortly 모드가 만든 답 요약 — 답 바로 아래(터미널의 shortly 행과 같은 글). 왼쪽 선은 다른 인용 블록과 같은 무채색, 글자는 본문 색이다. */
@@ -652,7 +649,7 @@
   .ws-row:hover, .ws-row:focus-within { background: color-mix(in oklab, var(--ink) 6%, transparent); }
   .ws-check { flex: none; width: 15px; height: 15px; margin-left: 10px; padding: 0; border-radius: var(--r-sm); display: grid; place-items: center;
     cursor: pointer; background: var(--ws); border: 1.5px solid var(--ws); }
-  .ws-check svg { width: 10px; height: 10px; stroke: #fff; stroke-width: 2.4; fill: none; }
+  .ws-check svg { width: 10px; height: 10px; stroke: var(--on-accent); stroke-width: 2.4; fill: none; }
   .ws-check[aria-checked="false"] { background: transparent; }
   .ws-check[aria-checked="false"] svg { display: none; }
   .ws-check:focus-visible, .ws-item:focus-visible, .ws-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -751,7 +748,7 @@
   .task .own { margin-top: 6px; font-size: var(--fs-sm); color: var(--muted); display: flex; align-items: center; min-width: 0; }
   .task .own .ow, .mcard .own .ow, .ownbox .ow { flex: none; color: var(--ws); font-weight: 600; margin-right: 6px; }
   .task .own .l, .mcard .own .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sbadge { font-size: var(--fs-xs); font-weight: 700; line-height: 17px; padding: 0 7px; border-radius: var(--r-pill); color: #fff; background: var(--sc); white-space: nowrap; }
+  .sbadge { font-size: var(--fs-xs); font-weight: 700; line-height: 17px; padding: 0 7px; border-radius: var(--r-pill); color: var(--on-accent); background: var(--sc); white-space: nowrap; }
   .sbadge.soft { color: var(--muted); background: transparent; border: 1px solid var(--line); }
   .sbadge.dashed { color: var(--muted); background: transparent; border: 1px dashed var(--muted); }
   /* 완료·취소 — 열과 같은 바탕·둥글기로 칸반 아래 한 줄에 나란히 두고, 펼치면 그 칸이 아래로 늘어난다. */
@@ -785,7 +782,7 @@
   .mcard .foot .own { display: flex; align-items: center; flex: 1 1 240px; min-width: 0; }
   .mcard .foot .at { flex: none; white-space: nowrap; }
   .mcard .foot .btns { display: flex; gap: 8px; flex: none; margin-left: auto; }
-  .bgo { height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--accent); color: #fff; font: inherit; font-size: var(--fs-md);
+  .bgo { height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-md);
     cursor: pointer; white-space: nowrap; }
   .bgo.ghost { background: transparent; color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 50%, var(--line)); }
   /* 모아 보기 — 카드가 모두 내 차례라 카드마다 주황을 되풀이하지 않는다.
@@ -826,7 +823,7 @@
   .links { display: flex; flex-wrap: wrap; gap: 6px; }
   .links a, .links span { font-size: var(--fs-md); text-decoration: none; border-radius: var(--r-sm); padding: 2px 9px; border: 1px solid var(--line); }
   .links a { color: var(--accent); }
-  .bgo.done-btn { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .bgo.done-btn { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .bgo.cancel-btn { background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .bgo.cancel-btn:hover { color: var(--ink); border-color: var(--muted); }
   .status-row { display: flex; justify-content: flex-end; gap: 8px; }
@@ -873,7 +870,7 @@
      높이는 28px(기본)과 24px(터미널·Codex 머리 안) 둘이다. 위험 동작(세션 종료·셸 끝내기)은 마우스를 올렸을 때만 --st-error 로 바뀐다. */
   .panel .go, .bgo, .card-head .t-save, .hbtn, .conv-more { height: 28px; border-radius: var(--r-md); font-weight: 600; }
   .panel .go, .bgo, .card-head .t-save { padding: 0 12px; font-size: var(--fs-md); }
-  .panel .go, .bgo.done-btn, .card-head .t-save { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
+  .panel .go, .bgo.done-btn, .card-head .t-save { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); }
   .panel .go:hover, .bgo.done-btn:hover, .card-head .t-save:hover { background: color-mix(in oklab, var(--accent) 85%, var(--ink)); }
   .bgo.ghost, .bgo.cancel-btn, .bgo[data-session], .mcard .bgo[data-session] { background: transparent; color: var(--ink); border: 1px solid var(--line); }
   .bgo.ghost:hover, .bgo.cancel-btn:hover, .bgo[data-session]:hover, .mcard .bgo[data-session]:hover { color: var(--accent); border-color: var(--accent); }
@@ -1005,7 +1002,7 @@ function saveExcluded() {
 }
 // 워크스페이스 고유 색 — 상태 색(내 차례 주황·진행 중 초록·오류 빨강·경고 노랑)과 헷갈리지 않는 색만 쓴다. 빨강·주황·초록 계열은 넣지 않는다. 이름 해시로 팔레트 칸을 고르고, 지금 보이는 워크스페이스끼리 겹치면 다음 빈 칸으로 민다.
 // 같은 이름은 늘 같은 색이 나오도록 이름 순으로 배정한다(새 워크스페이스가 생겨도 겹치지 않는 한 기존 색은 그대로다).
-const WS_PALETTE = ["#3b82f6", "#a855f7", "#d946ef", "#0ea5c6", "#6366f1", "#94a3b8", "#7dd3fc"];
+const WS_PALETTE = [1, 2, 3, 4, 5, 6, 7].map((n) => `var(--ws-${n})`);  // 값은 :root 의 --ws-1–7
 let wsColors = new Map();
 function hashName(s) {
   let h = 2166136261;

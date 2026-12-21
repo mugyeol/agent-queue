@@ -155,8 +155,8 @@ def command_output(text: str) -> str | None:
     return out if out and out != "(no content)" else None
 
 
-def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | None, bool]:
-    """대화 기록에서 읽은 (답 글, 요청 글, 기록 있음). working 세션과, 마지막 답이 비어 온 세션에 쓴다.
+def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | None, bool, bool]:
+    """대화 기록에서 읽은 (답 글, 요청 글, 기록 있음, 멈춤). working 세션과, 마지막 답이 비어 온 세션에 쓴다.
 
     orca agent list 의 lastAssistantMessage 는 working 세션의 답으로 쓸 수 없다. Orca 는 턴을 시작할 때(UserPromptSubmit 훅) 이 값을
     비우고, 도구가 끝나거나 실패할 때마다(PostToolUse·PostToolUseFailure) 그 도구의 출력으로, 턴이 끝날 때(Stop) 마지막 답으로 채운다.
@@ -166,18 +166,22 @@ def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | No
     - 요청 글: 가장 최근 user 기록의 글 — 그 세션이 무엇을 위해 일하는지. 읽은 범위에 없으면 None.
     - 기록 있음: Orca 가 agent_no_transcript 를 주면 False — 아직 대화가 없는 세션(예: /resume 고르는 화면에
       떠 있는 터미널)이다. 이런 세션에 글과 Enter 를 보내면 그 화면에서 다른 세션이 열릴 수 있다.
+    - 멈춤: 맨 끝 기록이 Esc 로 멈춘 자리(stopped_by_user)면 True. 도구를 돌리는 중에 멈추면 Orca 는 턴이 끝난 것을
+      알아채지 못하고 working 으로 둔다 — Claude Code 는 쉬는 중인데 카드가 「일하는 중」으로 남는다.
     """
     now = time.monotonic()
     cached = _working_info.get(session_id)
     if cached and cached[0] == updated_at and now - cached[1] < INFO_TTL_S:
-        return cached[2], cached[3], cached[4]
+        return cached[2], cached[3], cached[4], cached[5]
     reply = request = None
     has_transcript = True
+    stopped = False
     try:
         entries = orca("agent", "read", "--id", session_id, "--limit", READ_LIMIT).get("entries") or []
         last = entries[-1] if entries else None
         if last and last.get("role") == "assistant" and not last.get("tools") and (last.get("text") or "").strip():
             reply = last["text"]
+        stopped = stopped_by_user(entries)
         for e in reversed(entries):
             if e.get("role") == "user":
                 request = my_request(e.get("text") or "")
@@ -186,10 +190,29 @@ def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | No
     except Exception as e:  # noqa: BLE001 — 못 읽으면 답·요청 없음으로 본다
         has_transcript = "agent_no_transcript" not in str(e)
     if time.time() * 1000 - updated_at >= INFO_SETTLE_MS:
-        _working_info[session_id] = (updated_at, now, reply, request, has_transcript)
+        _working_info[session_id] = (updated_at, now, reply, request, has_transcript, stopped)
     else:
         _working_info.pop(session_id, None)
-    return reply, request, has_transcript
+    return reply, request, has_transcript, stopped
+
+
+def stopped_by_user(entries: list[dict]) -> bool:
+    """Orca 기록(agent read)의 맨 끝이 Esc 로 멈춘 자리인가. Orca 는 그 자리를 system 「Conversation interrupted」로 주고,
+    대화 파일 그대로의 「[Request interrupted …」 user 글로 올 수도 있다. 멈춘 뒤 터미널에서 친 슬래시 명령(/effort 등)은
+    턴을 열지 않으니 건너뛴다 — 결과 글(<local-command-stdout>)이 붙은 명령만이다. 결과 없는 명령은 스킬처럼 새 턴을 연다."""
+    had_output = False
+    for e in reversed(entries):
+        text = (e.get("text") or "").lstrip()
+        if e.get("role") == "user" and text.startswith("<local-command-"):
+            had_output = True
+            continue
+        if e.get("role") == "user" and text.startswith("<command-name>") and had_output:
+            had_output = False
+            continue
+        if e.get("role") == "system" and text.startswith("Conversation interrupted"):
+            return True
+        return e.get("role") == "user" and text.startswith("[Request interrupted")
+    return False
 
 
 # ── 선택지 질문 창(Orca state waiting) ─────────────────────────
@@ -2293,7 +2316,12 @@ def queue() -> dict:
         message, request, has_transcript = a.get("lastAssistantMessage"), None, True
         # working 이거나, Orca 가 마지막 답을 비워 준 세션은 대화 기록을 직접 읽는다.
         if a.get("state") == "working" or not message:
-            read_reply, request, has_transcript = working_info(a.get("orcaSessionId"), a.get("updatedAt") or 0)
+            read_reply, request, has_transcript, stopped = working_info(a.get("orcaSessionId"), a.get("updatedAt") or 0)
+            # 도구를 돌리다 Esc 로 멈춘 세션 — Orca 는 working 으로 두지만 Claude Code 는 다음 글을 기다린다(stopped_by_user).
+            # Orca 가 남긴 lastAssistantMessage 는 그 도구의 출력이라 답으로 쓰지 않는다.
+            if stopped and a.get("state") == "working":
+                a, message = {**a, "state": "done"}, None
+                working[ws] -= 1
             # working 세션의 lastAssistantMessage 는 믿지 않는다 — Orca 는 도구가 끝날 때(PostToolUse·PostToolUseFailure 훅) 이 칸을
             # 도구 출력(「Exit code 1 …」 등)으로 채워, 턴이 도는 중인데도 답이 있는 것처럼 보이게 한다. 대화 기록의 맨 끝이 도구 호출
             # 없는 답일 때만 답으로 본다(working_info) — 턴은 끝났고 백그라운드 작업만 도는 세션이 여기에 든다.

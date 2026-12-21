@@ -789,7 +789,8 @@
   .mcard .th { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .mcard .num { font-weight: 600; color: var(--muted); }
   .mcard .tt { font: inherit; font-weight: 700; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
-  .mcard .tt:hover { color: var(--accent); }
+  .mcard { cursor: pointer; }
+  .mcard:hover .tt { color: var(--accent); }
   .mcard .ask { margin-top: 8px; padding: 8px 12px; border-radius: var(--r-md); background: color-mix(in oklab, var(--sc) 10%, var(--bg)); font-size: var(--fs-md);
     white-space: pre-wrap; }
   .mcard .ask .k { display: block; font-size: var(--fs-sm); font-weight: 600; color: var(--sc); margin-bottom: 2px; }
@@ -5364,6 +5365,11 @@ function refreshBoardView() {
   el.querySelectorAll("[data-t]").forEach((x) => x.addEventListener("click", () => void openDetail(x.dataset.b, x.dataset.t)));
   el.querySelectorAll("[data-detail]").forEach((x) => x.addEventListener("click", () => void openDetail(x.dataset.b, x.dataset.detail)));
   el.querySelectorAll("[data-open]").forEach((x) => x.addEventListener("click", () => selectBoard(x.dataset.open)));
+  // 모아 보기 카드는 빈 곳을 눌러도 제목처럼 작업 자세히 창을 연다. 카드 안 단추·링크와 글을 끌어 고른 경우는 그 동작에 맡긴다.
+  el.querySelectorAll(".mcard").forEach((c) => c.addEventListener("click", (e) => {
+    if (e.target.closest("button, a, input, label, select, textarea") || getSelection().toString()) return;
+    c.querySelector(".tt")?.click();
+  }));
   wireOwnerButtons(el);
   wireStatusButtons(el);
   el.querySelector("#showEnded")?.addEventListener("change", (e) => {

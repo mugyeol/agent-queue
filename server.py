@@ -3300,7 +3300,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": f"없는 경로: {path}"})
         if any(part.lower().endswith(NO_OPEN_SUFFIXES) for part in path.parts):
             return self._json(400, {"error": f"실행되는 파일은 열지 않습니다: {path.name}"})
-        subprocess.run(["open", str(path)], check=False, timeout=CLI_TIMEOUT_S)
+        # HTML 문서는 Chrome 으로 연다 — 기본 앱(맥 앱)으로 열면 페이지가 뜨지 않을 때가 있다.
+        cmd = ["open", "-a", "Google Chrome", str(path)] if path.suffix.lower() in (".html", ".htm") else ["open", str(path)]
+        subprocess.run(cmd, check=False, timeout=CLI_TIMEOUT_S)
         log("open_file", path=str(path))
         self._json(200, {"opened": str(path)})
 

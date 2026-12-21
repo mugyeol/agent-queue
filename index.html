@@ -796,7 +796,8 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.08); margin-bottom: 12px; }
   .mcard:hover { border-color: color-mix(in oklab, var(--ink) 26%, var(--panel)) !important; }
   .mine-group + .mine-group { margin-top: 24px; }
-  .mcard .sbadge { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  /* 모아 보기의 상태는 테두리 없는 흐린 글자로만 — 카드마다 되풀이돼도 눈에 걸리지 않게 한다. */
+  .mcard .sbadge { background: transparent; color: var(--muted); border: 0; padding: 0; font-weight: 600; }
   .mcard .ask { background: var(--bg) !important; }
   .mcard .ask .k { color: var(--muted) !important; }
   /* 모아 보기 카드를 덜 무겁게 — 안 칸은 바탕 없이 이름표와 글 한 덩이로, 단추는 작은 높이로 둔다. */
@@ -5139,7 +5140,7 @@ function mineHtml() {
     const ask = askText(t);
     const last = t.status === "doing" ? resultsOf(t).at(-1) : "";  // 진행 중이면 담당 세션이 마지막으로 적은 결과 한 줄
     return `<div class="mcard${t.status === "doing" ? " doing" : ""}" style="--sc:${scolor(t.status)}">
-      <div class="th"><span class="num">${esc(t.id)}</span><button type="button" class="tt" data-b="${esc(bid)}" data-detail="${esc(t.id)}" title="작업 자세히 — 결과·링크와 대기 처리·취소 처리 단추가 있는 창을 엽니다">${esc(t.title)}</button>${t.status === "doing" ? `<span class="sbadge">${esc(label(t.status))}</span>` : ""}</div>
+      <div class="th"><span class="num">${esc(t.id)}</span><button type="button" class="tt" data-b="${esc(bid)}" data-detail="${esc(t.id)}" title="작업 자세히 — 결과·링크와 대기 처리·취소 처리 단추가 있는 창을 엽니다">${esc(t.title)}</button><span class="sbadge">${esc(label(t.status))}</span></div>
       ${t.status === "doing" ? (last ? `<div class="ask"><span class="k">마지막 진행</span>${esc(last)}</div>` : "")
         : ask ? `<div class="ask"><span class="k">${t.status === "check" ? "내가 할 일" : "질문"}</span>${esc(ask)}</div>` : ""}
       <div class="foot"><span class="own">${ownerLine(t)}</span>${t.updated_at ? `<span class="at">${agoSpan(t.updated_at)} 갱신</span>` : ""}

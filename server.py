@@ -201,6 +201,33 @@ def working_info(session_id: str, updated_at: int) -> tuple[str | None, str | No
     return reply, request, has_transcript, stopped
 
 
+# 클큐에서 Esc(/api/interrupt)를 보낸 시각 — Orca 세션 id → epoch ms. Claude 가 첫 응답을 내기 전에 멈추면 Claude Code 는
+# 보낸 글을 입력줄로 되돌리고 대화 파일에 멈춘 자리를 남기지 않아 stopped_by_user 가 못 잡는다. Orca 도 working 으로 둔다.
+# 그래서 Esc 를 보낸 뒤 Orca 가 새 일(updatedAt)을 알리지 않은 세션은 터미널 화면을 읽어, 입력줄이 보이고 진행 줄이 없으면 멈춘 것으로 본다.
+_interrupted: dict[str, int] = {}
+_idle_cache: dict[str, tuple[float, bool]] = {}
+
+
+def stopped_on_screen(session_id: str, updated_at: int, handle: str | None) -> bool:
+    at = _interrupted.get(session_id)
+    if at is None or not handle:
+        return False
+    if updated_at > at:
+        _interrupted.pop(session_id, None)  # Esc 뒤에 새 요청 등 새 일이 있었다 — Orca 상태를 그대로 믿는다
+        return False
+    now = time.monotonic()
+    cached = _idle_cache.get(session_id)
+    if cached and now - cached[0] < INFO_TTL_S:
+        return cached[1]
+    try:
+        lines = screen_lines(handle)
+        idle = prompt_box(lines) and parse_progress(lines) is None
+    except Exception:  # noqa: BLE001 — 화면을 못 읽으면 Orca 상태를 믿는다
+        idle = False
+    _idle_cache[session_id] = (now, idle)
+    return idle
+
+
 def stopped_by_user(entries: list[dict]) -> bool:
     """Orca 기록(agent read)의 맨 끝이 Esc 로 멈춘 자리인가. Orca 는 그 자리를 system 「Conversation interrupted」로 주고,
     대화 파일 그대로의 「[Request interrupted …」 user 글로 올 수도 있다. 멈춘 뒤 터미널에서 친 슬래시 명령(/effort 등)은
@@ -1596,7 +1623,7 @@ def launch(repo_path: str, prompt: str, images: list[str], title: str = "") -> d
         command = f"cd {shlex.quote(repo_path)} && "
         command += f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} " if home else ""
         command += f"claude -n {shlex.quote(title)}" + (f" -- {shlex.quote(prompt)}" if prompt else "")
-        return orca("terminal", "create", "--worktree", f"path:{repo_path}", "--title", title[:60], "--command", command)
+        return orca("terminal", "create", "--worktree", f"path:{repo_path}", "--command", command)
     args = ["agent", "launch", "--agent", "claude", "--surface", "terminal", "--worktree", f"path:{repo_path}"]
     if prompt:
         args += ["--prompt", prompt]
@@ -1614,10 +1641,8 @@ def resume(session_id: str) -> dict:
         f"cd {shlex.quote(item['cwd'])} && "
         f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} claude --resume {shlex.quote(session_id)}"
     )
-    return orca(
-        "terminal", "create", "--worktree", f"path:{item['projectPath']}",
-        "--title", item["title"][:60], "--command", command,
-    )
+    # --title 은 주지 않는다(fork 와 같은 까닭). 이어 연 세션은 Claude Code 가 대화 파일의 이름으로 터미널 제목을 정한다.
+    return orca("terminal", "create", "--worktree", f"path:{item['projectPath']}", "--command", command)
 
 
 def fork(session_id: str) -> dict:
@@ -1634,11 +1659,11 @@ def fork(session_id: str) -> dict:
     command = (
         f"cd {shlex.quote(cwd)} && "
         f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} claude --resume {shlex.quote(claude_sid)} --fork-session"
+        f" -n {shlex.quote(f'(forked) {title[:RENAME_MAX - 9]}')}"
     )
-    return orca(
-        "terminal", "create", "--worktree", f"path:{ws_path}",
-        "--title", f"(forked) {title[:51]}", "--command", command,
-    )
+    # --title 은 주지 않는다 — 주면 Orca 탭 제목이 그 값에 고정되어 뒤에 /rename 해도 Orca 목록의 제목이 따라오지 않는다.
+    # 이름은 claude -n 으로 주고, Orca 는 Claude Code 가 정한 터미널 제목을 따른다.
+    return orca("terminal", "create", "--worktree", f"path:{ws_path}", "--command", command)
 
 
 # ── 답 칸의 / 명령 목록 ───────────────────────────────────────
@@ -2340,6 +2365,8 @@ def queue() -> dict:
             read_reply, request, has_transcript, stopped = working_info(a.get("orcaSessionId"), a.get("updatedAt") or 0)
             # 도구를 돌리다 Esc 로 멈춘 세션 — Orca 는 working 으로 두지만 Claude Code 는 다음 글을 기다린다(stopped_by_user).
             # Orca 가 남긴 lastAssistantMessage 는 그 도구의 출력이라 답으로 쓰지 않는다.
+            if not stopped and a.get("state") == "working" and not codex:
+                stopped = stopped_on_screen(a.get("orcaSessionId"), a.get("updatedAt") or 0, handle_of.get(a.get("paneKey")))
             if stopped and a.get("state") == "working":
                 a, message = {**a, "state": "done"}, None
                 working[ws] -= 1
@@ -3063,11 +3090,19 @@ class Handler(BaseHTTPRequestHandler):
                 if "\n" in name or "\r" in name or len(name) > RENAME_MAX:
                     return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
                 out = orca("terminal", "send", "--terminal", handle, "--text", f"/rename {name}", "--enter")
+                # 탭 제목을 고정해 둔 터미널(예전 판이 --title 로 연 fork·resume)은 Orca 제목이 /rename 을 따르지 않는다 —
+                # 고정을 풀어(제목 없이 rename) Claude Code 가 정한 터미널 제목을 따르게 한다.
+                try:
+                    orca("terminal", "rename", "--terminal", handle)
+                except Exception as e:  # noqa: BLE001 — 못 풀어도 /rename 은 보냈다
+                    log("rename_unpin_error", **who, error=snip(e))
                 log("rename", **who, name=snip(name), ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/interrupt":
                 # 답 멈추기 — 터미널에 Esc 하나를 보낸다. Claude Code 가 만들던 답을 멈춘다.
                 out = orca("terminal", "send", "--terminal", handle, "--text", KEY_ESC)
+                if body.get("id"):
+                    _interrupted[str(body["id"])] = int(time.time() * 1000)
                 log("interrupt", **who, ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/unqueue":

@@ -968,6 +968,7 @@
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
         <div><span>이어 열기(claude --resume)</span><kbd>⌃</kbd><kbd>R</kbd></div>
         <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
+        <div><span>대기 순서 탭 열기</span><kbd>⌃</kbd><kbd>;</kbd></div>
         <div><span>터미널 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>`</kbd></div>
         <div><span>앞 셸 탭 · 뒤 셸 탭(터미널에 커서가 있을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
@@ -987,7 +988,7 @@
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
     <div class="rhead" role="tablist" aria-label="오른쪽 열 보기">
-      <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서를 봅니다. 터미널에서는 ⌃`, Chat 에서는 ⌃' 로 돌아옵니다. 셸과 Chat 대화는 끝나지 않습니다">대기 순서</button>
+      <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서를 봅니다(⌃;). 터미널에서는 ⌃`, Chat 에서는 ⌃' 로도 돌아옵니다. 셸과 Chat 대화는 끝나지 않습니다">대기 순서</button>
       <button class="hbtn" id="tabTerm" type="button" role="tab" aria-selected="false">터미널</button>
       <button class="hbtn" id="tabChat" type="button" role="tab" aria-selected="false" title="클큐 서버가 띄운 Codex 와 대화합니다(⌃' 로 대기 순서와 오갑니다)">Chat</button>
     </div>
@@ -5667,7 +5668,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃'·⌘N·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc·⌃/)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃'·⌃;·⌘N·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));
@@ -6009,6 +6010,13 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   e.stopPropagation();
   setRightTab(sideOpenNow() ? "list" : "chat");
+}, true);
+// ⌃; — 어느 탭에 있든 대기 순서 탭을 연다(⌃' 왼쪽 자리). 터미널·Chat 에 포커스가 있어도 캡처 단계에서 먼저 받는다.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Semicolon" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setRightTab("list");
 }, true);
 
 // 폭 — 오른쪽 열 왼쪽 가장자리(.grip)를 끌어 바꾸고 브라우저에 기억한다. 두 번 누르면 기본값으로 돌아간다. 세 탭이 같은 폭을 써서 탭을 바꿔도

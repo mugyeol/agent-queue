@@ -400,6 +400,10 @@
   .atts:empty { display: none; }
   .att { position: relative; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
   .att img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* 글 속 이미지 자리(「[Image #n]」)의 번호 — 어느 칩이 어느 자리인지 맞춰 볼 수 있게. */
+  .att .att-n { position: absolute; left: 2px; bottom: 2px; padding: 0 4px; border-radius: 4px; font-size: 10px; line-height: 14px;
+    color: #fff; background: rgba(0, 0, 0, .6); pointer-events: none; }
+  .att .att-n:empty { display: none; }
   .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%;
     background: rgba(0, 0, 0, .6); color: var(--on-accent); font-size: var(--fs-sm); line-height: 18px; padding: 0; cursor: pointer; }
   /* ── 터미널 ── 오른쪽 열의 「터미널」 탭. 테마와 상관없이 어둡게 그린다.
@@ -3392,10 +3396,11 @@ function wireSlash(frontEl, front, ta, submit, keep) {
     const name = c ? c.insert : `/${word}`;
     const note = c?.note ? ` ${c.note}` : "";
     const mark = (kind) => plog("slash_guard", { id: front.id.slice(0, 8), cmd: name, kind });
-    // 이미지는 글보다 먼저 붙여넣으므로(server.py attach_images) 메시지가 / 로 시작하지 않아 명령으로 읽히지 않는다.
+    // 글 속에 자리가 없는 이미지는 글보다 먼저 붙여넣으므로(server.py send_message) 메시지가 / 로 시작하지 않아 명령으로 읽히지 않는다.
+    // 자리가 있는 이미지도 명령의 인자에 섞여 들어가므로 함께 막는다.
     if ((attachments.get(front.id) || []).length) {
       mark("images");
-      return showWarn("block", `${name} 는 이미지와 함께 보내지 않습니다.`, "이미지를 글보다 먼저 붙여넣어 메시지가 / 로 시작하지 않게 되므로 명령으로 읽히지 않습니다. 이미지를 빼고 보내거나 명령만 따로 보내세요.");
+      return showWarn("block", `${name} 는 이미지와 함께 보내지 않습니다.`, "이미지가 명령 앞이나 명령 인자 사이에 붙어 Claude Code 가 명령으로 읽지 못합니다. 이미지를 빼고 보내거나 명령만 따로 보내세요.");
     }
     if (!c) {
       mark("unknown");
@@ -4053,13 +4058,19 @@ function restoreQueued(id, texts, sent) {
   const parts = [];
   const atts = [];
   let lostImages = 0;
+  // 되살린 글들과 지금 입력칸의 글이 같은 이미지 번호를 쓰지 않게, 되살린 이미지에 지금 쓰는 번호 다음부터 새 번호를 단다.
+  const frontNow = document.getElementById("front");
+  const draftNow = frontNow.dataset.id === id ? frontNow.querySelector("textarea")?.value : drafts.get(id);
+  let lastN = nextImageN(attachments.get(id) || [], draftNow) - 1;
   for (const t of texts) {
     const marks = new Set(t.match(IMAGE_MARK) || []).size;
     const q = local.find((x) => !used.has(x) && (msgKey(x.text) ? holdsMsg(t, x.text) : !msgKey(t) && marks > 0 && x.images > 0));
     if (q) {
       used.add(q);
-      if (q.text.trim()) parts.push(q.text.trim());
-      atts.push(...(q.atts || []));
+      const renum = new Map((q.atts || []).filter((a) => a.n).map((a) => [a.n, ++lastN]));
+      const text = q.text.replace(MARK_NUM, (m, d) => (renum.has(+d) ? markOf(renum.get(+d)) : m));
+      if (text.trim()) parts.push(text.trim());
+      atts.push(...(q.atts || []).map((a) => (a.n ? { ...a, n: renum.get(a.n) } : a)));
     } else {
       const clean = t.replace(IMAGE_MARK, "").trim();
       if (clean) parts.push(clean);
@@ -4122,7 +4133,7 @@ function hasOtherInQueue(id) {
 const RENAME_TEXT = /^\/rename(\s|$)/;
 async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) {
   if (pending.has(it.id) || !it.handle) return;
-  const images = kind === "send" ? (attachments.get(it.id) || []).map((a) => a.path) : [];
+  const images = kind === "send" ? (attachments.get(it.id) || []).map((a) => ({ path: a.path, n: a.n })) : [];
   if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
   if (kind === "choose" && (!it.choice?.answerable || !text?.trim())) return;
   if (kind === "permit" && (!it.permission?.answerable || !text?.trim())) return;
@@ -4564,7 +4575,8 @@ function openNewSession(preferPath) {
     } catch (e) {
       picker.fail(`프로젝트 목록을 못 읽음: ${e.message}`);
     }
-    // 첫 요청에 붙일 이미지 — 올린 경로를 모아 두었다가 열 때 같이 보낸다(서버가 첫 요청 끝에 경로를 붙인다).
+    // 첫 요청에 붙일 이미지 — 올린 경로를 모아 두었다가 열 때 같이 보낸다. 입력칸의 커서 자리에 「[Image #n]」을 넣고,
+    // 서버가 그 자리를 이미지 경로로 바꾼다(자리가 없는 이미지는 첫 요청 끝에 붙인다, server.py launch).
     const imgs = [];
     const box = panel.querySelector(".atts");
     function renderImgs() {
@@ -4572,24 +4584,32 @@ function openNewSession(preferPath) {
       for (const [i, a] of imgs.entries()) {
         const chip = document.createElement("span");
         chip.className = "att";
-        chip.title = a.name;
-        chip.innerHTML = '<img alt=""><button type="button" aria-label="첨부 빼기" data-tip="첨부 빼기" title="">×</button>';
+        chip.title = `${markOf(a.n)} — ${a.name}`;
+        chip.innerHTML = '<img alt=""><span class="att-n"></span><button type="button" aria-label="첨부 빼기" data-tip="첨부 빼기 — 글 속 자리도 지웁니다" title="">×</button>';
         chip.querySelector("img").src = a.thumb;
-        chip.querySelector("button").addEventListener("click", () => { imgs.splice(i, 1); renderImgs(); });
+        chip.querySelector(".att-n").textContent = `#${a.n}`;
+        chip.querySelector("button").addEventListener("click", () => { imgs.splice(i, 1); dropMark(ta, a.n); renderImgs(); });
         box.appendChild(chip);
       }
     }
     async function addImgs(files) {
       const list = [...files].filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.type));
-      for (const f of list) {
+      const ns = list.map(() => {
+        const n = nextImageN(imgs, ta.value);
+        ta.focus();
+        insertMark(ta, n);
+        return n;
+      });
+      for (const [i, f] of list.entries()) {
         msg.className = "msg";
         msg.textContent = "이미지 올리는 중…";
         try {
           const data = await readAsDataUrl(f);
           const { path } = await api("/api/upload", { data });
-          imgs.push({ path, thumb: data, name: f.name || "붙여넣은 이미지" });
+          imgs.push({ path, thumb: data, name: f.name || "붙여넣은 이미지", n: ns[i] });
           msg.textContent = "";
         } catch (e) {
+          dropMark(ta, ns[i]);
           msg.className = "msg bad";
           msg.textContent = `이미지를 못 올림: ${e.message}`;
         }
@@ -4621,7 +4641,7 @@ function openNewSession(preferPath) {
       msg.textContent = "여는 중…";
       try {
         const title = titleOfReq(ta.value);
-        const res = await api("/api/launch", { repoPath: repo.path, prompt: ta.value, images: imgs.map((a) => a.path), title });
+        const res = await api("/api/launch", { repoPath: repo.path, prompt: ta.value, images: imgs.map((a) => ({ path: a.path, n: a.n })), title });
         try { localStorage.setItem(LAST_REPO_KEY, repo.path); } catch {}
         plog("launch_clicked", { repo: repo.name, images: imgs.length, titled: !!title });
         closePanel();
@@ -4766,7 +4786,49 @@ function openResume(preferPath) {
 // ── 이미지 첨부 ───────────────────────────────────────────────
 // 붙여넣기·끌어다 놓기·📎 버튼으로 넣은 이미지를 서버에 올려(/api/upload) 경로를 받아 둔다. 보낼 때 그 경로를
 // 같이 보내면 서버가 터미널에 첨부로 넣는다. 세션마다 따로 들고 있고(attachments), 보내면 비운다.
+// 이미지를 넣으면 입력칸의 커서 자리에 「[Image #n]」을 넣고 첨부에 같은 번호(n)를 단다 — Claude Code 처럼 글 속에서
+// 「[Image #1] 참고해서」로 가리킬 수 있다. 서버는 글을 그 자리에서 끊어 붙여넣어 이미지가 글 속 그 자리에 놓이게 한다(server.py send_message).
 const attachments = new Map();
+const markOf = (n) => `[Image #${n}]`;
+const MARK_NUM = /\[Image #(\d+)\]/g;
+// 다음 이미지 번호 — 첨부와 입력칸 글에 있는 번호 중 가장 큰 것 다음. 올리는 중인 이미지는 글에만 자리가 있어 글도 본다.
+function nextImageN(atts, text) {
+  let m = 0;
+  for (const a of atts) m = Math.max(m, a.n || 0);
+  for (const x of (text || "").matchAll(MARK_NUM)) m = Math.max(m, +x[1]);
+  return m + 1;
+}
+// 커서 자리(고른 글이 있으면 그 자리)에 이미지 자리를 넣는다. 앞뒤 글과 붙지 않게 띄어 쓴다.
+function insertMark(ta, n) {
+  const start = ta.selectionStart ?? ta.value.length;
+  const end = ta.selectionEnd ?? start;
+  const before = ta.value.slice(0, start);
+  const after = ta.value.slice(end);
+  const ins = `${before && !/\s$/.test(before) ? " " : ""}${markOf(n)}${after && /^\s/.test(after) ? "" : " "}`;
+  ta.value = before + ins + after;
+  ta.setSelectionRange(before.length + ins.length, before.length + ins.length);
+  ta.dispatchEvent(new Event("input"));
+}
+// 글에서 이미지 자리 하나를 지운다(뒤따르는 띄어쓰기 하나도). 첨부를 빼거나 올리기에 실패했을 때 쓴다.
+const withoutMark = (text, n) => text.replace(`${markOf(n)} `, "").replace(markOf(n), "");
+function dropMark(ta, n) {
+  if (!ta.value.includes(markOf(n))) return;
+  const at = ta.value.indexOf(markOf(n));
+  const cur = ta.selectionStart;
+  const next = withoutMark(ta.value, n);
+  const cut = ta.value.length - next.length;
+  ta.value = next;
+  const c = cur > at ? Math.max(at, cur - cut) : cur;
+  ta.setSelectionRange(c, c);
+  ta.dispatchEvent(new Event("input"));
+}
+// 세션 id 의 입력칸 글에서 이미지 자리를 지운다 — 그 세션 카드가 떠 있으면 입력칸에서, 아니면 저장해 둔 글(drafts)에서.
+function dropMarkOf(id, n) {
+  const frontEl = document.getElementById("front");
+  const ta = frontEl.dataset.id === id ? frontEl.querySelector("textarea") : null;
+  if (ta) dropMark(ta, n);
+  else if (drafts.has(id)) drafts.set(id, withoutMark(drafts.get(id), n));
+}
 function readAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -4778,17 +4840,28 @@ function readAsDataUrl(file) {
 async function addImages(front, files, frontEl) {
   const list = [...files].filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.type));
   if (!list.length) return false;
-  for (const f of list) {
+  // 자리는 올리기 전에 넣는다 — 올리는 동안 글을 더 써도 이미지를 넣은 그 자리에 남는다.
+  const ta = frontEl.querySelector("textarea");
+  const ns = list.map(() => {
+    const n = nextImageN(attachments.get(front.id) || [], ta ? ta.value : drafts.get(front.id));
+    if (ta) {
+      ta.focus();
+      insertMark(ta, n);
+    }
+    return n;
+  });
+  for (const [i, f] of list.entries()) {
     try {
       setStatus("이미지 올리는 중…");
       const data = await readAsDataUrl(f);
       const { path } = await api("/api/upload", { data });
       const arr = attachments.get(front.id) || [];
-      arr.push({ path, thumb: data, name: f.name || "붙여넣은 이미지" });
+      arr.push({ path, thumb: data, name: f.name || "붙여넣은 이미지", n: ns[i] });
       attachments.set(front.id, arr);
       setStatus("");
-      plog("attach", { id: front.id.slice(0, 8), name: f.name || "paste", bytes: f.size });
+      plog("attach", { id: front.id.slice(0, 8), name: f.name || "paste", bytes: f.size, n: ns[i] });
     } catch (e) {
+      dropMarkOf(front.id, ns[i]);
       setStatus(`이미지를 못 올림: ${e.message}`);
     }
   }
@@ -4802,11 +4875,13 @@ function renderAttachments(frontEl, front) {
   for (const [i, a] of (attachments.get(front.id) || []).entries()) {
     const chip = document.createElement("span");
     chip.className = "att";
-    chip.title = a.name;
-    chip.innerHTML = '<img alt=""><button type="button" aria-label="첨부 빼기" data-tip="첨부 빼기" title="">×</button>';
+    chip.title = a.n ? `${markOf(a.n)} — ${a.name}` : a.name;
+    chip.innerHTML = '<img alt=""><span class="att-n"></span><button type="button" aria-label="첨부 빼기" data-tip="첨부 빼기 — 글 속 자리도 지웁니다" title="">×</button>';
     chip.querySelector("img").src = a.thumb;
+    chip.querySelector(".att-n").textContent = a.n ? `#${a.n}` : "";
     chip.querySelector("button").addEventListener("click", () => {
       attachments.get(front.id)?.splice(i, 1);
+      if (a.n) dropMarkOf(front.id, a.n);
       renderAttachments(frontEl, front);
     });
     box.appendChild(chip);

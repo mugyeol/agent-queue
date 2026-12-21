@@ -1637,17 +1637,20 @@ def resumable() -> dict:
     return {"sessions": out, "home": str(home)}
 
 
-def launch(repo_path: str, prompt: str, images: list[str], title: str = "") -> dict:
-    """새 세션을 연다. 이미지는 첫 요청 끝에 파일 경로로 붙인다 — 시작 인자로 받은 글은 첨부로 바뀌지 않으니
-    Claude 가 그 경로를 Read 로 읽는다.
+def launch(repo_path: str, prompt: str, images: list[tuple[str, int | None]], title: str = "") -> dict:
+    """새 세션을 연다. 이미지는 첫 요청에 파일 경로로 넣는다 — 시작 인자로 받은 글은 첨부로 바뀌지 않으니
+    Claude 가 그 경로를 Read 로 읽는다. 입력칸에서 붙인 자리(「[Image #n]」)가 글에 있으면 그 자리를 경로로 바꾸고,
+    자리가 없는 이미지는 첫 요청 끝에 모아 붙인다.
     이름(title)을 주면 orca agent launch 대신 resume 처럼 orca terminal create 로 claude -n <이름> 을 띄운다 — orca agent launch 는
     claude 에 인자를 넘기지 못한다. 설정 폴더는 Orca 가 새 터미널에 쓰는 계정의 것(active_claude_home)이다."""
     if repo_path not in {r["path"] for r in repos()}:
         raise ValueError("Orca 에 등록된 프로젝트가 아닙니다")
-    for p in images:
+    for p, _ in images:
         check_upload(p)
-    if images:
-        prompt = "\n\n".join(x for x in [prompt, "첨부 이미지:\n" + "\n".join(images)] if x)
+    loose, pieces = split_by_marks(prompt, images)
+    prompt = "".join(x if isinstance(x, str) else x[0] for x in pieces)
+    if loose:
+        prompt = "\n\n".join(x for x in [prompt, "첨부 이미지:\n" + "\n".join(loose)] if x)
     if title:
         home = active_claude_home()
         command = f"cd {shlex.quote(repo_path)} && "
@@ -2135,6 +2138,70 @@ def attach_images(handle: str, paths: list[str]) -> None:
         path = check_upload(p)
         orca("terminal", "send", "--terminal", handle, "--text", f"{PASTE_START}{path}{PASTE_END}")
         time.sleep(ATTACH_WAIT_S)
+
+
+# 페이지 입력칸의 이미지 자리 — 이미지를 붙인 커서 자리에 페이지가 넣는다. Claude Code 가 첨부에 붙이는 이름과 모양을 맞췄다.
+IMAGE_MARK = re.compile(r"\[Image #(\d+)\]")
+# 글 조각을 붙여넣은 뒤 다음 붙여넣기(이미지 경로)를 보내기 전에 쉬는 시간 — 두 붙여넣기가 하나로 읽히지 않게 띄운다.
+PASTE_GAP_S = 0.15
+
+
+def parse_images(raw) -> list[tuple[str, int | None]]:
+    """페이지가 보낸 images — 경로 문자열이거나 {path, n}(n 은 입력칸의 이미지 자리 번호)."""
+    out = []
+    for x in (raw or [])[:10]:
+        if isinstance(x, dict):
+            n = x.get("n")
+            out.append((str(x.get("path") or ""), int(n) if isinstance(n, int) else None))
+        else:
+            out.append((str(x), None))
+    return out
+
+
+def split_by_marks(text: str, images: list[tuple[str, int | None]]) -> tuple[list[str], list[str | tuple[str]]]:
+    """글을 이미지 자리에서 끊는다. 돌려주는 값은 (자리가 글에 없는 이미지 경로들, 차례대로 보낼 조각들)이고, 조각은 글(str)이거나
+    그 자리에 붙일 이미지 경로를 담은 (경로,) 다. 같은 번호가 두 번 나오면 첫 자리에만 붙이고 나머지는 글로 둔다."""
+    by_n = {n: p for p, n in images if n is not None}
+    pieces: list[str | tuple[str]] = []
+    placed: set[int] = set()
+    pos = 0
+    for m in IMAGE_MARK.finditer(text):
+        n = int(m.group(1))
+        if n not in by_n or n in placed:
+            continue
+        if m.start() > pos:
+            pieces.append(text[pos:m.start()])
+        pieces.append((by_n[n],))
+        placed.add(n)
+        pos = m.end()
+    if pos < len(text):
+        pieces.append(text[pos:])
+    loose = [p for p, n in images if n is None or n not in placed]
+    return loose, pieces
+
+
+def send_message(handle: str, text: str, images: list[tuple[str, int | None]]) -> dict:
+    """글과 이미지를 한 메시지로 보낸다. 입력칸에서 이미지를 붙인 자리(「[Image #n]」)가 글에 있으면, 그 앞의 글을 붙여넣고 그 자리에서
+    이미지 경로를 붙여넣는다 — Claude Code 가 커서 자리에 [Image #k] 를 넣으므로 글 속 그 자리에 이미지가 놓인다. 자리가 글에 없는
+    이미지는 예전처럼 글보다 먼저 붙인다. 마지막 조각을 Enter 와 함께 보내 메시지를 낸다."""
+    for p, _ in images:
+        check_upload(p)
+    loose, pieces = split_by_marks(text, images)
+    attach_images(handle, loose)
+    tail = ""
+    for piece in pieces:
+        if isinstance(piece, tuple):
+            if tail:
+                # --enter 없이 보낸 글은 터미널에 그대로 쳐지므로 줄바꿈이 Enter 로 읽힌다 — 붙여넣기 표시로 감싸 글로 넣는다.
+                orca("terminal", "send", "--terminal", handle, "--text", f"{PASTE_START}{tail.replace(chr(27), '')}{PASTE_END}")
+                time.sleep(PASTE_GAP_S)
+                tail = ""
+            attach_images(handle, [piece[0]])
+        else:
+            tail += piece
+    if tail.strip():
+        return orca("terminal", "send", "--terminal", handle, "--text", tail, "--enter")
+    return orca("terminal", "send", "--terminal", handle, "--text", KEY_ENTER)
 
 
 # ── 로그 ─────────────────────────────────────────────────────
@@ -3235,7 +3302,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/launch":
                     repo_path = str(body.get("repoPath") or "")
                     prompt = str(body.get("prompt") or "").strip()
-                    images = [str(x) for x in (body.get("images") or [])][:10]
+                    images = parse_images(body.get("images"))
                     title = str(body.get("title") or "").strip()
                     if "\n" in title or "\r" in title or len(title) > RENAME_MAX:
                         return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
@@ -3266,7 +3333,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/send":
                 text = str(body.get("text") or "").strip()
-                images = [str(x) for x in (body.get("images") or [])][:10]
+                images = parse_images(body.get("images"))
                 if not text and not images:
                     return self._json(400, {"error": "빈 답"})
                 # ⌃Enter — 만들던 답을 Esc 로 먼저 멈춘다. 바로 이어 글을 치면 Claude Code 가 Esc 와 첫 글자를 ⌥+글자로
@@ -3274,11 +3341,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("interrupt"):
                     orca("terminal", "send", "--terminal", handle, "--text", KEY_ESC)
                     time.sleep(INTERRUPT_SETTLE_S)
-                attach_images(handle, images)
-                if text:
-                    out = orca("terminal", "send", "--terminal", handle, "--text", text, "--enter")
-                else:
-                    out = orca("terminal", "send", "--terminal", handle, "--text", KEY_ENTER)
+                out = send_message(handle, text, images)
                 log("send", **who, text=snip(text), images=len(images), interrupt=bool(body.get("interrupt")), ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/rename":

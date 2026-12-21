@@ -45,11 +45,11 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column;
     font: var(--fs-lg)/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
-  /* 세 열 — 왼쪽은 워크스페이스 목록(240px 고정), 가운데는 작업대(머리 줄·카드 또는 작업 현황, 920px 까지), 오른쪽은 대기 순서·터미널·Codex.
-     가운데 920px 상한은 답 본문의 한 줄 길이를 지키는 값이다. 창이 넓어 남는 폭은 오른쪽 열이 받아 터미널·Codex 가 넓어진다.
+  /* 세 열 — 왼쪽은 워크스페이스 목록(240px 고정), 가운데는 작업대(머리 줄·카드 또는 작업 현황, 1120px 까지), 오른쪽은 대기 순서·터미널·Codex.
+     가운데 1120px 상한은 답 본문 한 줄이 너무 길어지지 않게 막는 값이다. 창이 넓어 남는 폭은 오른쪽 열이 받아 터미널·Codex 가 넓어진다.
      오른쪽 열의 가장 작은 폭(--rcol-w)은 왼쪽 가장자리(.grip)를 끌어 정한다(setTermWidth). 머리 줄 밑줄은 .page::before 하나로 세 열에 걸쳐 긋는다. */
   .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px; position: relative;
-    grid-template-columns: 240px minmax(0, 920px) minmax(var(--rcol-w, 340px), 1fr); }
+    grid-template-columns: 240px minmax(0, 1120px) minmax(var(--rcol-w, 340px), 1fr); }
   .page::before { content: ""; position: absolute; left: 16px; right: 16px; top: calc(20px + var(--head-h) - 1px); border-top: 1px solid var(--line);
     pointer-events: none; }
   .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }

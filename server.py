@@ -2364,6 +2364,23 @@ def set_task_status(board_id: str, task_id: int, status: str) -> None:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"tb.py 종료 코드 {r.returncode}")
 
 
+def set_task_owner(board_id: str, task_id: int, orca_id: str) -> dict:
+    """작업의 담당을 지금 떠 있는 Claude 세션(Orca 세션 id)으로 바꾼다(작업 현황 상세 창의 「담당 세션 바꾸기」). 담당 세션 id·이름·
+    작업 폴더는 세션 목록을 만들 때 적어 둔 값(_session_fork·_session_place)에서 가져오고, 보드 파일은 tb.py 로 쓴다."""
+    found = _session_fork.get(orca_id)
+    if not found:
+        raise ValueError("그 세션의 Claude 세션 id 를 찾지 못했습니다 — 대화를 한 번 주고받은 세션만 담당으로 고를 수 있습니다")
+    claude_sid, ws_path, name = found
+    cwd = (_session_place.get(orca_id) or (None, ws_path))[1] or ws_path
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    r = subprocess.run([sys.executable, "-I", str(TB_CLI), "update", board_id, str(task_id),
+                        "--owner-session", claude_sid, "--owner-label", name or claude_sid[:8], "--owner-cwd", cwd],
+                       env=env, capture_output=True, text=True, timeout=15)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"tb.py 종료 코드 {r.returncode}")
+    return {"session_id": claude_sid, "label": name, "cwd": cwd}
+
+
 def queue() -> dict:
     agents = orca("agent", "list").get("agents") or []
     terminals = orca("terminal", "list").get("terminals") or []
@@ -3051,6 +3068,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e)})
             log("task_status", board=board_id, task=task_id, status=status)
             return self._json(200, {"ok": True})
+        if self.path == "/api/taskboards/owner":
+            # 작업 현황 상세 창에서 사람이 작업의 담당 세션을 바꾼다 — 세션이 바뀌어(fork·새 세션) 작업과 세션의 연결이 끊겼을 때.
+            board_id, orca_id = str(body.get("board") or ""), str(body.get("session") or "")
+            try:
+                task_id = int(body.get("task"))
+            except (TypeError, ValueError):
+                return self._json(400, {"error": "task"})
+            if not _BOARD_ID.match(board_id) or not _SESSION_ID.match(orca_id):
+                return self._json(400, {"error": "board·session"})
+            try:
+                owner = set_task_owner(board_id, task_id, orca_id)
+            except ValueError as e:
+                return self._json(409, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                log("task_owner_error", board=board_id, task=task_id, error=snip(e))
+                return self._json(500, {"error": str(e)})
+            log("task_owner", board=board_id, task=task_id, session=owner["session_id"][:8], label=owner["label"])
+            return self._json(200, {"ok": True, "owner": owner})
         if self.path == "/api/open":
             return self._open(str(body.get("url") or ""))
         if self.path == "/api/upload":

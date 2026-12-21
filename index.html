@@ -784,6 +784,12 @@
   .ownbox .who { flex: 1; min-width: 200px; }
   .ownbox .who b { display: flex; align-items: center; }
   .ownbox .who small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  /* 담당 세션 바꾸기 — 「담당 세션 바꾸기」를 누르면 담당 칸 아래에 세션 고르기 줄이 열린다(wireReassign). */
+  .reassign { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .reassign[hidden] { display: none; }
+  .reassign select { flex: 1; min-width: 220px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+    color: var(--ink); font: inherit; font-size: 13px; padding: 0 8px; }
+  .reassign .hint { flex-basis: 100%; font-size: 12px; color: var(--muted); }
   /* 카드의 위 띠·테두리에 워크스페이스 색을 입힌다. 배경은 --panel 그대로 둔다. --ws 는 render 가 카드마다 넣는다. */
   .card { border-color: color-mix(in oklab, var(--ws, var(--line)) 35%, var(--line));
     box-shadow: inset 0 4px 0 var(--ws, transparent); }
@@ -5114,12 +5120,58 @@ async function openDetail(bid, tid) {
       <div class="dsec"><h4>맡긴 일</h4><p>${esc(t.request || "")}</p></div>
       ${did.length ? `<div class="dsec"><h4>한 일과 알아낸 것</h4><ul>${did.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}
       ${links.length ? `<div class="dsec"><h4>관련 문서</h4><div class="links">${links.map(linkHtml).join("")}</div></div>` : ""}
-      <div class="dsec"><h4>담당 세션</h4><div class="ownbox"><div class="who"><b>${ownerLine(t)}</b><small>${esc(t.owner?.cwd || "")}</small></div>${ownerButton(t)}</div></div>
+      <div class="dsec"><h4>담당 세션</h4><div class="ownbox"><div class="who"><b>${ownerLine(t)}</b><small>${esc(t.owner?.cwd || "")}</small></div>${ownerButton(t)}<button type="button" class="bgo ghost re-open" title="이 작업을 지금 떠 있는 다른 Claude 세션이 맡게 합니다. 세션을 fork 하거나 새로 열어 작업과 세션의 연결이 끊겼을 때 씁니다">담당 세션 바꾸기</button></div>
+        <div class="reassign" hidden><select aria-label="새 담당 세션"></select><button type="button" class="bgo re-go">바꾸기</button><button type="button" class="bgo ghost re-cancel">그만두기</button>
+        <span class="hint">작업의 담당만 바꿉니다. 결과·문서 링크는 그대로 두고, 앞으로 이 작업은 고른 세션 카드에 칩으로 보이고 그 세션이 갱신합니다.</span></div></div>
       <div class="dsec status-row">${statusButtons(bid, t)}</div>`;
     panel.querySelector(".crumb .x").addEventListener("click", closePanel);
     wireOwnerButtons(panel);
     wireStatusButtons(panel);
+    wireReassign(panel, bid, t);
   }, "dpanel");
+}
+// 담당 세션 바꾸기 — 지금 떠 있는 Claude 세션(대화 기록이 있어 Claude 세션 id 를 아는 것) 가운데 하나를 골라 담당으로 삼는다.
+// 지금 담당과 같은 워크스페이스의 세션을 앞에, 그 안에서는 최근에 움직인 순으로 둔다. 서버가 tb.py 로 보드 파일의 owner 를 바꾼다.
+function wireReassign(panel, bid, t) {
+  const openBtn = panel.querySelector(".re-open");
+  const box = panel.querySelector(".reassign");
+  const sel = box.querySelector("select");
+  const go = box.querySelector(".re-go");
+  const ownWs = ownerWorkspace(t, ownerSession(t));
+  const fill = () => {
+    const list = pool()
+      .filter((it) => it.claudeSessionId && it.agent !== "codex" && it.claudeSessionId !== t.owner?.session_id)
+      .sort((a, b) => (b.workspace === ownWs) - (a.workspace === ownWs) || (b.updatedAt || 0) - (a.updatedAt || 0));
+    sel.innerHTML = list.length
+      ? list.map((it) => `<option value="${esc(it.id)}">${esc(it.workspace)} · ${esc(titleOf(it))}</option>`).join("")
+      : '<option value="">고를 수 있는 세션이 없습니다</option>';
+    go.disabled = !list.length;
+  };
+  openBtn.addEventListener("click", () => {
+    fill();
+    box.hidden = false;
+    openBtn.hidden = true;
+    sel.focus();
+  });
+  box.querySelector(".re-cancel").addEventListener("click", () => {
+    box.hidden = true;
+    openBtn.hidden = false;
+  });
+  go.addEventListener("click", async () => {
+    const it = pool().find((x) => x.id === sel.value);
+    if (!it) { flash("그 세션이 방금 목록에서 빠졌습니다."); fill(); return; }
+    go.disabled = true;
+    try {
+      await api("/api/taskboards/owner", { board: bid, task: Number(t.id), session: it.id });
+      plog("task_owner_clicked", { board: bid, task: String(t.id), to: it.id.slice(0, 8) });
+      flash(`「${t.title}」의 담당을 「${titleOf(it)}」 세션으로 바꿨습니다`);
+      await api("/api/taskboards").then(applyBoards, boardsFailed);
+      void openDetail(bid, t.id);
+    } catch (e) {
+      flash(`담당 세션을 바꾸지 못함: ${e.message}`);
+      go.disabled = false;
+    }
+  });
 }
 // 카드 머리의 작업 칩을 누르면 — 탭은 그대로 두고 그 작업의 상세 창만 띄운다. 답하면서 작업을 참고하려고 여는 창이다.
 function openTask(bid, tid) {

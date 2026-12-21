@@ -12,6 +12,7 @@
   update <board_id> <task_id> [--status S] [--result 줄]... [--reset-result]
          [--user-todo 글] [--link "이름|주소"]... [--commit 해시]...
          [--title T] [--request R] [--depends-on ID]... [--claim] [--force]
+         [--owner-session SID --owner-label L --owner-cwd 폴더]   (담당을 그 세션으로 바꾼다 — 클큐의 「담당 세션 바꾸기」)
   meta   <board_id> [--title T] [--order 줄]...
   list   [board_id] [--mine]
   render <board_id> [--out 경로]
@@ -207,7 +208,9 @@ def cmd_update(a):
         board = load(a.board)
         t = find_task(board, a.task)
         owner_sid = (t.get("owner") or {}).get("session_id")
-        if a.claim:
+        if a.owner_session:
+            t["owner"] = {"session_id": a.owner_session, "label": a.owner_label or a.owner_session, "cwd": a.owner_cwd or ""}
+        elif a.claim:
             t["owner"] = me
         elif owner_sid and me["session_id"] and owner_sid != me["session_id"] and not a.force:
             die(f"{a.board}#{a.task} 의 담당은 다른 세션이다({t['owner'].get('label')}, {owner_sid}). "
@@ -316,6 +319,9 @@ def main():
     p.add_argument("--depends-on", action="append", help="주면 목록을 이 값들로 바꾼다(빈 문자열 하나면 비운다)")
     p.add_argument("--claim", action="store_true", help="담당을 지금 세션으로 옮긴다(사용자가 시켰을 때만)")
     p.add_argument("--force", action="store_true", help="남의 작업을 담당은 그대로 두고 고친다(사용자가 시켰을 때만)")
+    p.add_argument("--owner-session", help="담당을 이 Claude 세션 id 로 바꾼다(클큐의 「담당 세션 바꾸기」가 쓴다)")
+    p.add_argument("--owner-label", help="--owner-session 과 함께 — 담당 세션의 사람이 읽을 이름")
+    p.add_argument("--owner-cwd", help="--owner-session 과 함께 — 담당 세션의 작업 폴더")
     p.set_defaults(fn=cmd_update)
 
     p = sub.add_parser("meta", help="보드 제목·진행 순서를 고친다")

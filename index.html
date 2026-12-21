@@ -187,10 +187,9 @@
   .panel .row2 .attach-btn.hbtn { height: 32px; color: var(--muted); }
   /* 새 세션 창의 첫 요청 칸 — 긴 요청을 붙여 넣어도 한눈에 보이게 기본 칸(86px)보다 크게 연다. */
   .panel textarea.first-req { min-height: 220px; }
-  /* 새 세션 창의 세션 이름 칸 — 비우면 Claude Code 가 첫 요청으로 이름을 짓는다. */
-  .panel input.title-in { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink);
-    padding: 8px 12px; font: inherit; outline: none; }
-  .panel input.title-in:focus { border-color: var(--accent); }
+  /* 새 세션 창 — 첫 요청 칸 아래에 첫 줄로 붙을 세션 이름을 미리 보인다(titleOfReq). */
+  .panel .title-pre { font-size: 12.5px; color: var(--muted); min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .panel .title-pre b { color: var(--ink); font-weight: 700; }
   .panel .row2 .attach-btn.hbtn:hover { color: var(--accent); }
   .panel .row2 .hbtn.alt { height: 32px; }
   .rlist { display: flex; flex-direction: column; gap: 2px; }
@@ -4300,6 +4299,9 @@ function projectPicker(root, { choose, noteOf, none }) {
   };
 }
 document.getElementById("newBtn").addEventListener("click", () => openNewSession(null));
+// 새 세션의 이름 — 첫 요청의 첫 줄(빈 줄은 건너뛴다)을 RENAME_MAX 자까지. 첫 요청은 그 줄을 포함한 글 전체를 그대로 보낸다.
+// 비어 있으면 "" — 이름 없이 빈 세션을 연다(server.py launch).
+const titleOfReq = (text) => (text.split("\n").map((l) => l.trim()).find(Boolean) || "").slice(0, RENAME_MAX);
 function openNewSession(preferPath) {
   openPanel(async (panel) => {
     panel.innerHTML = `
@@ -4307,8 +4309,8 @@ function openNewSession(preferPath) {
       <div class="np"></div>
       <div class="nr" hidden>
         <div class="row2"><b class="rname"></b><span class="path"></span><button type="button" class="hbtn back">프로젝트 바꾸기</button></div>
-        <input class="title-in" maxlength="80" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="세션 이름 — 비우면 Claude 가 첫 요청을 보고 짓습니다">
-        <textarea class="first-req" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="첫 요청 — 비우면 빈 세션을 엽니다"></textarea>
+        <textarea class="first-req" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="첫 요청 — 첫 줄이 세션 이름이 됩니다. 비우면 이름 없는 빈 세션을 엽니다"></textarea>
+        <div class="title-pre"></div>
         <div class="atts"></div>
         <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg nr-msg"></span></div>
         <div class="keys"><span><kbd>⌘</kbd> <kbd>Enter</kbd> 열기</span><span><kbd>⇧</kbd> <kbd>Tab</kbd> 프로젝트 다시 고르기</span><span><kbd>Esc</kbd> 닫기</span></div>
@@ -4321,7 +4323,14 @@ function openNewSession(preferPath) {
       none: "Orca 에 등록된 프로젝트가 없습니다.",
     });
     const ta = panel.querySelector("textarea");
-    const titleIn = panel.querySelector(".title-in");
+    const titlePre = panel.querySelector(".title-pre");
+    const showTitle = () => {
+      const t = titleOfReq(ta.value);
+      titlePre.innerHTML = t ? "세션 이름: <b></b>" : "세션 이름: 첫 줄을 쓰면 그 줄이 이름이 됩니다";
+      if (t) titlePre.querySelector("b").textContent = t;
+    };
+    ta.addEventListener("input", showTitle);
+    showTitle();
     const go = panel.querySelector(".go");
     const msg = panel.querySelector(".nr-msg");
     let last = "";      // 지난번에 연 프로젝트의 경로
@@ -4410,12 +4419,12 @@ function openNewSession(preferPath) {
       msg.className = "msg";
       msg.textContent = "여는 중…";
       try {
-        const title = titleIn.value.trim();
+        const title = titleOfReq(ta.value);
         const res = await api("/api/launch", { repoPath: repo.path, prompt: ta.value, images: imgs.map((a) => a.path), title });
         try { localStorage.setItem(LAST_REPO_KEY, repo.path); } catch {}
         plog("launch_clicked", { repo: repo.name, images: imgs.length, titled: !!title });
         closePanel();
-        addOpening(res, title || ta.value.trim().split("\n")[0].slice(0, 80) || "새 세션", repo.path, repo.name);
+        addOpening(res, title || "새 세션", repo.path, repo.name);
       } catch (e) {
         msg.className = "msg bad";
         msg.textContent = `열지 못함: ${e.message}`;
@@ -4423,13 +4432,6 @@ function openNewSession(preferPath) {
       }
     }
     go.addEventListener("click", submit);
-    // 이름 칸 — Enter 는 첫 요청 칸으로, ⌘Enter 는 연다. Esc 는 창을 닫는다(문서의 Esc 처리).
-    titleIn.addEventListener("keydown", (e) => {
-      if (e.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
-      e.preventDefault();
-      if (e.metaKey || e.ctrlKey) void submit();
-      else ta.focus();
-    });
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
         e.preventDefault();

@@ -5716,8 +5716,16 @@ function sideCwdNow() {
   return cwdAsk || cwdKeep || (side?.threadId && side.cwd ? side.cwd : chatPrefs.cwd || side?.defaultCwd || "");
 }
 // 다음 질문에 쓸 모델 — 고른 모델, 고른 적이 없으면 지금 대화의 모델, 대화가 없으면 Codex 기본 모델.
+// 클큐가 정한 기본 모델 — Codex 가 기본으로 표시한 모델(isDefault) 대신 이 모델을 「(기본)」으로 보이고, 고른 적이 없으면 이 모델로 묻는다.
+// Codex 목록에서 빠지면 Codex 기본 모델로 돌아간다.
+const SIDE_DEFAULT_MODEL = { codex: "gpt-6.2-sol" };
+function sideDefaultModel() {
+  const want = SIDE_DEFAULT_MODEL[chatPrefs.engine];
+  if (!sideModels) return want || "";
+  return sideModels.some((m) => m.id === want) ? want : sideModels.find((m) => m.isDefault)?.id || "";
+}
 function sideModelNow() {
-  return chatPrefs.models[chatPrefs.engine] || side?.model || sideModels?.find((m) => m.isDefault)?.id || "";
+  return chatPrefs.models[chatPrefs.engine] || sideDefaultModel() || side?.model || "";
 }
 // 기준 폴더·모델 후보를 한 번 받는다. 못 받은 쪽은 다음에 탭을 열 때 다시 받는다.
 async function loadSideChoices() {
@@ -5755,7 +5763,7 @@ function fillSideChoices() {
   setTip(sideCwdSel, `기준 폴더 · ${cwd ? prettyPath(cwd) : "불러오는 중"}`,
     "Codex 가 이 폴더에서 파일을 읽고 답합니다. 후보는 새 세션 창과 같은 Orca 프로젝트 목록입니다. 대화 중에 바꾸면 이 대화에서 이어 갈지 새 대화를 열지 고릅니다");
   const model = sideModelNow();
-  const models = (sideModels || []).map((m) => ({ value: m.id, label: m.isDefault ? `${m.name} (기본)` : m.name, title: m.description }));
+  const models = (sideModels || []).map((m) => ({ value: m.id, label: m.id === sideDefaultModel() ? `${m.name} (기본)` : m.name, title: m.description }));
   if (model && !models.some((m) => m.value === model)) models.push({ value: model, label: model, title: "" });
   setOptions(sideModelSel, models, model);
   const picked = sideModels?.find((m) => m.id === model);
@@ -5874,7 +5882,7 @@ async function sideSend() {
   if (!text) return;
   setSideStatus("보내는 중…");
   try {
-    await api("/api/sidechat/send", { text, engine: chatPrefs.engine, cwd: sideCwdNow(), model: chatPrefs.models[chatPrefs.engine] || "", keepThread: !!cwdKeep });
+    await api("/api/sidechat/send", { text, engine: chatPrefs.engine, cwd: sideCwdNow(), model: sideModelNow(), keepThread: !!cwdKeep });
     plog("sidechat_send", { text, keepCwd: cwdKeep });
     cwdKeep = null;
     sideInput.value = "";

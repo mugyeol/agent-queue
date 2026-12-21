@@ -56,9 +56,9 @@
   /* 오른쪽 열 — 대기 순서(.next)·터미널(#term)·Codex(#side) 탭 가운데 하나만 보인다(setRightTab). */
   .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0;
     padding-top: var(--content-top); }
-  /* 목록은 열이 넓어도 340px 까지만 쓰고 오른쪽 끝에 붙는다 — 남는 폭은 왼쪽에 비운다. */
+  /* 목록은 열이 넓어도 340px 까지만 쓰고 가운데 열 쪽(왼쪽)에 붙는다 — 왼쪽 워크스페이스 목록이 가운데 열 쪽(오른쪽)에 붙는 것과 거울처럼 맞춘다. */
   .rcol > .next { flex: 0 1 auto; }
-  .rcol > :is(.next, .flash) { align-self: flex-end; width: 100%; max-width: 340px; }
+  .rcol > :is(.next, .flash) { align-self: flex-start; width: 100%; max-width: 340px; }
   .rcol > .next[hidden] { display: none; }
   @media (max-width: 1240px) {
     .page { grid-template-columns: minmax(0, 1fr) 300px; }
@@ -81,7 +81,7 @@
   header.qh #sendErr { cursor: pointer; }
   .actions { margin-left: auto; display: flex; gap: 6px; flex: none; }
   .hbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
-    background: transparent; color: var(--ink); border-radius: 8px; font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+    background: transparent; color: var(--ink); border-radius: 8px; font: inherit; font-size: var(--fs-md); cursor: pointer; white-space: nowrap; }
   .hbtn:hover { border-color: var(--accent); color: var(--accent); }
   .hbtn.icon { width: 32px; padding: 0; color: var(--muted); justify-content: center; }
   .hbtn.icon svg { width: 18px; height: 18px; }
@@ -109,9 +109,10 @@
     header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
     .actions { margin-left: 0; width: 100%; overflow-x: auto; }
   }
-  /* 오른쪽 열 머리(.rhead) — 대기 순서·터미널·Codex 탭. 머리 줄과 같은 높이다. */
+  /* 오른쪽 열 머리(.rhead) — 대기 순서·터미널·Codex 탭. 머리 줄(header.qh)에서 아래 여백 8px 과 밑줄 1px 을 뺀 높이라,
+     탭 단추가 가운데 머리 줄의 단추와 같은 줄에 선다. 목록처럼 가운데 열 쪽(왼쪽)에 붙인다. */
   .rcol { position: relative; }
-  .rhead { position: absolute; top: 0; right: 0; z-index: 15; height: calc(var(--head-h) - 8px); display: flex; align-items: center; gap: 6px; }
+  .rhead { position: absolute; top: 0; left: 0; z-index: 15; height: calc(var(--head-h) - 9px); display: flex; align-items: center; gap: 6px; }
   /* 사용률이 여기 온 좁은 창에서는 300px 열에 탭 셋과 한 줄로 들어가게 좁힌다 */
   .rhead:has(.usage) { gap: 4px; }
   .rhead:has(.usage) .hbtn { padding: 0 8px; }
@@ -280,7 +281,7 @@
     display: grid; place-items: center; padding: 0; }
   .x:hover { color: var(--st-error); border-color: var(--st-error); }
   /* overflow-anchor: none — 읽던 자리는 keepPlace 가 지킨다. 브라우저의 자리 맞춤과 겹치면 두 번 움직인다. */
-  .body { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 24px; overflow-wrap: anywhere; overflow-anchor: none; }
+  .body { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 24px; overflow-wrap: anywhere; overflow-anchor: none; }
   .body pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto; }
   .body code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: var(--fs-md); }
   .body pre code { padding: 0; background: none; }
@@ -290,7 +291,7 @@
   .req { margin-top: 14px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 6px; }
   .req-label { font-size: var(--fs-sm); font-weight: 700; color: var(--muted); margin-bottom: 4px; }
   .req-body { white-space: pre-wrap; }
-  .reply { position: relative; border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .reply { position: relative; border-top: 1px solid var(--line); padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
   /* 일하는 중인 세션에 보낸 글 — Claude 가 읽을 때까지 입력칸 바로 위에 둔다(fillQueued). */
   .queue-box { display: flex; flex-direction: column; gap: 4px; max-height: 30vh; overflow: auto; }
   .queue-box[hidden] { display: none; }
@@ -671,7 +672,7 @@
   .bpill:hover { border-color: var(--accent); }
   .bpill[aria-pressed="true"] { background: var(--panel); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .bpill .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .bpill .prog { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bpill .bprog { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .bpill .turn { flex: none; font-size: var(--fs-xs); font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 99px; color: var(--ink);
     background: transparent; border: 1px solid var(--line); }
   .bpill.ended { opacity: .6; }
@@ -716,7 +717,7 @@
     border-left: 4px solid var(--sc, var(--line)); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; cursor: pointer; }
   .task:hover { border-color: color-mix(in oklab, var(--sc, var(--accent)) 60%, var(--line)); border-left-color: var(--sc, var(--line)); }
   .task .th { display: flex; gap: 6px; align-items: baseline; }
-  .task .num { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .task .num { font-size: var(--fs-md); font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
   .task .tt { font-weight: 600; font-size: var(--fs-md); line-height: 1.45; min-width: 0; }
   .task .tb { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
   .task .pv { margin-top: 6px; font-size: var(--fs-md); line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -5022,7 +5023,7 @@ function renderBoardPills() {
       const n = turnCountOf(b);
       const ended = endedBoard(b);
       return `<button type="button" class="bpill${ended ? " ended" : ""}" data-id="${esc(b.id)}" aria-pressed="${boardSel === b.id}" title="${esc(b.title)}${ended ? " — 모든 작업이 끝났고 3일 넘게 바뀌지 않은 보드입니다" : ""}">
-        <span class="nm">${esc(b.title)}</span><span class="prog">완료 ${b.counts?.done || 0}/${totalOf(b)}${b.counts?.canceled ? ` · 취소 ${b.counts.canceled}` : ""}</span>${n ? `<span class="turn">내 차례 ${n}</span>` : ""}</button>`;
+        <span class="nm">${esc(b.title)}</span><span class="bprog">완료 ${b.counts?.done || 0}/${totalOf(b)}${b.counts?.canceled ? ` · 취소 ${b.counts.canceled}` : ""}</span>${n ? `<span class="turn">내 차례 ${n}</span>` : ""}</button>`;
     }).join("")
     + (finished ? `<button type="button" class="bhide" id="hideFinished" title="모든 작업이 완료나 취소인 보드 ${finished}개를 이 줄에서 ${hideFinished ? "다시 보이게 합니다" : "숨깁니다. 보드는 지워지지 않습니다"}">완료된 보드 ${finished}개 ${hideFinished ? "보기" : "숨기기"}</button>` : "")
     + (list.length > 1 ? `<button type="button" class="bpill all" data-id="${ALL}" aria-pressed="${boardSel === ALL}" title="모든 보드의 작업을 칸반 하나로 합쳐 봅니다. 다 끝나고 3일 넘게 바뀌지 않은 보드는 빼고, 화면 위 토글로 넣을 수 있습니다"><span class="nm">전체 보드 합쳐 보기</span></button>` : "")

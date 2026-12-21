@@ -48,10 +48,13 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column;
     font: var(--fs-lg)/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
-  /* 세 열 — 왼쪽은 워크스페이스 목록, 가운데는 작업대(머리 줄·카드 또는 작업 현황), 오른쪽 끝은 대기 순서.
-     왼쪽과 오른쪽 열 폭을 같게 두어 작업대가 화면 한가운데 온다. */
-  .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 920px) minmax(280px, 1fr); }
+  /* 세 열 — 왼쪽은 워크스페이스 목록(240px 고정), 가운데는 작업대(머리 줄·카드 또는 작업 현황, 920px 까지), 오른쪽은 대기 순서·터미널·Codex.
+     가운데 920px 상한은 답 본문의 한 줄 길이를 지키는 값이다. 창이 넓어 남는 폭은 오른쪽 열이 받아 터미널·Codex 가 넓어진다.
+     오른쪽 열의 가장 작은 폭(--rcol-w)은 왼쪽 가장자리(.grip)를 끌어 정한다(setTermWidth). 머리 줄 밑줄은 .page::before 하나로 세 열에 걸쳐 긋는다. */
+  .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px; position: relative;
+    grid-template-columns: 240px minmax(0, 920px) minmax(var(--rcol-w, 340px), 1fr); }
+  .page::before { content: ""; position: absolute; left: 16px; right: 16px; top: calc(20px + var(--head-h) - 1px); border-top: 1px solid var(--line);
+    pointer-events: none; }
   .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   /* 보기 — 답변 대기(#viewQueue)과 작업 현황(#viewBoard) 가운데 하나만 보인다(setView). */
   .view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -66,7 +69,7 @@
   .rcol > :is(.next, .flash) { align-self: flex-start; width: 100%; max-width: 340px; }
   .rcol > .next[hidden] { display: none; }
   @media (max-width: 1240px) {
-    .page { grid-template-columns: minmax(0, 1fr) 300px; }
+    .page { grid-template-columns: minmax(0, 1fr) clamp(280px, var(--rcol-w, 300px), 100vw - 532px); }
     .page > .spacer { display: none; }
   }
   @media (max-width: 760px) {
@@ -79,7 +82,7 @@
   }
   /* 머리 한 줄: 이름 · 보기 전환 · (오류 글) · 동작 버튼. 단축키는 버튼 툴팁과 단축키 팝업(#kbdPop)에만 둔다. */
   header.qh { position: relative; display: flex; align-items: center; gap: 12px; height: var(--head-h); flex: none;
-    border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+    padding-bottom: 8px; }
   header.qh .err { color: var(--st-error); font-size: var(--fs-md); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   header.qh .err:empty { display: none; }
   header.qh #sendErr { cursor: pointer; }
@@ -404,15 +407,8 @@
     background: rgba(0, 0, 0, .6); color: #fff; font-size: var(--fs-sm); line-height: 18px; padding: 0; cursor: pointer; }
   /* ── 터미널 ── 오른쪽 열의 「터미널」 탭. 테마와 상관없이 어둡게 그린다.
      열 폭은 어느 탭이든 같다 — 탭을 바꿔도 가운데 카드와 왼쪽 목록이 움직이지 않는다.
-     왼쪽 가장자리(.grip)를 끌어 폭(--term-w)을 정하면(.term-sized) 세 탭에 함께 적용한다. 가운데 카드에 480px, 왼쪽 목록에 180px 은 남긴다. */
-  .page.term-sized { grid-template-columns: minmax(180px, 1fr) minmax(0, 920px) clamp(280px, var(--term-w), 100vw - 732px); }
-  @media (max-width: 1500px) {
-    .page.term-sized { grid-template-columns: minmax(0, 1fr) clamp(280px, var(--term-w), 100vw - 532px); }
-    .page.term-sized > .spacer { display: none; }
-    .page.term-sized .filters { display: flex; }
-  }
+     왼쪽 가장자리(.grip)를 끌어 정한 폭은 .page 의 오른쪽 열 최소 폭(--rcol-w)이 되어 세 탭에 함께 적용한다. 가운데 카드에 560px 은 남긴다(setTermWidth). */
   @media (max-width: 760px) {
-    .page.term-sized { grid-template-columns: minmax(0, 1fr); }
     #term, #side { flex: none; height: 60vh; }
     .rcol > .grip { display: none; }
   }
@@ -631,7 +627,7 @@
   .next .row.opening.late .sub { white-space: normal; flex-wrap: wrap; }
   @media (prefers-reduced-motion: reduce) { .next .row.opening .spin { animation: none; } }
   .next .none { font-size: var(--fs-sm); color: var(--muted); padding: 2px 8px; }
-  /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래(오른쪽 열 폭을 끌어 정했으면 1500px 아래)에선 카드 위 한 줄(.filters).
+  /* 워크스페이스 고르기 — 넓은 화면에선 왼쪽 열의 세로 목록(.wsnav), 1240px 아래에선 카드 위 한 줄(.filters).
      체크한 워크스페이스의 세션을 대기 순서에 넣고(excluded), 이름을 두 번 누르거나 ⌃클릭해 하나를 활성화하면 그 워크스페이스만 보인다(focusWs).
      점·체크 색이 그 워크스페이스의 고유 색(wsColor)이다. */
   .filters { display: none; flex-wrap: wrap; gap: 6px; flex: none; }
@@ -5746,13 +5742,13 @@ document.addEventListener("keydown", (e) => {
   setRightTab(sideOpenNow() ? "list" : "codex");
 }, true);
 
-// 폭 — 왼쪽 가장자리를 끌어 바꾸고 브라우저에 기억한다. 세 탭이 같은 폭을 써서 탭을 바꿔도 카드가 움직이지 않는다.
-// 창에 맞춰 줄이는 것은 CSS(.term-sized 의 clamp)가 한다.
+// 폭 — 왼쪽 가장자리를 끌어 오른쪽 열의 가장 작은 폭(--rcol-w)을 바꾸고 브라우저에 기억한다. 세 탭이 같은 폭을 써서 탭을 바꿔도 카드가
+// 움직이지 않는다. 가운데 카드가 560px 아래로 줄지 않게 묶는다 — 넓은 창은 왼쪽 열 240px·열 사이 40px·바깥 여백 32px, 1240px 아래는 열 사이 20px·여백 32px.
 function setTermWidth(w) {
   const root = document.documentElement.style;
-  document.querySelector(".page").classList.toggle("term-sized", w != null);
-  if (w == null) root.removeProperty("--term-w");
-  else root.setProperty("--term-w", `${w}px`);
+  if (w == null) { root.removeProperty("--rcol-w"); placeUsage(); return; }
+  const max = innerWidth - 560 - (innerWidth > 1240 ? 240 + 40 + 32 : 20 + 32);
+  root.setProperty("--rcol-w", `${Math.max(280, Math.min(w, max))}px`);
   placeUsage();
 }
 {

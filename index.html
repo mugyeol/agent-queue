@@ -969,7 +969,7 @@
         <div><span>이어 열기(claude --resume)</span><kbd>⌃</kbd><kbd>R</kbd></div>
         <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
         <div><span>대기 순서 탭 열기</span><kbd>⌃</kbd><kbd>/</kbd></div>
-        <div><span>터미널 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>`</kbd></div>
+        <div><span>터미널 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>` · ;</kbd></div>
         <div><span>앞 셸 탭 · 뒤 셸 탭(터미널에 커서가 있을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
         <div><span>Chat 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>'</kbd></div>
@@ -5444,7 +5444,7 @@ function termOpenNow() {
 }
 function updateTermTab() {
   const n = [...shells.values()].filter((sh) => sh.alive).length;
-  tabTerm.title = `터미널을 봅니다(⌃\` 로 대기 순서와 오갑니다). 실행 중인 셸 ${n}개`;
+  tabTerm.title = `터미널을 봅니다(⌃\` 나 ⌃; 로 대기 순서와 오갑니다). 실행 중인 셸 ${n}개`;
   document.getElementById("termEmpty").hidden = shells.size > 0;
 }
 function updateTermSize() {
@@ -5642,8 +5642,9 @@ function setRightTab(tab, { fresh = false, focus = true } = {}) {
 // ⌃D·⌘D 도 ⌃` 처럼 터미널 탭을 열고 대기 순서로 돌아간다 — 단축키 안내·README 에는 싣지 않는 손에 익은 키다(⌘D 는 브라우저의 북마크 추가 대신).
 // 터미널에 포커스가 있을 때도 ⌃D 를 셸로 보내지 않는다 — 탭을 바꾸려다 셸에 입력 끝(EOF)이 가서 셸이 끝나지 않게 한다.
 document.addEventListener("keydown", (e) => {
+  // ⌃; 도 ⌃` 와 같다(⌃⇧; 새 셸 포함) — ⌃' 바로 왼쪽 자리라 Chat 탭 단축키와 나란히 누른다.
   const toggleD = e.code === "KeyD" && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey;
-  if (!toggleD && (e.code !== "Backquote" || !e.ctrlKey || e.metaKey || e.altKey)) return;
+  if (!toggleD && ((e.code !== "Backquote" && e.code !== "Semicolon") || !e.ctrlKey || e.metaKey || e.altKey)) return;
   e.preventDefault();
   e.stopPropagation();
   if (!toggleD && e.shiftKey) setRightTab("term", { fresh: termOpenNow() || shells.size === 0 });
@@ -5661,7 +5662,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃'·⌃/·⌘N·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃;·⌃'·⌃/·⌘N·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));

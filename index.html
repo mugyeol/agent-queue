@@ -417,9 +417,9 @@
   .rcol > .grip::after { content: ""; position: absolute; left: 5px; top: 50%; width: 4px; height: 44px; margin-top: -22px;
     border-radius: var(--r-pill); background: var(--line); }
   .rcol > .grip:hover::after, .rcol > .grip.dragging::after { background: var(--accent); }
-  /* 끄는 동안 손잡이 옆에 지금 폭을 보인다(「세션 카드 1020px」). 놓으면 사라진다. */
-  #gripSize { position: fixed; z-index: 30; transform: translate(-50%, -100%); padding: 2px 8px; border-radius: var(--r-sm); pointer-events: none;
-    background: var(--ink); color: var(--bg); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* 끄는 동안 바뀌는 열의 오른쪽 위(머리 줄 밑줄 아래)에 지금 폭을 흐린 숫자로 보인다(Chrome 개발자 도구가 창 크기를 보이듯). 놓으면 사라진다. */
+  #gripSize { position: fixed; z-index: 30; transform: translateX(-100%); pointer-events: none; color: var(--muted); opacity: .8;
+    font: var(--fs-sm)/1 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #gripSize[hidden] { display: none; }
   #term .tbar { flex: none; display: flex; align-items: stretch; height: 36px; padding: 0 8px; background: var(--panel);
     border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0; overflow: hidden;
@@ -5792,14 +5792,15 @@ function setTermWidth(w) {
     const startX = e.clientX;
     const wide = wideLayout();
     const tag = document.getElementById("gripSize") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "gripSize" }));
-    const showSize = (y) => {
-      const g = grip.getBoundingClientRect();
-      tag.textContent = wide ? `세션 카드 ${center.offsetWidth}px` : `오른쪽 열 ${rcol.offsetWidth}px`;
-      tag.style.left = `${g.left + g.width / 2}px`;
-      tag.style.top = `${y - 12}px`;
+    // 폭이 바뀌는 열(넓은 창은 세션 카드, 두 열 창은 오른쪽 열)의 오른쪽 끝, 머리 줄 밑줄과 카드 윗선 사이에 둔다.
+    const showSize = () => {
+      const r = (wide ? center : rcol).getBoundingClientRect();
+      tag.textContent = `${Math.round(r.width)}px`;
+      tag.style.left = `${r.right - 8}px`;
+      tag.style.top = `${r.top + parseInt(getComputedStyle(document.documentElement).getPropertyValue("--head-h"), 10) + 1}px`;
       tag.hidden = false;
     };
-    showSize(e.clientY);
+    showSize();
     const startW = wide ? center.offsetWidth : rcol.offsetWidth;
     let moved = false;
     const move = (ev) => {
@@ -5809,7 +5810,7 @@ function setTermWidth(w) {
       if (wide) setCardWidth(Math.round(startW + ev.clientX - startX));
       else setTermWidth(Math.round(startW + startX - ev.clientX));
       fitActive();
-      showSize(ev.clientY);
+      showSize();
     };
     const up = () => {
       grip.classList.remove("dragging");

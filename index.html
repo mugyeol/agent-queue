@@ -4309,7 +4309,7 @@ function openNewSession(preferPath) {
       <div class="np"></div>
       <div class="nr" hidden>
         <div class="row2"><b class="rname"></b><span class="path"></span><button type="button" class="hbtn back">프로젝트 바꾸기</button></div>
-        <textarea class="first-req" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="첫 요청 — 첫 줄이 세션 이름이 됩니다. 비우면 이름 없는 빈 세션을 엽니다"></textarea>
+        <textarea class="first-req" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="첫 요청을 쓰세요. 첫 줄은 세션 이름으로도 씁니다"></textarea>
         <div class="title-pre"></div>
         <div class="atts"></div>
         <div class="row2"><button class="go" title="열기 (⌘/Ctrl+Enter)">열기</button><label class="attach-btn hbtn" title="첫 요청에 이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">이미지 첨부<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="msg nr-msg"></span></div>
@@ -4326,7 +4326,7 @@ function openNewSession(preferPath) {
     const titlePre = panel.querySelector(".title-pre");
     const showTitle = () => {
       const t = titleOfReq(ta.value);
-      titlePre.innerHTML = t ? "세션 이름: <b></b>" : "세션 이름: 첫 줄을 쓰면 그 줄이 이름이 됩니다";
+      titlePre.innerHTML = t ? "세션 이름: <b></b>" : "아무것도 쓰지 않고 열면 이름 없는 빈 세션을 엽니다";
       if (t) titlePre.querySelector("b").textContent = t;
     };
     ta.addEventListener("input", showTitle);

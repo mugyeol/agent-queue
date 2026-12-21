@@ -222,6 +222,12 @@
     border-radius: var(--r-sm); background: var(--bg); margin-top: 2px; }
   .ritem .rt { font-weight: 600; }
   .ritem .rs { font-size: var(--fs-sm); color: var(--muted); }
+  .ritem[hidden] { display: none; }
+  .ritem mark { background: none; color: var(--accent); }
+  /* 이어 열기 창 — 지난 세션을 제목으로 거르는 입력칸(filterSessions). */
+  .nr .rsearch { height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg);
+    color: var(--ink); font: inherit; outline: 0; }
+  .nr .rsearch:focus { border-color: var(--accent); }
   .card { position: relative; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg);
     display: flex; flex-direction: column; overflow: hidden; }
   .card-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
@@ -4680,7 +4686,8 @@ function openNewSession(preferPath) {
 }
 
 // resume — 프로젝트를 고르면 그 프로젝트의 지난 세션을 최신순으로 보이고, 하나를 골라 이어 연다(서버 /api/resumable · /api/resume).
-// 프로젝트는 지난 세션이 있는 것만, 가장 최근에 쓴 것부터 보인다. 맨 아래 「전체 프로젝트」는 모든 프로젝트의 세션을 한 목록에 보인다.
+// 프로젝트는 지난 세션이 있는 것만, 가장 최근에 쓴 것부터 보인다. 맨 위 「전체 프로젝트」는 모든 프로젝트의 세션을 한 목록에 보인다.
+// 세션 목록 위 입력칸에 글자를 치면 제목에 그 글자가 든 세션만 남는다(filterSessions).
 // 왼쪽 워크스페이스의 resume 단추는 그 워크스페이스의 프로젝트(preferPath)를 고른 것으로 보고 세션 고르기부터 시작한다.
 // 그 프로젝트에 지난 세션이 없으면 프로젝트 고르기부터 시작한다.
 document.getElementById("resumeBtn").addEventListener("click", () => openResume(null));
@@ -4691,14 +4698,16 @@ function openResume(preferPath) {
       <div class="np"></div>
       <div class="nr" hidden>
         <div class="row2"><b class="rname"></b><span class="path"></span><button type="button" class="hbtn back">프로젝트 바꾸기</button></div>
+        <input type="text" class="rsearch" aria-label="세션 제목으로 찾기" placeholder="세션 제목으로 찾기" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" spellcheck="false">
         <div class="msg"></div>
         <div class="rlist"></div>
-        <div class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> 이동</span><span><kbd>Enter</kbd> 이어 열기</span><span><kbd>⇧</kbd> <kbd>Tab</kbd> 프로젝트 다시 고르기</span><span><kbd>Esc</kbd> 닫기</span></div>
+        <div class="keys"><span>글자를 치면 제목으로 거르기</span><span><kbd>↑</kbd> <kbd>↓</kbd> 이동</span><span><kbd>Enter</kbd> 이어 열기(입력칸에서는 맨 위 세션)</span><span><kbd>⇧</kbd> <kbd>Tab</kbd> 프로젝트 다시 고르기</span><span><kbd>Esc</kbd> 닫기</span></div>
       </div>`;
     const pickStep = panel.querySelector(".np");
     const listStep = panel.querySelector(".nr");
     const msg = listStep.querySelector(".msg");
     const list = panel.querySelector(".rlist");
+    const search = listStep.querySelector(".rsearch");
     const picker = projectPicker(pickStep, {
       choose,
       noteOf: (p) => `지난 세션 ${p.sessions.length}개`,
@@ -4711,14 +4720,47 @@ function openResume(preferPath) {
       chosen = p;
       panel.querySelector(".rname").textContent = p.name;
       listStep.querySelector(".path").textContent = prettyPath(p.path);
-      msg.className = "msg";
-      msg.textContent = `지금 열려 있지 않은 세션 ${p.sessions.length}개(최신순) · 고르면 그 프로젝트에 새 터미널을 열고 이어 엽니다`;
+      search.value = "";
       drawList();
+      filterSessions();
       pickStep.hidden = true;
       listStep.hidden = false;
       panel.scrollTop = 0;
-      (list.querySelector(".ritem:not(:disabled)") ?? panel.querySelector(".back")).focus();
+      search.focus();
     }
+    // 제목 거르기 — 대소문자를 가리지 않고, 한글 자판으로 친 글자(「ㅁㅎ두」)는 영문 키(agen)로도 맞춘다.
+    // 맞는 글자는 강조색으로 칠하고, 안 맞는 줄은 숨긴다.
+    function filterSessions() {
+      const raw = search.value.normalize("NFC").trim().toLowerCase();
+      const qs = [...new Set([raw, koToKeys(raw)])].filter(Boolean);
+      let shown = 0;
+      for (const b of list.children) {
+        const title = b.dataset.title;
+        const low = title.toLowerCase();
+        const q = qs.find((x) => low.includes(x));
+        b.hidden = qs.length > 0 && !q;
+        const rt = b.querySelector(".rt");
+        if (q) {
+          const at = low.indexOf(q);
+          const hit = document.createElement("mark");
+          hit.textContent = title.slice(at, at + q.length);
+          rt.replaceChildren(title.slice(0, at), hit, title.slice(at + q.length));
+        } else rt.textContent = title;
+        if (!b.hidden) shown++;
+      }
+      const n = chosen.sessions.length;
+      msg.className = "msg";
+      msg.textContent = !qs.length
+        ? `지금 열려 있지 않은 세션 ${n}개(최신순) · 고르면 그 프로젝트에 새 터미널을 열고 이어 엽니다`
+        : shown ? `제목에 「${search.value.trim()}」이 든 세션 ${shown}개 / ${n}개` : `제목에 「${search.value.trim()}」이 든 세션이 없습니다. 글자를 지우면 전체 목록이 나옵니다.`;
+    }
+    search.addEventListener("input", filterSessions);
+    search.addEventListener("keydown", (e) => {
+      if ((e.code === "Enter" || e.code === "NumpadEnter") && !e.isComposing && !e.repeat && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        list.querySelector(".ritem:not(:disabled):not([hidden])")?.click();
+      }
+    });
     function backToPick() {
       if (opening) return;
       listStep.hidden = true;
@@ -4732,10 +4774,13 @@ function openResume(preferPath) {
         backToPick();
       } else if (e.code === "ArrowDown" || e.code === "ArrowUp") {
         e.preventDefault();
-        const rows = [...list.querySelectorAll(".ritem:not(:disabled)")];
-        const i = rows.indexOf(document.activeElement);
-        const down = e.code === "ArrowDown";
-        rows[i < 0 ? (down ? 0 : rows.length - 1) : (i + (down ? 1 : -1) + rows.length) % rows.length]?.focus();
+        // 입력칸 → 첫 세션 → … → 마지막 세션 → 입력칸 순으로 돈다. 걸러져 숨은 세션은 건너뛴다.
+        const rows = [search, ...list.querySelectorAll(".ritem:not(:disabled):not([hidden])")];
+        const i = Math.max(0, rows.indexOf(document.activeElement));
+        rows[(i + (e.code === "ArrowDown" ? 1 : -1) + rows.length) % rows.length].focus();
+      } else if (document.activeElement !== search && e.key.length === 1 && e.key !== " " && !e.isComposing) {
+        // 세션 줄에 있을 때 글자를 치면 입력칸으로 옮겨 이어 친다.
+        search.focus();
       } else if (e.repeat && (e.code === "Enter" || e.code === "NumpadEnter")) {
         // 프로젝트를 고르며 누르고 있던 Enter 가 첫 세션까지 열지 않게 한다.
         e.preventDefault();
@@ -4747,6 +4792,7 @@ function openResume(preferPath) {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "ritem";
+        b.dataset.title = x.title;
         b.disabled = !x.canResume;
         b.innerHTML = '<span class="chip"></span><span><div class="rt"></div><div class="rs"></div></span>';
         // 프로젝트 이름은 「전체 프로젝트」에서만 줄마다 붙인다.
@@ -4787,7 +4833,7 @@ function openResume(preferPath) {
         projects.get(path).sessions.push(x);
       }
       const rows = [...projects.values()];
-      if (rows.length > 1) rows.push({ name: "전체 프로젝트", path: "", sessions, all: true });
+      if (rows.length > 1) rows.unshift({ name: "전체 프로젝트", path: "", sessions, all: true });
       picker.setList(rows);
       if (preferPath) choose(projects.get(preferPath));
     } catch (e) {

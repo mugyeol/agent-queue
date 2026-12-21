@@ -866,6 +866,22 @@
   .s-in textarea:focus { outline: none; border-color: var(--codex); }
   .s-status { font-size: var(--fs-xs); color: var(--muted); }
   .s-status:empty { display: none; }
+  /* ── 단추 세 단계 ─────────────────────────────────────
+     채운 단추는 한 영역에 하나만 둔다(새 세션·이어 열기 창의 「열기」, 「완료 처리」, 제목 저장, 「새 메시지 ↓」).
+     테두리 단추는 그 밖의 글자 단추 전부다(머리 줄 단추, 담당 세션 열기·이어 열기, 상세 창의 대기·취소 처리, 이전 메시지 더 보기, 새 셸, 초기화).
+     글자만 있는 단추는 줄 속 동작이다(완료된 보드 숨기기, 요약 보기, 백그라운드 n개, 보드 전체 보기) — 각 규칙이 따로 정한다.
+     높이는 28px(기본)과 24px(터미널·Codex 머리 안) 둘이다. 위험 동작(세션 종료·셸 끝내기)은 마우스를 올렸을 때만 --st-error 로 바뀐다. */
+  .panel .go, .bgo, .card-head .t-save, .hbtn, .conv-more { height: 28px; border-radius: var(--r-md); font-weight: 600; }
+  .panel .go, .bgo, .card-head .t-save { padding: 0 12px; font-size: var(--fs-md); }
+  .panel .go, .bgo.done-btn, .card-head .t-save { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
+  .panel .go:hover, .bgo.done-btn:hover, .card-head .t-save:hover { background: color-mix(in oklab, var(--accent) 85%, var(--ink)); }
+  .bgo.ghost, .bgo.cancel-btn, .bgo[data-session], .mcard .bgo[data-session] { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .bgo.ghost:hover, .bgo.cancel-btn:hover, .bgo[data-session]:hover, .mcard .bgo[data-session]:hover { color: var(--accent); border-color: var(--accent); }
+  .hbtn, .conv-more { font-weight: 400; }
+  .conv-more { display: block; padding: 0 12px; }
+  #term .newtab, .s-reset { height: 24px; line-height: 22px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+  #term .newtab:hover { border-style: solid; }
+  .mcard .bgo { height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
 </style>
 </head>
 <body>

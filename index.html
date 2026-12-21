@@ -447,15 +447,14 @@
   #term .empty[hidden] { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
   .attach-btn[hidden] { display: none; }
-  .fork-btn, .docs-btn, .deq, .pause, .sleep { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+  .fork-btn, .docs-btn, .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: var(--r-md); cursor: pointer; }
-  .fork-btn svg, .docs-btn svg, .deq svg, .pause svg, .sleep svg { width: 16px; height: 16px; }
-  /* 카드 머리 단추의 무게 — 자주 누르는 문서함·fork 는 테두리 단추로 앞에 두고, 다음·일시 정지·슬립은 단축키(⌃G·⌃P)가 있어 테두리 없는
+  .fork-btn svg, .docs-btn svg, .deq svg, .pause svg { width: 16px; height: 16px; }
+  /* 카드 머리 단추의 무게 — 자주 누르는 문서함·fork 는 테두리 단추로 앞에 두고, 다음·일시 정지는 단축키(⌃G·⌃P)가 있어 테두리 없는
      아이콘으로 한 단 낮춘다. 이름은 마우스를 올리면 뜬다(data-tip). 세션 종료(.x)는 세로 구분선(.sep) 뒤 맨 오른쪽에 떼어 둔다. */
-  .deq, .pause, .sleep { border-color: transparent; }
-  .sleep[hidden] { display: none; }
+  .deq, .pause { border-color: transparent; }
   .acts .sep { width: 1px; align-self: stretch; margin: 6px 6px 6px 6px; background: var(--line); }
-  .fork-btn:hover, .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on, .sleep:hover { color: var(--accent); border-color: var(--accent); }
+  .fork-btn:hover, .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
   .conv-more { display: block; margin: 8px auto 14px; font: inherit; font-size: var(--fs-sm); padding: 4px 12px; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: var(--r-md); cursor: pointer; }
@@ -1531,7 +1530,6 @@ function render() {
           ${front.agent === "codex" ? "" : `<button type="button" class="fork-btn" data-tip="세션 fork" data-more="이 대화를 그대로 이어받은 새 세션을 같은 워크스페이스의 새 터미널에 엽니다(claude --resume --fork-session). 이 세션은 그대로 남습니다" title="" aria-label="세션 fork">${FORK_ICON}</button>`}
           <button class="deq" data-tip="다음 세션으로 ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="다음 세션으로">${DEQ_ICON}</button>
           <button type="button" class="pause"></button>
-          <button type="button" class="sleep" data-tip="슬립" data-more="며칠 안 볼 세션을 대기 순서 아래 접힌 「슬립」 목록에 넣고 다음 세션을 띄웁니다. 새 답이 와도 세션 카드로 저절로 올라오지 않습니다. 목록 줄이나 세션 카드의 ▶ 로 돌려놓습니다" title="" aria-label="슬립">${SLEEP_ICON}</button>
           <span class="sep" aria-hidden="true"></span>
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
         </div>
@@ -1615,10 +1613,6 @@ function render() {
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
     frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
     frontEl.querySelector(".pause").addEventListener("click", () => togglePause());
-    frontEl.querySelector(".sleep").addEventListener("click", () => {
-      const now = items.find((x) => x.id === front.id) ?? front;
-      if (!sleeping.has(now.id)) sleepSession(now);
-    });
     frontEl.querySelector(".bg-btn").addEventListener("click", () => {
       bgOpenId = bgOpenId === front.id ? null : front.id;
       fillBackground(items.find((x) => x.id === front.id) ?? front);
@@ -3723,7 +3717,6 @@ const FORK_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" st
 const DOCS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 2v3.2h3.3M6.2 8.2h4M6.2 11h4"/></svg>';
 const DEQ_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 3.9v8.2a.6.6 0 00.94.5l6-4.1a.6.6 0 000-1l-6-4.1A.6.6 0 003 3.9z"/><rect x="11" y="3" width="2" height="10" rx="1"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.8" y="3" width="3" height="10" rx="1"/><rect x="9.2" y="3" width="3" height="10" rx="1"/></svg>';
-const SLEEP_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.6 10.3A6 6 0 015.7 2.4a.5.5 0 00-.66-.6A6.5 6.5 0 1014.2 11a.5.5 0 00-.6-.66z"/></svg>';
 const RESUME_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.4v9.2a.6.6 0 00.92.5l7.1-4.6a.6.6 0 000-1L5.92 2.9A.6.6 0 005 3.4z"/></svg>';
 // 카드의 일시 정지 단추 — 정지 여부가 바뀌어도 카드를 다시 그리지 않고 단추만 고친다.
 function fillPause(frontEl, front) {
@@ -3731,9 +3724,6 @@ function fillPause(frontEl, front) {
   const asleep = sleeping.has(front.id);
   const on = asleep || paused.has(front.id);
   const label = asleep ? "슬립 해제" : on ? "일시 정지 해제" : "일시 정지";
-  // 슬립한 세션은 일시 정지 단추가 「슬립 해제」가 되므로 슬립 단추를 숨긴다.
-  const sleepBtn = frontEl.querySelector(".sleep");
-  if (sleepBtn) sleepBtn.hidden = asleep;
   if (!btn || btn.getAttribute("aria-label") === label) return;
   btn.innerHTML = on ? RESUME_ICON : PAUSE_ICON;
   btn.setAttribute("aria-label", label);

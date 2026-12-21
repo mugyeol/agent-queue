@@ -842,7 +842,7 @@
     color: var(--ink); font: inherit; font-size: var(--fs-md); padding: 0 8px; }
   .reassign .hint { flex-basis: 100%; font-size: var(--fs-sm); color: var(--muted); }
   /* ── Chat ── 오른쪽 열의 「Chat」 탭. 지금 엔진은 Codex 라 Codex 색(--codex)을 쓴다.
-     머리는 두 줄이다 — 위 줄에 기준 폴더·모델 고르기, 아래 줄에 상태와 단추(세션 카드 넣기·새 대화). */
+     머리는 한 줄이다 — 폴더·모델 고르기, 상태, 단추(최근 3턴 넣기·새 대화). */
   #side { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line);
     border-radius: var(--r-lg); overflow: hidden; }
   #side[hidden] { display: none; }
@@ -888,7 +888,7 @@
   .s-in { flex: none; padding: 8px; border-top: 1px solid var(--line); }
   .s-in textarea { display: block; width: 100%; resize: none; font: inherit; font-size: var(--fs-md); color: var(--ink); background: var(--bg);
     border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 8px; }
-  /* 글 길이를 따라 커진다(field-sizing) — 「세션 카드 넣기」로 넣은 긴 글도 고치며 볼 수 있게. 열의 40% 를 넘으면 칸 안에서 굴린다. */
+  /* 글 길이를 따라 커진다(field-sizing) — 「최근 3턴 넣기」로 넣은 긴 글도 고치며 볼 수 있게. 열의 40% 를 넘으면 칸 안에서 굴린다. */
   .s-in textarea { field-sizing: content; min-height: calc(2lh + 14px); max-height: 40vh; }
   .s-in textarea:focus { outline: none; border-color: var(--accent); }
   .s-status { font-size: var(--fs-xs); color: var(--muted); }
@@ -1000,7 +1000,7 @@
           <label class="s-pick"><span class="k">폴더</span><select id="sideCwd" aria-label="기준 폴더"></select></label>
           <label class="s-pick"><span class="k">모델</span><select id="sideModel" aria-label="모델"></select></label>
           <span class="s-state" id="sideState"></span>
-          <button class="s-btn quiet" type="button" id="sideCard" aria-label="세션 카드 넣기">세션 카드 넣기</button>
+          <button class="s-btn quiet" type="button" id="sideCard" aria-label="최근 3턴 넣기">최근 3턴 넣기</button>
           <button class="s-btn quiet" type="button" id="sideReset" title="지금 대화를 끝내고 새 대화를 엽니다(Codex 의 /clear). 지난 대화는 Codex 기록에 남습니다">새 대화</button>
         </div>
         <div class="s-row s-ask" id="sideCwdAsk" hidden><span class="q"></span><button class="s-btn keep" type="button" title="지금 대화를 그대로 이어 가고, 다음 질문부터 새 폴더에서 답합니다. 새 폴더의 AGENTS.md 지침은 실리지 않을 수 있습니다">이 대화에서 이어 가기</button><button class="s-btn new" type="button" title="지금 대화를 끝내고 새 폴더에서 새 대화를 엽니다. 새 폴더의 AGENTS.md 지침을 읽고 시작합니다. 지난 대화는 Codex 기록에 남습니다">새 대화 열기</button><button class="s-btn cancel" type="button" title="폴더를 바꾸지 않습니다">취소</button></div>
@@ -5771,11 +5771,12 @@ function fillSideChoices() {
     `${picked?.description ? `${picked.description} ` : ""}바꾸면 다음 질문부터 그 모델이 답하고, 대화는 그대로 이어집니다. 후보는 Codex 가 주는 모델 목록(model/list)입니다`);
 }
 
-// ── 세션 카드 넣기 ──
-// 가운데 세션 카드의 글을 Chat 입력칸에 넣는다. 새로 요약하지 않고 카드에 있는 글(제목·워크스페이스·내 마지막 요청·마지막 답의 shortly
-// 요약, 요약이 없으면 마지막 답 앞부분)을 옮긴다. 보내지는 않는다 — 고쳐서 Enter 로 보낸다.
-const CARD_ANSWER_MAX = 1200;   // 요약이 없을 때 옮기는 마지막 답의 최대 글자 수
-const CARD_REQUEST_MAX = 600;   // 내 마지막 요청의 최대 글자 수
+// ── 최근 3턴 넣기 ──
+// 가운데 세션 카드 대화의 최근 몇 턴을 Chat 입력칸에 넣는다. 한 턴은 내 요청 하나와 그 뒤 Claude 의 마지막 답이다(중간 도구 사이 글은 뺀다).
+// 새로 요약하지 않고 대화의 글을 옮긴다. 보내지는 않는다 — 고쳐서 Enter 로 보낸다.
+const CARD_TURNS = 3;           // 넣는 최근 턴 수
+const CARD_ANSWER_MAX = 1200;   // 턴마다 옮기는 답의 최대 글자 수
+const CARD_REQUEST_MAX = 600;   // 턴마다 옮기는 내 요청의 최대 글자 수
 // 지금 가운데에 보이는 세션 카드 — 「답변 대기」 화면에 카드가 그려져 있을 때만. 목록의 최신 값(요약이 늦게 붙는다)을 쓴다.
 function shownCard() {
   if (view !== "queue" || !frontItem || document.getElementById("front").dataset.id !== frontItem.id) return null;
@@ -5789,19 +5790,37 @@ function clipAtSentence(text, max) {
   const cut = [...head.matchAll(/[.?!。](?=\s)|\n/g)].map((m) => m.index + 1).findLast((i) => i >= max / 2) ?? max;
   return `${head.slice(0, cut).trimEnd()}\n…(뒤 ${t.length - cut}자 생략)`;
 }
+// 카드가 받아 둔 대화(convs)에서 최근 턴을 고른다 — 내 요청(명령 줄·중단 표시는 빼고)마다 턴을 열고, 그 턴 Claude 답 가운데 마지막 글을 답으로 둔다.
+// 대화를 아직 받지 못했으면 목록 값(내 마지막 요청·마지막 답)으로 한 턴을 만든다.
+function recentTurns(it, n) {
+  const turns = [];
+  for (const e of convs.get(it.id)?.raw || []) {
+    const text = (e.text || "").trim();
+    if (e.role === "user" && !e.local && text && !text.startsWith("[Request interrupted")) turns.push({ ask: text, answer: "" });
+    else if (e.role === "assistant" && text && turns.length) turns.at(-1).answer = text;
+  }
+  if (!turns.length && (it.request || it.message)) turns.push({ ask: it.request || "", answer: it.message || "" });
+  return turns.slice(-n);
+}
 function cardContext(it) {
-  const parts = [`[세션 카드] ${titleOf(it)}`, `워크스페이스: ${[it.workspace, it.cwd && prettyPath(it.cwd)].filter(Boolean).join(" · ")}`];
-  const mine = convs.get(it.id)?.raw?.findLast((e) => e.role === "user" && !e.local)?.text || it.request;
-  if (mine) parts.push(`내 마지막 요청:\n${clipAtSentence(mine, CARD_REQUEST_MAX)}`);
-  if (it.summary) parts.push(`마지막 답 요약(shortly):\n${it.summary}`);
-  else if (it.message) parts.push(`마지막 답:\n${clipAtSentence(it.message, CARD_ANSWER_MAX)}`);
+  const turns = recentTurns(it, CARD_TURNS);
+  // 작업 폴더는 그 세션이 일하는 폴더의 절대경로다 — Chat 의 기준 폴더와 상관없이 넣어, Codex 가 어느 폴더 이야기인지 알게 한다.
+  const parts = [`[세션 카드] ${titleOf(it)} — 최근 ${turns.length}턴`];
+  if (it.cwd) parts.push(`작업 폴더: ${it.cwd}`);
+  if (it.workspace) parts.push(`워크스페이스: ${it.workspace}`);
+  turns.forEach((t, i) => {
+    const lines = [`── ${i + 1}턴 ──`];
+    if (t.ask) lines.push(`나:\n${clipAtSentence(t.ask, CARD_REQUEST_MAX)}`);
+    if (t.answer) lines.push(`Claude:\n${clipAtSentence(t.answer, CARD_ANSWER_MAX)}`);
+    parts.push(lines.join("\n"));
+  });
   return parts.join("\n\n");
 }
 function updateSideCardBtn() {
   const it = shownCard();
   sideCardBtn.setAttribute("aria-disabled", String(!it));
-  setTip(sideCardBtn, "세션 카드 넣기", it
-    ? `가운데 세션 카드 「${titleOf(it)}」의 제목·워크스페이스·내 마지막 요청과 마지막 답의 shortly 요약(없으면 마지막 답 앞 ${CARD_ANSWER_MAX}자, 문장 끝에서 자름)을 입력칸에 넣습니다. 새로 요약하지 않고 카드의 글을 옮깁니다. 보내지는 않습니다`
+  setTip(sideCardBtn, `최근 ${CARD_TURNS}턴 넣기`, it
+    ? `가운데 세션 카드 「${titleOf(it)}」 대화의 최근 ${CARD_TURNS}턴(내 요청과 그 턴 Claude 의 마지막 답)을 입력칸에 넣습니다. 요청은 ${CARD_REQUEST_MAX}자, 답은 ${CARD_ANSWER_MAX}자 안에서 문장 끝으로 자릅니다. 새로 요약하지 않고 대화의 글을 옮깁니다. 보내지는 않습니다`
     : view === "queue" ? "가운데에 띄운 세션 카드가 없어 넣을 글이 없습니다"
     : "작업 현황 화면이라 세션 카드가 보이지 않습니다. 「답변 대기」로 돌아가면 넣을 수 있습니다");
 }
@@ -5818,8 +5837,8 @@ sideCardBtn.addEventListener("click", () => {
   sideInput.focus();
   sideInput.setSelectionRange(sideInput.value.length, sideInput.value.length);
   sideInput.scrollTop = sideInput.scrollHeight;
-  setSideStatus("세션 카드의 글을 넣었습니다. 묻고 싶은 것을 덧붙여 Enter 로 보내세요");
-  plog("sidechat_card", { id: it.id.slice(0, 8), chars: block.length, summary: !!it.summary });
+  setSideStatus(`세션 카드 대화의 최근 ${recentTurns(it, CARD_TURNS).length}턴을 넣었습니다. 묻고 싶은 것을 덧붙여 Enter 로 보내세요`);
+  plog("sidechat_card", { id: it.id.slice(0, 8), chars: block.length, turns: recentTurns(it, CARD_TURNS).length });
 });
 
 const SIDE_STATUS_LABEL = { stopped: "꺼짐", starting: "켜는 중", idle: "대기", working: "답하는 중", error: "오류" };

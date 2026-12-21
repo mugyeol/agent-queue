@@ -4843,7 +4843,10 @@ function statusButtons(bid, t) {
     `<button type="button" class="bgo ${cls}" data-sb="${esc(bid)}" data-st="${esc(t.id)}" data-to="${to}" data-title="${esc(t.title)}" title="${title}">${text}</button>`;
   if (t.status === "done") return btn("ghost", "check", "이 작업을 「확인 필요」로 되돌립니다", "완료 취소");
   if (t.status === "canceled") return btn("ghost", "check", "이 작업을 「확인 필요」로 되돌립니다", "취소 되돌리기");
-  return btn("cancel-btn", "canceled", "이 작업을 하지 않기로 하고 취소로 바꿉니다. 담당 세션이 하던 일은 멈추지 않습니다. 잘못 눌렀으면 취소 목록에서 열어 「취소 되돌리기」를 누릅니다", "취소 처리")
+  // 「대기 처리」 — 진행 중·답 필요·확인 필요인 작업을 대기(todo)로 돌린다. 이미 대기 열(todo·wait)이면 두지 않는다.
+  const toTodo = ["todo", "wait"].includes(t.status) ? ""
+    : btn("cancel-btn", "todo", "이 작업을 「대기」 열로 돌립니다(todo). 상태만 바꾸고, 담당 세션이 하던 일은 멈추지 않습니다. 다시 시작하면 담당 세션이 진행 중으로 바꿉니다", "대기 처리");
+  return toTodo + btn("cancel-btn", "canceled", "이 작업을 하지 않기로 하고 취소로 바꿉니다. 담당 세션이 하던 일은 멈추지 않습니다. 잘못 눌렀으면 취소 목록에서 열어 「취소 되돌리기」를 누릅니다", "취소 처리")
     + btn("done-btn", "done", "이 작업을 완료로 바꿉니다. 잘못 눌렀으면 완료 목록에서 열어 「완료 취소」를 누릅니다", "완료 처리");
 }
 function wireStatusButtons(root) {
@@ -4857,6 +4860,7 @@ function wireStatusButtons(root) {
       if (panelOpen()) closePanel();
       flash(status === "done" ? `「${title}」을 완료로 바꿨습니다. 되돌리려면 보드의 완료 목록에서 열어 「완료 취소」를 누릅니다`
         : status === "canceled" ? `「${title}」을 취소로 바꿨습니다. 되돌리려면 보드의 취소 목록에서 열어 「취소 되돌리기」를 누릅니다`
+        : status === "todo" ? `「${title}」을 대기로 돌렸습니다`
         : `「${title}」을 확인 필요로 되돌렸습니다`);
       await api("/api/taskboards").then(applyBoards, boardsFailed);
     } catch (err) {

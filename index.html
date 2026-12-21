@@ -82,6 +82,9 @@
   .hbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
     background: transparent; color: var(--ink); border-radius: 8px; font: inherit; font-size: var(--fs-md); cursor: pointer; white-space: nowrap; }
   .hbtn:hover { border-color: var(--accent); color: var(--accent); }
+  /* 큐 모드 단추 — 켜면 강조색 테두리·글자로 둔다. 켠 동안 Enter 가 보내고 다음 세션으로 넘긴다(queueMode). */
+  .hbtn.qmode { color: var(--muted); }
+  .hbtn.qmode[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
   .hbtn.icon { width: 32px; padding: 0; color: var(--muted); justify-content: center; }
   .hbtn.icon svg { width: 18px; height: 18px; }
   .hbtn.icon[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
@@ -883,6 +886,7 @@
       <span class="err" id="err"></span>
       <span class="err" id="sendErr" title="누르면 지웁니다"></span>
       <div class="actions">
+        <button class="hbtn qmode" id="queueModeBtn" type="button" aria-pressed="false"></button>
         <button class="hbtn" id="newBtn" type="button" title="Orca 프로젝트에서 새 Claude 세션을 엽니다(⌃N·⌘N)">+ 새 세션</button>
         <button class="hbtn" id="resumeBtn" type="button" title="지난 세션을 이어 엽니다(claude --resume, ⌃R)">↺ resume</button>
         <button class="hbtn icon" id="kbdHelp" type="button" aria-expanded="false" aria-controls="kbdPop" aria-label="단축키 보기"
@@ -890,9 +894,10 @@
       </div>
       <div class="kbd-pop" id="kbdPop" hidden role="dialog" aria-label="단축키">
         <div class="kh">답 쓰는 칸</div>
-        <div><span>보내고 이 세션 카드에서 대기</span><kbd>Enter</kbd></div>
+        <div><span id="kbdEnter"></span><kbd>Enter</kbd></div>
         <div><span>만들던 답을 멈추고(Esc) 보낸 뒤 이 세션 카드에서 대기</span><kbd>⌃</kbd><kbd>Enter</kbd></div>
-        <div><span>보내고 다음 세션으로 넘기기(dequeue) — 빈 칸이면 넘기기만</span><kbd>⌘</kbd><kbd>Enter</kbd></div>
+        <div><span id="kbdMetaEnter"></span><kbd>⌘</kbd><kbd>Enter</kbd></div>
+        <div><span>큐 모드 켜고 끄기 — 켜면 Enter 와 ⌘Enter 의 뜻이 바뀝니다</span><kbd>⌃</kbd><kbd>U</kbd></div>
         <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
         <div><span>대기 중인 메시지를 입력칸으로 되돌리기(답은 계속 만듭니다)</span><kbd>Esc</kbd></div>
         <div><span>답 멈추기(답을 만드는 중인 세션, 대기 중인 메시지가 없을 때)</span><kbd>Esc</kbd></div>
@@ -1523,8 +1528,8 @@ function render() {
           : front.state === "waiting" ? (typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다" : ch?.answerable ? "위 선택지를 누르세요" : "터미널에서 답하세요")
           : busy(front) ? workingPlaceholder(front.id)
           : front.fresh ? "첫 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)"
-          : "답을 쓰고 Enter"}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><kbd>⌘Enter</kbd> 보내고 다음 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령</span><span class="status"></span></div>
+          : enterPlaceholder()}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys">${keysHtml()}</span><span class="status"></span></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -1554,12 +1559,14 @@ function render() {
     wireAttachments(frontEl, front, ta);
     // 보내기 — 아래 Enter 와 / 명령 목록의 Enter 가 같이 쓴다. meta 는 ⌘, ctrl 은 ⌃ 를 함께 눌렀는가.
     const submit = (meta, ctrl) => {
-      // 글도 첨부도 없이 ⌘Enter 를 누르면 보낼 것이 없으니 ⌃G 처럼 넘기기만 한다.
-      if (meta && !ta.value.trim() && !(attachments.get(front.id) || []).length) {
+      // 다음 세션으로 넘기는 키 — 평소에는 ⌘Enter, 큐 모드에서는 Enter(⌘Enter 가 남기). ⌃Enter 는 어느 모드든 남는다.
+      const next = !ctrl && (queueMode ? !meta : meta);
+      // 글도 첨부도 없이 넘기는 키를 누르면 보낼 것이 없으니 ⌃G 처럼 넘기기만 한다.
+      if (next && !ta.value.trim() && !(attachments.get(front.id) || []).length) {
         dequeue();
         return;
       }
-      const opts = { stay: !meta, interrupt: ctrl };
+      const opts = { stay: !next, interrupt: ctrl };
       if (front.state === "waiting") {
         if (typeOpt) void act("choose", front, ta.value, typeOpt.n, { stay: opts.stay });
         return;
@@ -1576,7 +1583,8 @@ function render() {
       // / 명령 목록이 떠 있으면(또는 보내기 전 띠가 있으면) ↑↓·Tab·Enter·Esc 를 목록이 먼저 받는다.
       if (slash.onKey(e)) return;
       // Enter 는 보내고 이 카드에서 답을 기다린다. ⌃Enter 는 만들던 답을 Esc 로 멈춘 뒤 보내고 이 카드에 남는다(Claude Code 의
-      // 같은 키와 같다). ⌘Enter 는 보내고 다음 세션으로 넘어간다(dequeue). 수식키를 둘 이상 누르거나 ⌥ 를 누르면 보내지 않는다.
+      // 같은 키와 같다). ⌘Enter 는 보내고 다음 세션으로 넘어간다(dequeue). 큐 모드에서는 Enter 와 ⌘Enter 의 뜻이 서로 바뀐다(submit).
+      // 수식키를 둘 이상 누르거나 ⌥ 를 누르면 보내지 않는다.
       if (e.key === "Enter" && !e.shiftKey && !e.altKey && !(e.ctrlKey && e.metaKey) && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         submit(e.metaKey, e.ctrlKey);
@@ -3703,6 +3711,51 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (view !== "queue" || leaving || !frontItem || frontItem.id !== currentId) return;
   void act("close", frontItem);
+});
+
+// 큐 모드 — 켜면 Enter 가 보내고 다음 세션으로 넘기고(dequeue), ⌘Enter 가 보내고 이 카드에 남는다. 끄면 그 반대다.
+// 머리 줄의 「큐 모드」 단추나 ⌃U 로 바꾸고, 브라우저에 기억한다. ⌃U 는 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+const QUEUE_MODE_KEY = "claude-queue:queue-mode";
+let queueMode = loadJson(QUEUE_MODE_KEY, false) === true;
+function enterPlaceholder() {
+  return queueMode ? "답을 쓰고 Enter — 보내고 다음 세션으로" : "답을 쓰고 Enter";
+}
+function keysHtml() {
+  return queueMode
+    ? "<kbd>⌘Enter</kbd> 보내고 남기 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령"
+    : "<kbd>⌘Enter</kbd> 보내고 다음 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령";
+}
+const queueModeBtn = document.getElementById("queueModeBtn");
+function applyQueueMode() {
+  queueModeBtn.setAttribute("aria-pressed", String(queueMode));
+  queueModeBtn.textContent = queueMode ? "큐 모드 켜짐" : "큐 모드 꺼짐";
+  queueModeBtn.title = queueMode
+    ? "큐 모드가 켜져 있습니다 — Enter 는 보내고 다음 세션으로 넘기고, ⌘Enter 는 보내고 이 카드에 남습니다. 누르거나 ⌃U 로 끕니다"
+    : "큐 모드가 꺼져 있습니다 — Enter 는 보내고 이 카드에 남고, ⌘Enter 는 보내고 다음 세션으로 넘깁니다. 누르거나 ⌃U 로 켭니다";
+  document.getElementById("kbdEnter").textContent = queueMode
+    ? "보내고 다음 세션으로 넘기기(큐 모드) — 빈 칸이면 넘기기만" : "보내고 이 세션 카드에서 대기";
+  document.getElementById("kbdMetaEnter").textContent = queueMode
+    ? "보내고 이 세션 카드에서 대기(큐 모드)" : "보내고 다음 세션으로 넘기기(dequeue) — 빈 칸이면 넘기기만";
+  const front = document.getElementById("front");
+  const keys = front?.querySelector(".hint .keys");
+  if (keys) keys.innerHTML = keysHtml();
+  const ta = front?.querySelector("textarea");
+  if (ta && /^답을 쓰고 Enter/.test(ta.placeholder)) ta.placeholder = enterPlaceholder();
+}
+function toggleQueueMode() {
+  queueMode = !queueMode;
+  saveJson(QUEUE_MODE_KEY, queueMode);
+  plog("queue_mode", { on: queueMode });
+  applyQueueMode();
+  flash(queueMode ? "큐 모드를 켰습니다 — Enter 로 보내면 다음 세션으로 넘어갑니다" : "큐 모드를 껐습니다 — Enter 로 보내면 이 카드에 남습니다");
+}
+queueModeBtn.addEventListener("click", toggleQueueMode);
+applyQueueMode();
+document.addEventListener("keydown", (e) => {
+  // 터미널에 커서가 있으면 셸의 ⌃U(줄 지우기)에 맡긴다.
+  if (e.code !== "KeyU" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen() || termHasFocus()) return;
+  e.preventDefault();
+  toggleQueueMode();
 });
 
 // 단축키 안내 — 머리 줄의 키보드 단추나 ⌃/ 로 열고 닫는다. 바깥을 누르거나 Esc 로도 닫힌다.

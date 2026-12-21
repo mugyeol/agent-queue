@@ -45,7 +45,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column;
     font: var(--fs-lg)/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
-  /* 세 열 — 왼쪽은 워크스페이스 목록(240px 고정), 가운데는 작업대(머리 줄·카드 또는 작업 현황), 오른쪽은 대기 순서·터미널·Codex.
+  /* 세 열 — 왼쪽은 워크스페이스 목록(240px 고정), 가운데는 작업대(머리 줄·카드 또는 작업 현황), 오른쪽은 대기 순서·터미널·Chat.
      가운데 폭(--card-w)은 기본 920px 이고, 오른쪽 열 왼쪽 가장자리(.grip)를 끌어 560–1120px 사이로 바꾼다(setCardWidth). 1120px 상한은
      답 본문 한 줄이 너무 길어지지 않게 막는 값이다. 창이 넓어 남는 폭은 오른쪽 열이 받는다. 머리 줄 밑줄은 .page::before 하나로 세 열에 걸쳐 긋는다. */
   .page { flex: 1; min-height: 0; display: grid; gap: 20px; padding: 20px 16px; position: relative;
@@ -58,7 +58,7 @@
   .view[hidden] { display: none; }
   /* 카드는 본문이 짧아도 화면 아래까지 채운다 — 세션을 바꿔도 답 쓰는 칸이 같은 자리에 있다. 본문이 칸보다 길면 본문만 스크롤한다. */
   #front { flex: 1; min-height: 0; }
-  /* 오른쪽 열 — 대기 순서(.next)·터미널(#term)·Codex(#side) 탭 가운데 하나만 보인다(setRightTab). */
+  /* 오른쪽 열 — 대기 순서(.next)·터미널(#term)·Chat(#side) 탭 가운데 하나만 보인다(setRightTab). */
   .rcol { min-height: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0;
     padding-top: var(--content-top); }
   /* 목록은 열이 넓어도 340px 까지만 쓰고 가운데 열 쪽(왼쪽)에 붙는다 — 왼쪽 워크스페이스 목록이 가운데 열 쪽(오른쪽)에 붙는 것과 거울처럼 맞춘다. */
@@ -118,7 +118,7 @@
     header.qh { flex-wrap: wrap; height: auto; row-gap: 8px; }
     .actions { margin-left: 0; width: 100%; overflow-x: auto; }
   }
-  /* 오른쪽 열 머리(.rhead) — 대기 순서·터미널·Codex 탭. 머리 줄(header.qh)에서 아래 여백 8px 과 밑줄 1px 을 뺀 높이라,
+  /* 오른쪽 열 머리(.rhead) — 대기 순서·터미널·Chat 탭. 머리 줄(header.qh)에서 아래 여백 8px 과 밑줄 1px 을 뺀 높이라,
      탭 단추가 가운데 머리 줄의 단추와 같은 줄에 선다. 목록처럼 가운데 열 쪽(왼쪽)에 붙인다. */
   .rcol { position: relative; }
   .rhead { position: absolute; top: 0; left: 0; z-index: 15; height: calc(var(--head-h) - 9px); display: flex; align-items: center; gap: 6px; }
@@ -841,15 +841,22 @@
   .reassign select { flex: 1; min-width: 220px; height: 32px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg);
     color: var(--ink); font: inherit; font-size: var(--fs-md); padding: 0 8px; }
   .reassign .hint { flex-basis: 100%; font-size: var(--fs-sm); color: var(--muted); }
-  /* ── Codex ── 오른쪽 열의 「Codex」 탭. */
+  /* ── Chat ── 오른쪽 열의 「Chat」 탭. 지금 엔진은 Codex 라 Codex 색(--codex)을 쓴다.
+     머리는 두 줄이다 — 위 줄에 기준 폴더·모델 고르기, 아래 줄에 상태와 단추(세션 카드 넣기·새 대화). */
   #side { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line);
     border-radius: var(--r-lg); box-shadow: inset 0 3px 0 var(--codex); overflow: hidden; }
   #side[hidden] { display: none; }
-  .s-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
-  .s-state { color: var(--muted); font-size: var(--fs-xs); }
-  .s-reset { margin-left: auto; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: var(--fs-xs);
-    border-radius: var(--r-sm); padding: 0 7px; line-height: 20px; cursor: pointer; }
-  .s-reset:hover { border-color: var(--codex); color: var(--codex); }
+  .s-head { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+  .s-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .s-row select { flex: 1 1 0; min-width: 0; height: 24px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg);
+    color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: 0 4px; text-overflow: ellipsis; }
+  .s-row select:focus-visible { outline: none; border-color: var(--codex); }
+  .s-state { color: var(--muted); font-size: var(--fs-xs); margin-right: auto; }
+  .s-btn { border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
+  .s-btn:hover { border-color: var(--codex); color: var(--codex); }
+  /* 지금 띄운 세션 카드가 없으면 흐리게 두되 disabled 는 쓰지 않는다 — 마우스를 올려 이유(툴팁)를 볼 수 있게. */
+  .s-btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+  .s-btn[aria-disabled="true"]:hover { border-color: var(--line); color: var(--muted); }
   .s-msgs { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-md);
     overflow-wrap: anywhere; }
   .s-q { align-self: flex-end; max-width: 88%; background: color-mix(in oklab, var(--accent) 14%, var(--panel)); padding: 6px 10px;
@@ -863,6 +870,8 @@
   .s-in { flex: none; padding: 8px; border-top: 1px solid var(--line); }
   .s-in textarea { display: block; width: 100%; resize: none; font: inherit; font-size: var(--fs-md); color: var(--ink); background: var(--bg);
     border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 8px; }
+  /* 글 길이를 따라 커진다(field-sizing) — 「세션 카드 넣기」로 넣은 긴 글도 고치며 볼 수 있게. 열의 40% 를 넘으면 칸 안에서 굴린다. */
+  .s-in textarea { field-sizing: content; min-height: calc(2lh + 14px); max-height: 40vh; }
   .s-in textarea:focus { outline: none; border-color: var(--codex); }
   .s-status { font-size: var(--fs-xs); color: var(--muted); }
   .s-status:empty { display: none; }
@@ -870,7 +879,7 @@
      채운 단추는 한 영역에 하나만 둔다(새 세션·이어 열기 창의 「열기」, 「완료 처리」, 제목 저장, 「새 메시지 ↓」).
      테두리 단추는 그 밖의 글자 단추 전부다(머리 줄 단추, 담당 세션 열기·이어 열기, 상세 창의 대기·취소 처리, 이전 메시지 더 보기, 새 셸, 초기화).
      글자만 있는 단추는 줄 속 동작이다(완료된 보드 숨기기, 요약 보기, 백그라운드 n개, 보드 전체 보기) — 각 규칙이 따로 정한다.
-     높이는 28px(기본)과 24px(터미널·Codex 머리 안) 둘이다. 위험 동작(세션 종료·셸 끝내기)은 마우스를 올렸을 때만 --st-error 로 바뀐다. */
+     높이는 28px(기본)과 24px(터미널·Chat 머리 안) 둘이다. 위험 동작(세션 종료·셸 끝내기)은 마우스를 올렸을 때만 --st-error 로 바뀐다. */
   .panel .go, .bgo, .card-head .t-save, .hbtn, .conv-more { height: 28px; border-radius: var(--r-md); font-weight: 600; }
   .panel .go, .bgo, .card-head .t-save { padding: 0 12px; font-size: var(--fs-md); }
   .panel .go, .bgo.done-btn, .card-head .t-save { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); }
@@ -879,7 +888,7 @@
   .bgo.ghost:hover, .bgo.cancel-btn:hover, .bgo[data-session]:hover, .mcard .bgo[data-session]:hover { color: var(--accent); border-color: var(--accent); }
   .hbtn, .conv-more { font-weight: 400; }
   .conv-more { display: block; padding: 0 12px; }
-  #term .newtab, .s-reset { height: 24px; line-height: 22px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+  #term .newtab, .s-btn { height: 24px; line-height: 22px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-sm); }
   #term .newtab:hover { border-style: solid; }
   .mcard .bgo { height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
 </style>
@@ -944,7 +953,7 @@
         <div><span>터미널 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>`</kbd></div>
         <div><span>앞 셸 탭 · 뒤 셸 탭(터미널에 커서가 있을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>새 셸</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>`</kbd></div>
-        <div><span>Codex 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>'</kbd></div>
+        <div><span>Chat 탭 열기 · 대기 순서로 돌아가기</span><kbd>⌃</kbd><kbd>'</kbd></div>
         <div><span>이 단축키 안내 열고 닫기</span><kbd>⌃</kbd><kbd>/</kbd></div>
       </div>
     </header>
@@ -960,18 +969,21 @@
   <div class="panel-bg" id="panelBg" hidden><div class="panel" id="panel"></div></div>
   <div class="rcol">
     <div class="rhead" role="tablist" aria-label="오른쪽 열 보기">
-      <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서를 봅니다. 터미널에서는 ⌃`, Codex 에서는 ⌃' 로 돌아옵니다. 셸과 Codex 대화는 끝나지 않습니다">대기 순서</button>
+      <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서를 봅니다. 터미널에서는 ⌃`, Chat 에서는 ⌃' 로 돌아옵니다. 셸과 Chat 대화는 끝나지 않습니다">대기 순서</button>
       <button class="hbtn" id="tabTerm" type="button" role="tab" aria-selected="false">터미널</button>
-      <button class="hbtn" id="tabCodex" type="button" role="tab" aria-selected="false" title="클큐 서버가 띄운 Codex 와 대화합니다(⌃' 로 대기 순서와 오갑니다)">Codex</button>
+      <button class="hbtn" id="tabChat" type="button" role="tab" aria-selected="false" title="클큐 서버가 띄운 Codex 와 대화합니다(⌃' 로 대기 순서와 오갑니다)">Chat</button>
     </div>
     <aside class="next" id="next"></aside>
     <div class="flash" id="flash" role="status"></div>
     <div class="grip" id="termGrip" title="끌어서 오른쪽 열 폭을 바꿉니다. 두 번 누르면 기본 폭으로 돌아갑니다"></div>
-    <section id="side" hidden aria-label="Codex">
-      <div class="s-head" id="sideHead"><span class="s-state" id="sideState"></span><button class="s-reset" type="button" id="sideReset" title="지금 대화를 끝내고 새 대화를 엽니다(Codex 의 /clear). 지난 대화는 Codex 기록에 남습니다">새 대화</button></div>
+    <section id="side" hidden aria-label="Chat">
+      <div class="s-head" id="sideHead">
+        <div class="s-row"><select id="sideCwd" aria-label="기준 폴더"></select><select id="sideModel" aria-label="모델"></select></div>
+        <div class="s-row"><span class="s-state" id="sideState"></span><button class="s-btn" type="button" id="sideCard" aria-label="세션 카드 넣기">세션 카드 넣기</button><button class="s-btn" type="button" id="sideReset" title="지금 대화를 끝내고 새 대화를 엽니다(Codex 의 /clear). 지난 대화는 Codex 기록에 남습니다">새 대화</button></div>
+      </div>
       <div class="s-msgs" id="sideMsgs"></div>
       <!-- 글 칸마다 붙인 writingsuggestions·autocorrect 는 macOS 가 이어질 글을 제안하거나 친 글을 고치지 않게 한다(Safari 18 이상). -->
-      <div class="s-in"><textarea id="sideInput" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" rows="2" placeholder="Codex 에게 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
+      <div class="s-in"><textarea id="sideInput" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" rows="2" placeholder="Chat 에 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
     </section>
     <section id="term" hidden aria-label="터미널">
       <div class="tbar">
@@ -1351,7 +1363,7 @@ document.addEventListener("keydown", (e) => {
 
 // ⌃[ · ⌃] — 대기 순서·일시 정지·(펼쳤을 때) 슬립 목록을 이은 순서에서 앞 줄·뒤 줄로 옮긴다. 끝에서는 반대쪽 끝으로 돈다.
 // 지금 카드가 목록에 없으면 ⌃] 는 첫 줄, ⌃[ 는 마지막 줄을 고른다. 작업 현황 보기에서는 ⌃1–9 처럼 답변 대기 보기로 돌아오기만 한다.
-// ⌃1–9 처럼 캡처 단계에서 받아 Codex 에 포커스가 있어도 먹는다. 터미널에 포커스가 있으면 같은 키가 셸 탭을 옮긴다(아래 터미널 탭 쪽 처리).
+// ⌃1–9 처럼 캡처 단계에서 받아 Chat 탭에 포커스가 있어도 먹는다. 터미널에 포커스가 있으면 같은 키가 셸 탭을 옮긴다(아래 터미널 탭 쪽 처리).
 // 그래서 셸은 ⌃[(Esc 와 같은 글자)를 받지 못한다.
 // 앱 창은 「일반 탭이 아닌 창」으로 가린다 — Safari Dock 앱의 display-mode 는 standalone 이 아니라 minimal-ui 다.
 const browserTab = matchMedia("(display-mode: browser)");
@@ -3839,7 +3851,7 @@ document.addEventListener("keydown", (e) => {
   plog("shortcut_panel", { key: e.code });
   document.getElementById(id).click();
 });
-// ⌘N 도 새 세션 창을 연다. 셸이 쓰지 않는 키라 캡처 단계에서 받아 터미널·Codex 에 포커스가 있어도 먹는다.
+// ⌘N 도 새 세션 창을 연다. 셸이 쓰지 않는 키라 캡처 단계에서 받아 터미널·Chat 탭에 포커스가 있어도 먹는다.
 // 창이 이미 열려 있어도 기본 동작은 막는다 — Chrome 이 새 창을 띄우지 않게 한다.
 // Chrome 앱 창에서만 된다. 일반 탭에서는 Chrome 이 ⌘N 을 페이지에 넘기지 않는다.
 document.addEventListener("keydown", (e) => {
@@ -4289,7 +4301,7 @@ function panelOpen() {
 }
 // 창이 떠 있는 동안 뒤 화면(왼쪽 목록·세션 카드·오른쪽 열)을 inert 로 둔다 — 그 안의 요소는 포커스·클릭·키 입력을 받지 않고
 // .focus() 를 불러도 포커스가 가지 않는다. 그래서 폴링으로 세션 카드를 다시 그리며 답 칸에 포커스를 주는 곳이 여럿이어도
-// 창의 입력칸에서 포커스를 빼앗지 못한다. 닫으면 풀고, 열기 전에 포커스가 있던 곳(터미널·Codex 입력칸 등)으로 돌려준다.
+// 창의 입력칸에서 포커스를 빼앗지 못한다. 닫으면 풀고, 열기 전에 포커스가 있던 곳(터미널·Chat 입력칸 등)으로 돌려준다.
 // 그 요소가 다시 그려져 없어졌으면 세션 카드의 답 칸으로 준다.
 let focusBeforePanel = null;
 function setBackdrop(on) {
@@ -5399,7 +5411,7 @@ const termTabs = document.getElementById("termTabs");
 const termScreens = document.getElementById("termScreens");
 const tabList = document.getElementById("tabList");
 const tabTerm = document.getElementById("tabTerm");
-const tabCodex = document.getElementById("tabCodex");
+const tabChat = document.getElementById("tabChat");
 const shells = new Map();  // 셸 id → { id, cwd, alive, exitCode, el, xterm, fit, tab, pos, outbox, sending }
 let activeShell = null;
 
@@ -5586,13 +5598,13 @@ async function closeShell(sh) {
   updateTermSize();
 }
 
-// 오른쪽 열의 탭 — "list"(대기 순서)·"term"(터미널)·"codex". 고른 탭은 브라우저에 기억한다.
-// fresh: 터미널 탭에서 새 셸을 연다. focus: Codex 글 칸으로 커서를 옮긴다.
+// 오른쪽 열의 탭 — "list"(대기 순서)·"term"(터미널)·"chat". 고른 탭은 브라우저에 기억한다.
+// fresh: 터미널 탭에서 새 셸을 연다. focus: Chat 글 칸으로 커서를 옮긴다.
 function setRightTab(tab, { fresh = false, focus = true } = {}) {
   termEl.hidden = tab !== "term";
-  sideEl.hidden = tab !== "codex";
+  sideEl.hidden = tab !== "chat";
   document.getElementById("next").hidden = tab !== "list";
-  for (const [name, btn] of [["list", tabList], ["term", tabTerm], ["codex", tabCodex]]) btn.setAttribute("aria-selected", String(name === tab));
+  for (const [name, btn] of [["list", tabList], ["term", tabTerm], ["chat", tabChat]]) btn.setAttribute("aria-selected", String(name === tab));
   saveJson(RIGHT_TAB_KEY, tab);
   if (tab === "term") {
     if (fresh || shells.size === 0) void newShell();
@@ -5600,7 +5612,8 @@ function setRightTab(tab, { fresh = false, focus = true } = {}) {
     return;
   }
   termEl.classList.remove("focused");
-  if (tab === "codex") {
+  if (tab === "chat") {
+    void loadSideChoices();
     void sidePoll();
     if (focus) sideInput.focus();
   } else document.querySelector("#front textarea:not(:disabled)")?.focus();
@@ -5634,20 +5647,32 @@ document.addEventListener("keydown", (e) => {
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));
-tabCodex.addEventListener("click", () => setRightTab("codex"));
+tabChat.addEventListener("click", () => setRightTab("chat"));
 document.getElementById("termNew").addEventListener("click", () => void newShell());
 window.addEventListener("resize", fitActive);
 
-// ── Codex 탭 ─────────────────────────────────────────
-// 서버가 띄워 둔 codex app-server 와 대화한다. 대화 내용·상태는 서버가 쥐고(/api/sidechat), 페이지는 읽어 그리기만 한다.
-// 질문은 /api/sidechat/send, 답 멈추기는 /interrupt, 「새 대화」는 /reset.
+// ── Chat 탭 ─────────────────────────────────────────
+// 서버가 띄워 둔 codex app-server 와 대화한다. 엔진은 지금 Codex 하나이고(chatPrefs.engine), 나중에 Claude 를 더한다.
+// 대화 내용·상태는 서버가 쥐고(/api/sidechat), 페이지는 읽어 그리기만 한다. 질문은 /api/sidechat/send, 답 멈추기는 /interrupt, 「새 대화」는 /reset.
+// 머리의 두 고르기로 기준 폴더와 모델을 정하고 브라우저에 기억한다(CHAT_KEY). 질문을 보낼 때 함께 보낸다.
+// - 기준 폴더는 대화를 열 때 정한다. 바꾸면 새 대화를 연다 — 까닭은 server.py 의 사이드챗 머리 설명에 있다.
+// - 모델은 같은 대화에서 다음 질문부터 바뀐다(Codex 의 turn/start 가 받는 model).
 const SIDE_POLL_MS = 2000;      // 쉬는 동안 읽는 주기
 const SIDE_POLL_FAST_MS = 400;  // 답을 만드는 동안 읽는 주기 — 답이 흘러오는 대로 보인다
+const CHAT_KEY = "claude-queue:chat";
 const sideEl = document.getElementById("side");
 const sideInput = document.getElementById("sideInput");
-let side = null;          // 서버가 준 상태 {threadId, status, error, model, entries, partial}
+const sideCwdSel = document.getElementById("sideCwd");
+const sideModelSel = document.getElementById("sideModel");
+const sideCardBtn = document.getElementById("sideCard");
+// 고른 엔진·기준 폴더·엔진마다 고른 모델. 비어 있으면 대화가 쓰는 값(처음에는 홈 폴더와 ~/.codex/config.toml 의 model)을 그대로 쓴다.
+const chatPrefs = { engine: "codex", cwd: "", models: {}, ...loadJson(CHAT_KEY, {}) };
+let side = null;          // 서버가 준 상태 {engine, threadId, status, error, model, cwd, defaultCwd, entries, partial}
 let sideDrawn = "";
 let sideTimer = 0;
+let sideRepos = null;     // 기준 폴더 후보 [{name, path}] — 새 세션 창과 같은 Orca 프로젝트 목록(/api/repos)
+let sideModels = null;    // 모델 후보 [{id, name, description, isDefault}] — Codex 의 model/list(/api/sidechat/models)
+let sideChoicesBusy = false;
 
 function sideOpenNow() {
   return !sideEl.hidden;
@@ -5655,6 +5680,109 @@ function sideOpenNow() {
 function setSideStatus(text) {
   document.getElementById("sideStatus").textContent = text;
 }
+function saveChatPrefs() {
+  saveJson(CHAT_KEY, chatPrefs);
+}
+// 지금 기준 폴더 — 대화가 열려 있으면 그 대화의 폴더(서버가 쥔 값), 아니면 고른 폴더, 고른 적이 없으면 서버 기본(홈 폴더).
+function sideCwdNow() {
+  return side?.threadId && side.cwd ? side.cwd : chatPrefs.cwd || side?.defaultCwd || "";
+}
+// 다음 질문에 쓸 모델 — 고른 모델, 고른 적이 없으면 지금 대화의 모델, 대화가 없으면 Codex 기본 모델.
+function sideModelNow() {
+  return chatPrefs.models[chatPrefs.engine] || side?.model || sideModels?.find((m) => m.isDefault)?.id || "";
+}
+// 기준 폴더·모델 후보를 한 번 받는다. 못 받은 쪽은 다음에 탭을 열 때 다시 받는다.
+async function loadSideChoices() {
+  if (sideChoicesBusy || (sideRepos && sideModels)) return;
+  sideChoicesBusy = true;
+  const [repos, models] = await Promise.allSettled([
+    sideRepos ?? api("/api/repos").then((d) => d.repos),
+    sideModels ?? api("/api/sidechat/models").then((d) => d.models),
+  ]);
+  sideChoicesBusy = false;
+  if (repos.status === "fulfilled") sideRepos = repos.value;
+  if (models.status === "fulfilled") sideModels = models.value;
+  const errs = [repos.status === "rejected" && `폴더 ${repos.reason.message}`, models.status === "rejected" && `모델 ${models.reason.message}`].filter(Boolean);
+  if (errs.length) setSideStatus(`고를 목록을 못 읽음: ${errs.join(" · ")}`);
+  fillSideChoices();
+}
+// 고르기의 항목을 바꾼다 — 항목이 그대로면 다시 만들지 않는다(열어 둔 목록이 닫히지 않게).
+function setOptions(sel, opts, value) {
+  const sig = JSON.stringify(opts);
+  if (sel.dataset.sig !== sig) {
+    sel.dataset.sig = sig;
+    sel.replaceChildren(...opts.map((o) => Object.assign(new Option(o.label, o.value), { title: o.title })));
+  }
+  if (value && sel.value !== value) sel.value = value;
+}
+function fillSideChoices() {
+  const cwd = sideCwdNow();
+  const home = side?.defaultCwd || "";
+  const folders = [...(home ? [{ name: "~ 홈 폴더", path: home }] : []), ...(sideRepos || []).filter((r) => r.path !== home)];
+  if (cwd && !folders.some((r) => r.path === cwd)) folders.push({ name: prettyPath(cwd), path: cwd });
+  setOptions(sideCwdSel, folders.map((r) => ({ value: r.path, label: r.name, title: prettyPath(r.path) })), cwd);
+  setTip(sideCwdSel, `기준 폴더 · ${cwd ? prettyPath(cwd) : "불러오는 중"}`,
+    "Codex 가 이 폴더에서 파일을 읽고 답합니다. 후보는 새 세션 창과 같은 Orca 프로젝트 목록입니다. 바꾸면 지금 대화를 끝내고 새 대화로 시작합니다(지난 대화는 Codex 기록에 남습니다)");
+  const model = sideModelNow();
+  const models = (sideModels || []).map((m) => ({ value: m.id, label: m.isDefault ? `${m.name} (기본)` : m.name, title: m.description }));
+  if (model && !models.some((m) => m.value === model)) models.push({ value: model, label: model, title: "" });
+  setOptions(sideModelSel, models, model);
+  const picked = sideModels?.find((m) => m.id === model);
+  setTip(sideModelSel, `모델 · ${picked?.name || model || "불러오는 중"}`,
+    `${picked?.description ? `${picked.description} ` : ""}바꾸면 다음 질문부터 그 모델이 답하고, 대화는 그대로 이어집니다. 후보는 Codex 가 주는 모델 목록(model/list)입니다`);
+}
+
+// ── 세션 카드 넣기 ──
+// 가운데 세션 카드의 글을 Chat 입력칸에 넣는다. 새로 요약하지 않고 카드에 있는 글(제목·워크스페이스·내 마지막 요청·마지막 답의 shortly
+// 요약, 요약이 없으면 마지막 답 앞부분)을 옮긴다. 보내지는 않는다 — 고쳐서 Enter 로 보낸다.
+const CARD_ANSWER_MAX = 1200;   // 요약이 없을 때 옮기는 마지막 답의 최대 글자 수
+const CARD_REQUEST_MAX = 600;   // 내 마지막 요청의 최대 글자 수
+// 지금 가운데에 보이는 세션 카드 — 「답변 대기」 화면에 카드가 그려져 있을 때만. 목록의 최신 값(요약이 늦게 붙는다)을 쓴다.
+function shownCard() {
+  if (view !== "queue" || !frontItem || document.getElementById("front").dataset.id !== frontItem.id) return null;
+  return items.find((x) => x.id === frontItem.id) ?? frontItem;
+}
+// max 자 안에서 자른다 — 그 안의 마지막 문장 끝(. ? ! 。 뒤 빈칸이나 줄바꿈)에서 끊고, 그런 자리가 뒤쪽 절반에 없으면 max 자에서 끊는다.
+function clipAtSentence(text, max) {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const head = t.slice(0, max);
+  const cut = [...head.matchAll(/[.?!。](?=\s)|\n/g)].map((m) => m.index + 1).findLast((i) => i >= max / 2) ?? max;
+  return `${head.slice(0, cut).trimEnd()}\n…(뒤 ${t.length - cut}자 생략)`;
+}
+function cardContext(it) {
+  const parts = [`[세션 카드] ${titleOf(it)}`, `워크스페이스: ${[it.workspace, it.cwd && prettyPath(it.cwd)].filter(Boolean).join(" · ")}`];
+  const mine = convs.get(it.id)?.raw?.findLast((e) => e.role === "user" && !e.local)?.text || it.request;
+  if (mine) parts.push(`내 마지막 요청:\n${clipAtSentence(mine, CARD_REQUEST_MAX)}`);
+  if (it.summary) parts.push(`마지막 답 요약(shortly):\n${it.summary}`);
+  else if (it.message) parts.push(`마지막 답:\n${clipAtSentence(it.message, CARD_ANSWER_MAX)}`);
+  return parts.join("\n\n");
+}
+function updateSideCardBtn() {
+  const it = shownCard();
+  sideCardBtn.setAttribute("aria-disabled", String(!it));
+  setTip(sideCardBtn, "세션 카드 넣기", it
+    ? `가운데 세션 카드 「${titleOf(it)}」의 제목·워크스페이스·내 마지막 요청과 마지막 답의 shortly 요약(없으면 마지막 답 앞 ${CARD_ANSWER_MAX}자, 문장 끝에서 자름)을 입력칸에 넣습니다. 새로 요약하지 않고 카드의 글을 옮깁니다. 보내지는 않습니다`
+    : view === "queue" ? "가운데에 띄운 세션 카드가 없어 넣을 글이 없습니다"
+    : "작업 현황 화면이라 세션 카드가 보이지 않습니다. 「답변 대기」로 돌아가면 넣을 수 있습니다");
+}
+// 툴팁(문서의 pointerover)보다 먼저 지금 카드로 툴팁 글을 맞춘다.
+sideCardBtn.addEventListener("pointerover", updateSideCardBtn);
+sideCardBtn.addEventListener("focus", updateSideCardBtn);
+sideCardBtn.addEventListener("click", () => {
+  updateSideCardBtn();
+  const it = shownCard();
+  if (!it) return;
+  const block = cardContext(it);
+  const rest = sideInput.value.trim();
+  sideInput.value = rest ? `${block}\n\n${rest}` : `${block}\n\n`;
+  sideInput.focus();
+  sideInput.setSelectionRange(sideInput.value.length, sideInput.value.length);
+  sideInput.scrollTop = sideInput.scrollHeight;
+  setSideStatus("세션 카드의 글을 넣었습니다. 묻고 싶은 것을 덧붙여 Enter 로 보내세요");
+  plog("sidechat_card", { id: it.id.slice(0, 8), chars: block.length, summary: !!it.summary });
+});
+
 const SIDE_STATUS_LABEL = { stopped: "꺼짐", starting: "켜는 중", idle: "대기", working: "답하는 중", error: "오류" };
 async function sidePoll() {
   clearTimeout(sideTimer);
@@ -5673,8 +5801,11 @@ async function sidePoll() {
 function drawSide() {
   const entries = side?.entries || [];
   const working = side?.status === "working";
-  document.getElementById("sideState").textContent = side ? [SIDE_STATUS_LABEL[side.status] || side.status, side.model].filter(Boolean).join(" · ") : "";
-  const stamp = JSON.stringify([side?.threadId, entries.length, entries.at(-1)?.text, side?.partial, working]);
+  document.getElementById("sideState").textContent = side ? SIDE_STATUS_LABEL[side.status] || side.status : "";
+  fillSideChoices();
+  updateSideCardBtn();
+  const cwd = sideCwdNow();
+  const stamp = JSON.stringify([side?.threadId, entries.length, entries.at(-1)?.text, side?.partial, working, cwd]);
   if (stamp === sideDrawn) return;
   sideDrawn = stamp;
   const box = document.getElementById("sideMsgs");
@@ -5692,7 +5823,7 @@ function drawSide() {
     d.innerHTML = DOMPurify.sanitize(marked.parse(text), PURIFY);
     box.appendChild(d);
   };
-  if (!entries.length) note("짧은 질문을 해 보세요.");
+  if (!entries.length) note(`${cwd ? `${prettyPath(cwd)} 에서 읽기만 하며 답합니다. ` : ""}짧은 질문을 해 보세요.`);
   for (const e of entries) {
     if (e.role === "user") {
       const d = document.createElement("div");
@@ -5710,7 +5841,7 @@ async function sideSend() {
   if (!text) return;
   setSideStatus("보내는 중…");
   try {
-    await api("/api/sidechat/send", { text });
+    await api("/api/sidechat/send", { text, engine: chatPrefs.engine, cwd: sideCwdNow(), model: chatPrefs.models[chatPrefs.engine] || "" });
     plog("sidechat_send", { text });
     sideInput.value = "";
     setSideStatus("");
@@ -5732,30 +5863,56 @@ sideInput.addEventListener("keydown", (e) => {
     }
   }
 });
-document.getElementById("sideReset").addEventListener("click", async () => {
+// 새 대화를 연다(서버가 지금 대화를 잊는다). 지난 대화는 Codex 기록에 남는다.
+async function sideReset(done) {
   try {
     await api("/api/sidechat/reset", {});
     plog("sidechat_reset", {});
-    setSideStatus("");
+    setSideStatus(done);
   } catch (e) {
     setSideStatus(`새 대화를 열지 못함: ${e.message}`);
   }
-  void sidePoll();
+  await sidePoll();
   sideInput.focus();
+}
+document.getElementById("sideReset").addEventListener("click", () => void sideReset(""));
+// 기준 폴더를 바꾸면 새 대화로 연다. 대화가 없으면 다음 질문부터 그 폴더에서 연다.
+sideCwdSel.addEventListener("change", () => {
+  const path = sideCwdSel.value;
+  chatPrefs.cwd = path;
+  saveChatPrefs();
+  plog("sidechat_cwd", { cwd: path });
+  if (side?.threadId && side.cwd !== path) {
+    // 새 대화가 열리기 전에 폴링이 와도 고르기를 옛 폴더로 되돌리지 않게, 대화가 없는 것으로 둔다.
+    side = { ...side, threadId: null };
+    void sideReset(`기준 폴더를 ${prettyPath(path)} 로 바꿔 새 대화를 열었습니다. 지난 대화는 Codex 기록에 남습니다`);
+  } else {
+    setSideStatus(`다음 질문부터 ${prettyPath(path)} 에서 답합니다`);
+    drawSide();
+  }
 });
-// Codex 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Codex 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, Codex 에 커서가 있어도 단축키가 먹는다.
+sideModelSel.addEventListener("change", () => {
+  const id = sideModelSel.value;
+  chatPrefs.models[chatPrefs.engine] = id;
+  saveChatPrefs();
+  plog("sidechat_model", { model: id });
+  const name = sideModels?.find((m) => m.id === id)?.name || id;
+  setSideStatus(side?.threadId ? `다음 질문부터 ${name} 가 답합니다. 대화는 그대로 이어집니다` : `${name} 가 답합니다`);
+  drawSide();
+});
+// Chat 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Chat 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B·⌃/)은 넘겨, Chat 에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();
 });
 // ⌃' — Karabiner 가 ⌃H·⌃J·⌃K·⌃L 을 화살표로 바꿔 페이지에 오지 않아, ⌃` 옆 자리인 ⌃' 를 쓴다.
-// Codex 탭을 열고, 열려 있으면 대기 순서로 돌아간다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
-// 캡처 단계에서 받아 터미널·Codex 에 포커스가 있어도 먼저 받는다.
+// Chat 탭을 열고, 열려 있으면 대기 순서로 돌아간다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 캡처 단계에서 받아 터미널·Chat 탭에 포커스가 있어도 먼저 받는다.
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Quote" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   e.stopPropagation();
-  setRightTab(sideOpenNow() ? "list" : "codex");
+  setRightTab(sideOpenNow() ? "list" : "chat");
 }, true);
 
 // 폭 — 오른쪽 열 왼쪽 가장자리(.grip)를 끌어 바꾸고 브라우저에 기억한다. 두 번 누르면 기본값으로 돌아간다. 세 탭이 같은 폭을 써서 탭을 바꿔도
@@ -5882,7 +6039,8 @@ function setReplyHeight(px) {
   });
 }
 
-if (loadJson(RIGHT_TAB_KEY, "list") === "codex") setRightTab("codex", { focus: false });
+// 「Chat」 탭은 예전에 「Codex」 탭이라 "codex" 로 기억했다 — 그 값도 Chat 탭으로 연다.
+if (["chat", "codex"].includes(loadJson(RIGHT_TAB_KEY, "list"))) setRightTab("chat", { focus: false });
 
 // 처음 열 때 — 서버에 남은 셸을 다시 붙이고, 지난번에 터미널 탭을 열어 두었으면 다시 연다.
 (async () => {

@@ -19,7 +19,7 @@ Orca CLI 를 그대로 부른다.
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
 - 터미널 페이지 오른쪽 「터미널」 탭은 이 서버가 pty 로 띄운 셸이다. 출력은 /api/term/stream 으로 새로 생길 때마다 보내고, 키 입력·창 크기는
         /api/term/input·resize 로 받는다(Shell). 키 입력은 로그에 남기지 않는다
-- 사이드챗 오른쪽 열의 Codex 챗. 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
+- 사이드챗 오른쪽 열의 「Chat」 탭. 지금 엔진은 Codex 하나다 — 서버가 codex app-server 하나를 띄워 두고 JSON-RPC 로 대화한다(CodexSide)
 - 대화  카드의 대화는 대화 파일(.jsonl)을 처음 한 번만 다 읽고 그다음부터는 새로 붙은 줄만 읽어 /api/history 로 준다(conv_state)
 - 문서함 답에 file:// 로 링크한 문서 가운데 세션이 시작한 뒤 생긴 것을 대화 파일에서 모아 /api/history 에 함께 준다(session_docs)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
@@ -2598,20 +2598,35 @@ def usage() -> dict:
         return out
 
 
-# ── Codex 사이드챗 ─────────────────────────────────────────
+# ── 사이드챗(페이지의 「Chat」 탭) ─────────────────────────────────
 # 서버가 `codex app-server`(Codex 의 JSON-RPC 서버, 표준 입출력) 하나를 띄워 두고 사이드챗 대화를 맡긴다.
-# 지금 대화 id 는 서버가 쥐고 SIDE_STATE_FILE 에 적어 둔다 — 서버를 다시 켜면 thread/resume 으로 잇는다.
+# 지금 대화 id 와 그 대화의 기준 폴더는 서버가 쥐고 SIDE_STATE_FILE 에 적어 둔다 — 서버를 다시 켜면 thread/resume 으로 잇는다.
 # 대화 내용은 서버 메모리(entries)에 두고, 페이지는 /api/sidechat 으로 읽는다. 프로세스는 처음 쓸 때 띄운다.
-SIDE_CWD = str(Path.home())  # Codex 가 일하는 폴더 — 파일을 찾을 때 여기서 시작한다
+# 엔진은 지금 Codex 하나다(SIDE_ENGINES). Claude 를 더할 때는 엔진마다 이 클래스와 같은 send·snapshot·models 를 가진 것을 두고
+# 페이지가 보내는 engine 으로 고른다.
+# 기준 폴더(cwd)는 대화를 열 때 정한다. Codex 는 turn/start 의 cwd 로 대화 중에도 폴더를 바꿀 수 있지만, 대화를 열 때 그 폴더의
+# 지침 파일(AGENTS.md)을 읽으니(thread/start 응답의 instructionSources) 폴더를 바꾸면 새 대화로 연다.
+# 모델은 turn/start 의 model 로 다음 질문부터 바뀌어(그 뒤 질문에도 이어진다) 같은 대화에서 바꾼다.
+SIDE_CWD = str(Path.home())  # 기준 폴더를 고르지 않았을 때 Codex 가 일하는 폴더 — 파일을 찾을 때 여기서 시작한다
+SIDE_ENGINES = {"codex"}
+SIDE_MODELS_TTL_S = 600  # 모델 목록(model/list)을 다시 묻기까지 — 목록은 Codex 를 올려야 바뀐다
 CODEX_BIN = shutil.which("codex") or "/opt/homebrew/bin/codex"
 SIDE_STATE_FILE = Path.home() / ".cache" / "queueing" / "sidechat.json"
 SIDE_RPC_TIMEOUT_S = 30
 # 묻고 답하는 용도라 읽기만 허락하고, 사람에게 확인을 구하지 않는다(확인 창을 그릴 곳이 없다).
 # developerInstructions 는 Codex 기본 지침과 ~/.codex/AGENTS.md 에 더해 들어간다.
 SIDE_INSTRUCTIONS = "항상 한국어로 답한다. 사용자가 영어로 묻거나 영어 글을 붙여 넣어도 한국어로 답한다. 작업 중간에 알리는 말도 한국어로 쓴다. 코드·명령·고유명사·인용문은 원문 그대로 둔다."
-SIDE_THREAD_OPTS = {
-    "cwd": SIDE_CWD, "approvalPolicy": "never", "sandbox": "read-only", "developerInstructions": SIDE_INSTRUCTIONS,
-}
+SIDE_THREAD_OPTS = {"approvalPolicy": "never", "sandbox": "read-only", "developerInstructions": SIDE_INSTRUCTIONS}
+
+
+def side_cwd(path: str) -> str:
+    """페이지가 고른 기준 폴더 — 있는 폴더의 절대 경로만 받는다. 비면 SIDE_CWD."""
+    if not path:
+        return SIDE_CWD
+    p = Path(path).expanduser()
+    if not p.is_absolute() or not p.is_dir():
+        raise ValueError(f"기준 폴더가 없습니다: {path}")
+    return str(p)
 
 
 class CodexSide:
@@ -2627,7 +2642,9 @@ class CodexSide:
         self.error: str | None = None
         self.entries: list[dict] = []  # [{role: user|assistant, text}]
         self.partial: dict[str, str] = {}  # 만들어지는 중인 답(itemId → 지금까지 온 글)
-        self.model: str | None = None
+        self.model: str | None = None  # 지금 대화가 쓰는 모델(thread/start·resume 응답, 바꾼 뒤에는 고른 모델)
+        self.cwd = SIDE_CWD  # 지금 대화의 기준 폴더
+        self.models_cache: tuple[float, list[dict]] | None = None
 
     # ── 프로세스·JSON-RPC ──
     def _ensure(self) -> None:
@@ -2650,18 +2667,19 @@ class CodexSide:
             threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
         self._call("initialize", {"clientInfo": {"name": "claude-queue", "version": "1"}})
         self._write({"jsonrpc": "2.0", "method": "initialized"})
-        saved = None
+        saved: dict = {}
         try:
-            saved = json.loads(SIDE_STATE_FILE.read_text()).get("threadId")
+            saved = json.loads(SIDE_STATE_FILE.read_text())
         except (OSError, ValueError):
             pass
         with self.lock:
             self.status = "idle"
-        if saved:
+        if saved.get("threadId"):
             try:
-                self._resume(saved)
+                # 기준 폴더를 적기 전의 파일에는 cwd 가 없다 — 그때 대화는 SIDE_CWD 에서 열렸다.
+                self._resume(saved["threadId"], saved.get("cwd") or SIDE_CWD)
             except Exception as e:  # noqa: BLE001 — 지난 대화를 못 이으면 새 대화로 시작한다
-                log("sidechat_resume_error", thread=saved, error=snip(e))
+                log("sidechat_resume_error", thread=saved["threadId"], error=snip(e))
                 self._forget()
 
     def _write(self, msg: dict) -> None:
@@ -2733,17 +2751,18 @@ class CodexSide:
     # ── 대화 ──
     def _remember(self) -> None:
         SIDE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SIDE_STATE_FILE.write_text(json.dumps({"threadId": self.thread_id}))
+        SIDE_STATE_FILE.write_text(json.dumps({"threadId": self.thread_id, "cwd": self.cwd}))
 
     def _forget(self) -> None:
+        # 기준 폴더(cwd)는 남긴다 — 새 대화는 페이지가 보낸 폴더나 지금 폴더에서 연다.
         with self.lock:
             self.thread_id, self.turn_id, self.entries, self.partial, self.error = None, None, [], {}, None
             if self.status == "working":
                 self.status = "idle"
         SIDE_STATE_FILE.unlink(missing_ok=True)
 
-    def _resume(self, thread_id: str) -> None:
-        out = self._call("thread/resume", {"threadId": thread_id, **SIDE_THREAD_OPTS})
+    def _resume(self, thread_id: str, cwd: str) -> None:
+        out = self._call("thread/resume", {"threadId": thread_id, "cwd": cwd, **SIDE_THREAD_OPTS})
         thread = out.get("thread") or {}
         entries = []
         for turn in thread.get("turns") or []:
@@ -2756,35 +2775,70 @@ class CodexSide:
                     entries.append({"role": "assistant", "text": item["text"]})
         with self.lock:
             self.thread_id, self.entries, self.model = thread.get("id") or thread_id, entries, out.get("model")
+            self.cwd = out.get("cwd") or cwd
 
     def snapshot(self) -> dict:
         self._ensure()
         with self.lock:
             return {
-                "threadId": self.thread_id, "status": self.status, "error": self.error, "model": self.model,
-                "entries": list(self.entries), "partial": "\n\n".join(t for t in self.partial.values() if t),
+                "engine": "codex", "threadId": self.thread_id, "status": self.status, "error": self.error, "model": self.model,
+                "cwd": self.cwd, "defaultCwd": SIDE_CWD, "entries": list(self.entries), "partial": "\n\n".join(t for t in self.partial.values() if t),
             }
 
-    def send(self, text: str) -> None:
+    def models(self) -> list[dict]:
+        """고를 수 있는 모델 — Codex 의 model/list(기본 고르기 목록, 숨긴 모델은 빼고)를 그대로 옮긴다."""
+        if self.models_cache and time.monotonic() - self.models_cache[0] < SIDE_MODELS_TTL_S:
+            return self.models_cache[1]
+        self._ensure()
+        rows, cursor = [], None
+        for _ in range(10):
+            out = self._call("model/list", {"cursor": cursor} if cursor else {})
+            rows += out.get("data") or []
+            cursor = out.get("nextCursor")
+            if not cursor:
+                break
+        models = [
+            {"id": m.get("model") or m.get("id"), "name": m.get("displayName") or m.get("model"),
+             "description": m.get("description") or "", "isDefault": bool(m.get("isDefault"))}
+            for m in rows if (m.get("model") or m.get("id")) and not m.get("hidden")
+        ]
+        self.models_cache = (time.monotonic(), models)
+        return models
+
+    def send(self, text: str, cwd: str = "", model: str = "") -> None:
+        """질문을 보낸다. cwd — 페이지가 고른 기준 폴더(빈 값이면 지금 대화의 폴더, 대화가 없으면 SIDE_CWD).
+        model — 페이지가 고른 모델(빈 값이면 지금 대화의 모델). 지금 대화와 다르면 이번 질문부터 그 모델로 답한다."""
+        want_cwd = side_cwd(cwd) if cwd else None
         self._ensure()
         with self.lock:
             if self.status == "working":
                 raise ValueError("답을 만드는 중입니다 — 끝난 뒤 보내거나 Esc 로 멈추세요")
+        # 페이지는 폴더를 바꿀 때 새 대화를 연다(/reset). 다른 창에서 고른 폴더가 늦게 오면 여기서 새 대화로 연다.
+        if self.thread_id and want_cwd and want_cwd != self.cwd:
+            log("sidechat_cwd_changed", old=self.cwd, new=want_cwd)
+            self._forget()
         if not self.thread_id:
-            out = self._call("thread/start", SIDE_THREAD_OPTS)
+            start_cwd = want_cwd or self.cwd or SIDE_CWD
+            out = self._call("thread/start", {**SIDE_THREAD_OPTS, "cwd": start_cwd, **({"model": model} if model else {})})
             with self.lock:
                 self.thread_id, self.model = (out.get("thread") or {}).get("id"), out.get("model")
+                self.cwd = out.get("cwd") or start_cwd
             self._remember()
+        turn = {"threadId": self.thread_id, "input": [{"type": "text", "text": text}]}
+        if model and model != self.model:
+            turn["model"] = model
         with self.lock:
             self.entries.append({"role": "user", "text": text})
             self.status, self.error = "working", None
         try:
-            out = self._call("turn/start", {"threadId": self.thread_id, "input": [{"type": "text", "text": text}]})
+            out = self._call("turn/start", turn)
         except Exception:
             with self.lock:
                 self.status = "idle"
             raise
         with self.lock:
+            if "model" in turn:
+                self.model = model
             # turn/started 가 먼저 와서 끝났을 수도 있다 — 아직 working 일 때만 turn id 를 채운다.
             if self.status == "working":
                 self.turn_id = self.turn_id or (out.get("turn") or {}).get("id")
@@ -3027,13 +3081,15 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 log(f"{self.path.removeprefix('/api/')}_error", error=snip(e))
                 return self._json(502, {"error": str(e)})
-        if self.path == "/api/sidechat":
+        if self.path in ("/api/sidechat", "/api/sidechat/models"):
             if not self._authed():
                 return self._json(403, {"error": "token"})
             try:
+                if self.path == "/api/sidechat/models":
+                    return self._json(200, {"engine": "codex", "models": side_chat.models()})
                 return self._json(200, side_chat.snapshot())
             except Exception as e:  # noqa: BLE001 — codex 가 없거나 app-server 가 뜨지 않음
-                log("sidechat_error", error=snip(e))
+                log("sidechat_error", path=self.path, error=snip(e))
                 return self._json(502, {"error": f"Codex 를 띄우지 못함: {e}"})
         if self.path == "/api/usage":
             if not self._authed():
@@ -3139,8 +3195,12 @@ class Handler(BaseHTTPRequestHandler):
                     text = str(body.get("text") or "").strip()
                     if not text:
                         return self._json(400, {"error": "빈 질문"})
-                    side_chat.send(text)
-                    log("sidechat_send", text=snip(text))
+                    engine = str(body.get("engine") or "codex")
+                    if engine not in SIDE_ENGINES:
+                        return self._json(400, {"error": f"아직 쓸 수 없는 엔진입니다: {engine}"})
+                    cwd, model = str(body.get("cwd") or ""), str(body.get("model") or "")
+                    side_chat.send(text, cwd, model)
+                    log("sidechat_send", text=snip(text), cwd=cwd, model=model)
                 elif action == "interrupt":
                     side_chat.interrupt()
                     log("sidechat_interrupt")

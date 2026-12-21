@@ -1752,6 +1752,10 @@ _pin_seen: dict[str, tuple] = {}  # handle → 처음 본 (상태, 마지막 답
 # 폴더 이름을 제목으로 준다. 그동안(UNPIN_HOLD_S) 제목이 폴더 이름이면 붙였던 이름을 대신 보인다(queue).
 _unpinned: dict[str, tuple[str, float]] = {}
 UNPIN_HOLD_S = 20
+# 답이 끝나면 칠 이름 — handle → 이름. 일하는 중이거나 창이 떠 있을 때 /rename 을 치면 진행 중인 턴에 메시지로, 창에 답으로 들어갈 수
+# 있어 미뤄 둔다. 그동안 Orca 탭 제목을 그 이름으로 붙여 두고(orca terminal rename --title), done 이 되면 queue 가 /rename 을 치고 뗀다.
+# 서버를 다시 켜면 이 목록이 비어 미뤄 둔 이름은 사라진다 — 붙인 탭 제목만 남고, 다음에 이름을 바꿀 때(/api/rename) 뗀다.
+_rename_later: dict[str, str] = {}
 
 
 def pinned_create(worktree_path: str, title: str, command: str) -> dict:
@@ -2561,6 +2565,15 @@ def queue() -> dict:
             seen = _pin_seen.setdefault(handle, (a.get("state"), message))
             if a.get("state") == "working" or seen != (a.get("state"), message):
                 unpin_title(handle)
+        # 답이 끝나 미뤄 둔 이름을 친다(_rename_later).
+        if handle in _rename_later and a.get("state") == "done":
+            name = _rename_later.pop(handle)
+            try:
+                orca("terminal", "send", "--terminal", handle, "--text", f"/rename {name}", "--enter")
+                unpin_title(handle, name)
+                log("rename_sent_later", id=(a.get("orcaSessionId") or "")[:8], name=snip(name))
+            except Exception as e:  # noqa: BLE001 — 못 치면 붙인 탭 제목만 남는다
+                log("rename_later_error", id=(a.get("orcaSessionId") or "")[:8], error=snip(e))
         if handle in _unpinned:
             held, at = _unpinned[handle]
             if time.monotonic() - at >= UNPIN_HOLD_S:
@@ -3351,6 +3364,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "빈 이름"})
                 if "\n" in name or "\r" in name or len(name) > RENAME_MAX:
                     return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
+                if body.get("later"):
+                    # 답이 끝나면 친다(_rename_later). 첫 턴에 떼려고 붙여 둔 이름(_pinned)이 이 이름을 떼지 않게 목록에서 뺀다.
+                    _pinned.pop(handle, None)
+                    _pin_seen.pop(handle, None)
+                    _unpinned.pop(handle, None)
+                    out = orca("terminal", "rename", "--terminal", handle, "--title", name)
+                    _rename_later[handle] = name
+                    log("rename_later", **who, name=snip(name), ms=round((time.monotonic() - started) * 1000))
+                    return self._json(200, out)
+                _rename_later.pop(handle, None)
                 out = orca("terminal", "send", "--terminal", handle, "--text", f"/rename {name}", "--enter")
                 # 탭 제목을 고정해 둔 터미널(예전 판이 --title 로 연 fork·resume)은 Orca 제목이 /rename 을 따르지 않는다 —
                 # 고정을 풀어(제목 없이 rename) Claude Code 가 정한 터미널 제목을 따르게 한다.

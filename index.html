@@ -2962,19 +2962,21 @@ setInterval(() => {
 
 // 세션 이름 바꾸기 — 카드 제목을 누르면 그 자리가 입력칸이 된다. Enter 로 보내고(서버 /api/rename → /rename), Esc 로 그만둔다.
 let renaming = null;
-// 이름을 못 바꾸는 이유 — 없으면 "". done 일 때만 바꾼다: /rename 을 터미널 입력줄에 치므로, 일하는 중이면
-// 진행 중인 턴에 메시지로, 질문·권한 확인 창이 떠 있으면 답이나 선택으로 들어갈 수 있다.
+// 이름을 못 바꾸는 이유 — 없으면 "".
 function renameBlock(it) {
   if (!it.handle) return "터미널을 찾지 못해 이름을 바꿀 수 없습니다";
   if (it.noTranscript) return "대화 기록이 없는 세션이라 이름을 바꿀 수 없습니다";
-  if (it.state === "working") return "일하는 중이라 이름을 바꿀 수 없습니다 — 답이 끝나면(done) 바꾸세요";
-  if (it.state !== "done") return `${it.state} 상태라 이름을 바꿀 수 없습니다 — 터미널의 창을 먼저 닫으세요`;
   return "";
 }
+// done 이 아니면 /rename 을 답이 끝난 뒤에 친다(server.py _rename_later) — 터미널 입력줄에 치므로, 일하는 중이면 진행 중인 턴에
+// 메시지로, 질문·권한 확인 창이 떠 있으면 답이나 선택으로 들어갈 수 있다. 그동안 카드·목록 제목은 새 이름을 보인다.
+const renameLater = (it) => it.state !== "done";
 function markRenamable(tEl, it) {
   const why = renameBlock(it);
   tEl.classList.toggle("can-rename", !why);
-  tEl.title = why || "눌러서 세션 이름 바꾸기(/rename) — ⌃T 도 됩니다";
+  tEl.title = why || (renameLater(it)
+    ? "눌러서 세션 이름 바꾸기 — 답이 끝나면 /rename 을 칩니다. ⌃T 도 됩니다"
+    : "눌러서 세션 이름 바꾸기(/rename) — ⌃T 도 됩니다");
 }
 // 보낸 새 이름 — Orca 목록의 제목이 따라올 때까지(몇 초) 카드·목록에 이 이름을 보인다. titleOf 가 읽는다.
 const renamed = new Map();
@@ -3012,8 +3014,9 @@ function startRename(front) {
     if (!name || name === titleOf(front)) { finish(null); return; }
     plog("rename_clicked", { id: front.id.slice(0, 8), from: front.title, to: name });
     // 친 /rename 과 그 결과는 카드 대화에 보이지 않는다(server.py _RENAME) — 새 이름은 카드 제목과 오른쪽 목록에 보인다.
-    api("/api/rename", { handle: front.handle, id: front.id, title: front.title, name })
-      .then(() => setStatus("이름을 바꿨습니다"))
+    const later = renameLater(items.find((x) => x.id === front.id) ?? front);
+    api("/api/rename", { handle: front.handle, id: front.id, title: front.title, name, later })
+      .then(() => setStatus(later ? "답이 끝나면 이름을 바꿉니다" : "이름을 바꿨습니다"))
       .catch((err) => {
         renamed.delete(front.id);
         setStatus(`이름을 못 바꿈: ${err.message}`);
@@ -3353,15 +3356,16 @@ function wireSlash(frontEl, front, ta, submit, keep) {
     warn.hidden = true;
     pendingText = null;
   }
-  // /rename 이름 — 카드 제목 바꾸기(startRename)와 같은 길(/api/rename)로 보낸다. done 일 때만, 한 줄 RENAME_MAX 자까지 받고,
+  // /rename 이름 — 카드 제목 바꾸기(startRename)와 같은 길(/api/rename)로 보낸다. done 이 아니면 답이 끝난 뒤에 친다. 한 줄 RENAME_MAX 자까지 받고,
   // 보낸 이름을 제목에 바로 보인다. ⌘Enter 로 보냈으면 보내기처럼 다음 세션으로 넘긴다.
   function renameTo(name, opts) {
     const now = items.find((x) => x.id === front.id) ?? front;
     const why = renameBlock(now) || (name.includes("\n") ? "이름은 한 줄로 씁니다" : name.length > RENAME_MAX ? `이름은 ${RENAME_MAX}자까지입니다` : "");
     if (why) return showWarn("block", "/rename 을 보내지 않았습니다.", why);
     plog("rename_typed", { id: front.id.slice(0, 8), from: front.title, to: name });
-    api("/api/rename", { handle: front.handle, id: front.id, title: front.title, name })
-      .then(() => setStatus("이름을 바꿨습니다"))
+    const later = renameLater(now);
+    api("/api/rename", { handle: front.handle, id: front.id, title: front.title, name, later })
+      .then(() => setStatus(later ? "답이 끝나면 이름을 바꿉니다" : "이름을 바꿨습니다"))
       .catch((err) => {
         renamed.delete(front.id);
         setStatus(`이름을 못 바꿈: ${err.message}`);

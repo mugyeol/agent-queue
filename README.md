@@ -16,7 +16,7 @@ Orca 에서 도는 Claude Code·Codex 세션 가운데 답을 기다리는 것�
 
 ## 폰과 다른 맥에서 열기
 
-같은 Tailscale 계정으로 로그인한 기기의 브라우저에서 http://mugyeol-macmini 를 엽니다. 프록시나 `mini cq` 는 필요 없습니다. 앞의 `http://` 까지 써야 검색으로 넘어가지 않습니다. 긴 이름(`http://mugyeol-macmini.tailfee727.ts.net`)으로도 응답하지만, https 가 아니라 Chrome 이 막을 수 있어 짧은 이름을 씁니다.
+같은 Tailscale 계정으로 로그인한 기기의 브라우저에서 http://mugyeol-macmini 를 엽니다. 프록시는 필요 없습니다. 앞의 `http://` 까지 써야 검색으로 넘어가지 않습니다. 긴 이름(`http://mugyeol-macmini.tailfee727.ts.net`)으로도 응답하지만, https 가 아니라 Chrome 이 막을 수 있어 짧은 이름을 씁니다.
 
 - 맥미니의 `tailscale serve` 가 Tailscale 로 온 요청을 받아 127.0.0.1 의 클큐로 넘깁니다. 인터넷에는 공개하지 않습니다. 주소는 http 지만 기기 사이의 내용은 Tailscale 이 암호화합니다.
 - 클큐는 요청이 이 맥의 Tailscale 이름으로 왔고 보낸 사람이 이 맥의 주인 계정일 때만 받습니다(`server.py` 의 `via_tailscale`). 맥의 Tailscale 이름을 바꾸면 주소도 바뀝니다.
@@ -237,7 +237,7 @@ Claude Code 가 명령 실행이나 파일 수정을 허락해 달라는 창을 
 세션 카드 머리 단추 가운데 맨 앞의 문서 단추를 누르면 그 세션에서 만들거나 고친 문서가 최근에 고친 순서로 나옵니다. 단추 모서리의 숫자는 문서 수이고(마우스를 올리면 「문서함 · n개」로도 뜹니다), 문서를 누르면 열립니다. 답 속 `file://` 링크도 똑같이 열립니다.
 
 - 클큐 서버가 도는 맥에서 누르면 HTML·Markdown 은 Chrome 으로, 나머지는 macOS 기본 앱으로 열립니다. Markdown 의 서식은 Chrome 에 설치한 `local-folder-viewer` 확장이 입힙니다.
-- 다른 기기(Tailscale 주소로 연 폰·맥북, `mini cq` 로 연 맥북)에서 누르면 그 기기 브라우저의 새 탭에 열립니다. HTML·Markdown·PDF·이미지·글 파일이 열리고, Markdown 은 클큐가 서식을 입힙니다(Mermaid 도식은 원문으로 나옵니다). 폴더는 열 수 없습니다. 문서 안의 `file://` 링크는 Chrome 이 막아 눌러도 열리지 않습니다.
+- 다른 기기(Tailscale 주소로 연 폰·맥북, SSH 프록시로 연 맥북)에서 누르면 그 기기 브라우저의 새 탭에 열립니다. HTML·Markdown·PDF·이미지·글 파일이 열리고, Markdown 은 클큐가 서식을 입힙니다(Mermaid 도식은 원문으로 나옵니다). 폴더는 열 수 없습니다. 문서 안의 `file://` 링크는 Chrome 이 막아 눌러도 열리지 않습니다.
 - 어느 기기에서 눌렀는지는 Tailscale 주소로 온 요청인지(`server.py` 의 `via_tailscale`), 연결을 맺은 프로세스가 `sshd` 인지(`from_other_mac`)로 가립니다.
 - 다른 기기에 문서를 내주는 포트는 8767(클큐 포트 + 1)입니다. 문서 속 스크립트가 클큐 토큰을 읽지 못하게 포트를 나눴고, 주소마다 서명이 붙어 그 문서가 든 폴더의 파일만 열립니다. 숨김 파일(`.env` 등)은 열리지 않습니다.
 

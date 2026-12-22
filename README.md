@@ -16,25 +16,27 @@ Orca 에서 도는 Claude Code·Codex 세션 가운데 답을 기다리는 것�
 
 ## 폰과 다른 맥에서 열기
 
-같은 Tailscale 계정으로 로그인한 기기의 브라우저에서 http://mugyeol-macmini 를 엽니다. 프록시는 필요 없습니다. 앞의 `http://` 까지 써야 검색으로 넘어가지 않습니다. 긴 이름(`http://mugyeol-macmini.tailfee727.ts.net`)으로도 응답하지만, https 가 아니라 Chrome 이 막을 수 있어 짧은 이름을 씁니다.
+같은 Tailscale 계정으로 로그인한 기기의 브라우저에서 https://mugyeol-macmini.tailfee727.ts.net 을 엽니다. 프록시는 필요 없습니다. 짧은 주소 `http://mugyeol-macmini` 를 열어도 이 주소로 넘어갑니다.
 
-- 맥미니의 `tailscale serve` 가 Tailscale 로 온 요청을 받아 127.0.0.1 의 클큐로 넘깁니다. 인터넷에는 공개하지 않습니다. 주소는 http 지만 기기 사이의 내용은 Tailscale 이 암호화합니다.
+- 맥미니의 `tailscale serve` 가 Tailscale 로 온 요청을 받아 127.0.0.1 의 클큐로 넘깁니다. 인터넷에는 공개하지 않습니다. 인증서는 Let's Encrypt 가 무료로 내주고 Tailscale 이 갱신합니다. Tailscale 관리 화면의 DNS 메뉴에서 HTTPS Certificates 가 켜져 있어야 합니다.
 - 클큐는 요청이 이 맥의 Tailscale 이름으로 왔고 보낸 사람이 이 맥의 주인 계정일 때만 받습니다(`server.py` 의 `via_tailscale`). 맥의 Tailscale 이름을 바꾸면 주소도 바뀝니다.
 - 일시 정지·슬립·체크를 푼 워크스페이스처럼 브라우저에 기억하는 것은 주소마다 따로 남습니다. `127.0.0.1:8766` 에서 정해 둔 것은 새 주소에 나오지 않습니다.
 - 기본 포트(8766)로 켠 서버만 이 주소로 열립니다.
 
-아래 두 줄은 처음 한 번만 치면 됩니다. 맥을 다시 켜도 남습니다. 80 은 클큐 페이지, 8767 은 문서함의 문서를 내주는 포트입니다.
+아래 세 줄은 처음 한 번만 치면 됩니다. 맥을 다시 켜도 남습니다. 443 은 클큐 페이지, 80 은 짧은 주소를 443 으로 넘기는 포트, 8767 은 문서함의 문서를 내주는 포트입니다.
 
 ```bash
+tailscale serve --bg --https=443 8766
 tailscale serve --bg --http=80 8766
-tailscale serve --bg --http=8767 8767
+tailscale serve --bg --https=8767 8767
 ```
 
 끄려면 다음을 칩니다. 클큐 서버는 계속 돌고, 다른 기기에서만 열리지 않게 됩니다.
 
 ```bash
+tailscale serve --https=443 off
 tailscale serve --http=80 off
-tailscale serve --http=8767 off
+tailscale serve --https=8767 off
 ```
 
 ## 실행

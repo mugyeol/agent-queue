@@ -2381,7 +2381,7 @@ async function openFile(url) {
   if (tab) tab.opener = null;
   try {
     const r = await api("/api/open", { url });
-    const view = r.viewPath && `http://${location.hostname}:${r.viewPort}${r.viewPath}`;
+    const view = r.viewPath && `${location.protocol}//${location.hostname}:${r.viewPort}${r.viewPath}`;
     if (!view) tab?.close();
     else if (tab) tab.location.replace(view);
     else window.open(view, "_blank", "noopener");

@@ -3468,7 +3468,8 @@ MD_PAGE = """<!DOCTYPE html>
 """
 
 
-# tailscale serve 가 받아 넘겨주는 포트 — 페이지는 주소에 포트를 안 쓰게 80, 문서는 VIEW_PORT 그대로다(README 「폰과 다른 맥에서 열기」).
+# tailscale serve 가 받아 넘겨주는 포트 — 페이지는 https 기본 포트(443)와 http 기본 포트(80), 문서는 VIEW_PORT(https) 다(README 「폰과 다른 맥에서 열기」).
+# 80 으로 연 페이지는 https 주소로 넘긴다. 기본 포트로 온 요청은 Host 에 포트가 없어 TAIL_PORT 하나로 함께 본다.
 TAIL_PORT = 80
 TAILSCALE = shutil.which("tailscale") or "/usr/local/bin/tailscale"
 TAIL_RETRY_S = 30
@@ -3631,6 +3632,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._json(403, {"error": "host"})
         if self.path in ("/", "/index.html"):
+            if via_tailscale(self.headers, TAIL_PORT) and self.headers.get("X-Forwarded-Proto") != "https":
+                self.send_response(302)
+                self.send_header("Location", f"https://{max(tail_self()['names'], key=len)}/")  # 인증서는 전체 이름에만 있다
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             html = INDEX.read_text(encoding="utf-8").replace("__QUEUE_TOKEN__", TOKEN)
             return self._send(200, html.encode(), "text/html; charset=utf-8")
         if self.path.startswith("/vendor/"):

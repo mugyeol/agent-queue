@@ -87,7 +87,7 @@
   .hbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
     background: transparent; color: var(--ink); border-radius: var(--r-md); font: inherit; font-size: var(--fs-md); cursor: pointer; white-space: nowrap; }
   .hbtn:hover { border-color: var(--accent); color: var(--accent); }
-  /* 큐 모드 단추 — 켜면 강조색 테두리·글자로 둔다. 켠 동안 Enter 가 보내고 다음 세션으로 넘긴다(queueMode). */
+  /* 큐 모드 단추 — 켜짐과 자동은 강조색 테두리·글자로 둔다(queueMode). */
   .hbtn.qmode { color: var(--muted); }
   .hbtn.qmode[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
   .hbtn.icon { width: 32px; padding: 0; color: var(--muted); justify-content: center; }
@@ -402,6 +402,10 @@
   .sl-warn .chips button:hover { border-color: var(--accent); }
   .hint { color: var(--muted); font-size: var(--fs-sm); display: flex; gap: 12px; }
   .hint .status { margin-left: auto; }
+  /* 자동 큐 모드가 넘기거나 머문 까닭 — 자주 나오므로 흐리게 한 줄로 두고, 잠시 뒤 서서히 지운다(autoNote). */
+  .hint .status.auto { opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; transition: opacity 1s; }
+  .hint .status.auto.out { opacity: 0; }
+  .hint:has(.status.auto) .keys { flex: none; }
   /* 입력칸 단축키 — placeholder 에 몰려 있던 안내를 첨부 단추 옆으로 옮겼다. 입력칸을 쓸 수 없는 카드에서는 숨긴다. */
   .hint .keys { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .hint .keys kbd { font: var(--fs-xs)/16px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--line);
@@ -978,7 +982,7 @@
         <div><span id="kbdEnter"></span><kbd>Enter</kbd></div>
         <div><span>만들던 답을 멈추고(Esc) 보낸 뒤 이 세션 카드에서 대기</span><kbd>⌃</kbd><kbd>Enter</kbd></div>
         <div><span id="kbdMetaEnter"></span><kbd>⌘</kbd><kbd>Enter</kbd></div>
-        <div><span>큐 모드 켜고 끄기 — 켜면 Enter 와 ⌘Enter 의 뜻이 바뀝니다</span><kbd>⌃</kbd><kbd>U</kbd></div>
+        <div><span>큐 모드 바꾸기(꺼짐 → 켜짐 → 자동) — Enter 와 ⌘Enter 의 뜻이 바뀝니다</span><kbd>⌃</kbd><kbd>U</kbd></div>
         <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
         <div><span>대기 중인 메시지를 입력칸으로 되돌리기(답은 계속 만듭니다)</span><kbd>Esc</kbd></div>
         <div><span>답 멈추기(답을 만드는 중인 세션, 대기 중인 메시지가 없을 때)</span><kbd>Esc</kbd></div>
@@ -1495,6 +1499,11 @@ function render() {
       state: front?.state ?? null,
       reason: selectReason ?? (front ? "auto" : frontOpening ? "opening" : "empty"),
     });
+    // 자동 큐 모드가 방금 넘긴 세션을 내가 골라 다시 열었다 — 잘못 넘긴 것으로 보고 남긴다.
+    if (autoLast && front?.id === autoLast.run.id && /^(click|shortcut)/.test(selectReason || "") && Date.now() - autoLast.at < AUTO_BACK_MS) {
+      reportAuto(autoLast.run, "back", selectReason);
+      autoLast = null;
+    }
     loggedFront = front?.id ?? null;
     selectReason = null;
   }
@@ -1648,20 +1657,26 @@ function render() {
     else if (ch || front.state === "waiting") fillChoice(frontEl, front, ch);
     ta.value = drafts.get(front.id) || "";
     if (prevSel) ta.setSelectionRange(prevSel[0], prevSel[1]);
-    ta.addEventListener("input", () => drafts.set(front.id, ta.value));
+    ta.addEventListener("input", () => {
+      drafts.set(front.id, ta.value);
+      warmJudge();
+    });
     wireAttachments(frontEl, front, ta);
     // 보내기 — 아래 Enter 와 / 명령 목록의 Enter 가 같이 쓴다. meta 는 ⌘, ctrl 은 ⌃ 를 함께 눌렀는가.
     const submit = (meta, ctrl) => {
-      // 다음 세션으로 넘기는 키 — 평소에는 ⌘Enter, 큐 모드에서는 Enter(⌘Enter 가 남기). ⌃Enter 는 어느 모드든 남는다.
-      const next = !ctrl && (queueMode ? !meta : meta);
+      // 다음 세션으로 넘기는 키 — 평소와 자동 모드에서는 ⌘Enter, 켜짐에서는 Enter(⌘Enter 가 남기). ⌃Enter 는 어느 모드든 남는다.
+      // 자동 모드의 Enter 는 남아서 보낸 뒤 판정을 보고 넘긴다(startAuto). 빈 칸에서는 아무것도 하지 않는다.
+      const next = !ctrl && (queueMode === "on" ? !meta : meta);
+      const auto = queueMode === "auto" && !ctrl && !meta;
       // 글도 첨부도 없이 넘기는 키를 누르면 보낼 것이 없으니 ⌃G 처럼 넘기기만 한다.
       if (next && !ta.value.trim() && !(attachments.get(front.id) || []).length) {
         dequeue();
         return;
       }
-      const opts = { stay: !next, interrupt: ctrl };
+      const opts = { stay: !next, interrupt: ctrl, auto };
       if (front.state === "waiting") {
-        if (typeOpt) void act("choose", front, ta.value, typeOpt.n, { stay: opts.stay });
+        // 질문 창에 답하면 하던 일이 이어진다 — 자동 모드에서는 판정하지 않고 넘긴다.
+        if (typeOpt) void act("choose", front, ta.value, typeOpt.n, { stay: opts.stay && !auto });
         return;
       }
       // 슬래시 명령이면 보내기 전에 검사한다 — 막거나 한 번 더 확인받거나 클큐 안의 흐름으로 돌리면 보내지 않는다(wireSlash 의 guard).
@@ -1676,7 +1691,7 @@ function render() {
       // / 명령 목록이 떠 있으면(또는 보내기 전 띠가 있으면) ↑↓·Tab·Enter·Esc 를 목록이 먼저 받는다.
       if (slash.onKey(e)) return;
       // Enter 는 보내고 이 카드에서 답을 기다린다. ⌃Enter 는 만들던 답을 Esc 로 멈춘 뒤 보내고 이 카드에 남는다(Claude Code 의
-      // 같은 키와 같다). ⌘Enter 는 보내고 다음 세션으로 넘어간다(dequeue). 큐 모드에서는 Enter 와 ⌘Enter 의 뜻이 서로 바뀐다(submit).
+      // 같은 키와 같다). ⌘Enter 는 보내고 다음 세션으로 넘어간다(dequeue). 큐 모드를 켜면 Enter 와 ⌘Enter 의 뜻이 서로 바뀌고, 자동이면 Enter 가 판정에 따라 넘긴다(submit).
       // 수식키를 둘 이상 누르거나 ⌥ 를 누르면 보내지 않는다.
       if (e.key === "Enter" && !e.shiftKey && !e.altKey && !(e.ctrlKey && e.metaKey) && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
@@ -2817,7 +2832,7 @@ function mergeConv(had, d) {
     if (raw.length > CONV_KEEP) raw.splice(0, raw.length - CONV_KEEP);
   }
   return {
-    raw, epoch: d.epoch ?? null, ver: d.ver ?? 0, source: d.source, queue: d.queue ?? [], turnAt: d.turnAt ?? 0,
+    raw, epoch: d.epoch ?? null, ver: d.ver ?? 0, source: d.source, queue: d.queue ?? [], turnAt: d.turnAt ?? 0, toolAt: d.toolAt ?? 0,
     model: d.model ?? had?.model ?? null, effort: d.effort ?? had?.effort ?? null,
     progress: d.progress ?? null, progressAt: Date.now(), shown: had?.shown ?? CONV_STEP, view: had?.view ?? null,
     progSecs: had?.progSecs ?? null,
@@ -3681,7 +3696,10 @@ document.addEventListener("scroll", () => showTip(null), true);
 
 function setStatus(text) {
   const el = document.querySelector("#front .status");
-  if (el) el.textContent = text;
+  if (!el) return;
+  el.className = "status";
+  el.title = "";
+  el.textContent = text;
 }
 
 // 맨 앞 카드를 비우고 다음 세션을 그린다.
@@ -3709,14 +3727,134 @@ function leave(kind) {
   overlay.className = "leave-overlay";
   overlay.innerHTML = '<span class="spin"></span><span></span>';
   overlay.lastChild.textContent =
-    { send: "보내는 중…", choose: "선택을 보내는 중…", permit: "권한 확인 선택을 보내는 중…", close: "세션을 닫는 중…", dequeue: "넘기는 중…", pause: "일시 정지하는 중…", sleep: "슬립에 넣는 중…" }[kind] + " 다음 세션으로 넘어갑니다";
+    { auto: "넘기는 중…", send: "보내는 중…", choose: "선택을 보내는 중…", permit: "권한 확인 선택을 보내는 중…", close: "세션을 닫는 중…", dequeue: "넘기는 중…", pause: "일시 정지하는 중…", sleep: "슬립에 넣는 중…" }[kind] + " 다음 세션으로 넘어갑니다";
   frontEl.appendChild(overlay);
   setTimeout(() => {
     leaving = false;
     enterNext = true;
     moveOn();
-  }, kind === "dequeue" || kind === "pause" || kind === "sleep" ? DEQUEUE_MS : LEAVE_MS);
+  }, kind === "dequeue" || kind === "pause" || kind === "sleep" || kind === "auto" ? DEQUEUE_MS : LEAVE_MS);
 }
+
+// ── 자동 큐 모드 ─────────────────────────────────────────────
+// Enter 로 보내면 그 카드에 남은 채 서버에 답에 드는 일을 묻는다(/api/judge — Sonnet 이 상·중·하로 판정, server.py judge).
+// 상·중이거나 AUTO_JUDGE_MS 안에 판정이 안 오면 다음 세션으로 넘긴다. 하면 머물다가, Claude 가 첫 도구를 부르거나 보낸 지
+// AUTO_STAY_MS 가 지나면 넘긴다. 그사이 답이 끝나거나, 창이 뜨거나, 다음 글을 쓰기 시작하면 넘기지 않는다.
+// 넘긴 까닭은 새 카드의 답 칸 아래에 흐리게 보이고(autoNote), 한 일은 판정 id 와 함께 서버 기록에 남긴다(reportAuto).
+const AUTO_JUDGE_MS = 3000;
+const AUTO_STAY_MS = 12000;
+const AUTO_TICK_MS = 200;
+const AUTO_NOTE_MS = 8000;
+const AUTO_BACK_MS = 20000;  // 넘긴 뒤 이 안에 그 세션을 다시 열면 잘못 넘긴 것으로 보고 기록한다
+const AUTO_WARM_MS = 60000;
+let autoRun = null;  // {id, sentAt, turnAt(보내기 전 턴), judge(판정 id), phase: judge | stay}
+let autoLast = null;  // 마지막으로 넘긴 것 {run, at}
+let autoSaid = null;  // 답 칸 아래에 보일 글 {text, until, title, on(보일 카드 — 넘긴 까닭은 null 로 두고 다음 카드에 붙인다), from}
+let autoWarmAt = 0;
+// 글을 쓰기 시작하면 서버가 판정할 claude 를 미리 켜 둔다 — 보낸 뒤에 켜면 0.5초쯤 더 걸린다.
+function warmJudge() {
+  if (queueMode !== "auto" || Date.now() - autoWarmAt < AUTO_WARM_MS) return;
+  autoWarmAt = Date.now();
+  api("/api/judge/warm", {}).catch(() => {});
+}
+function reportAuto(run, act, cause) {
+  api("/api/judge/act", { judge: run.judge, id: run.id, act, cause, ms: Date.now() - run.sentAt }).catch(() => {});
+}
+// from 을 주면 그 세션에서 넘어온 까닭 — 다음에 뜨는 카드에 보인다. 안 주면 지금 카드에 보인다.
+function autoNote(text, from = null) {
+  autoSaid = { text, title: from ? `「${titleOf(from)}」 — ${text}` : text, from: from?.id ?? null, on: from ? null : currentId, until: Date.now() + AUTO_NOTE_MS };
+  drawAutoNote();
+}
+// 카드를 다시 그리면 글이 사라지므로 render 뒤와 AUTO_TICK_MS 마다 다시 붙인다. 다른 안내(setStatus)가 먼저 와 있으면 덮지 않는다.
+function drawAutoNote() {
+  const frontEl = document.getElementById("front");
+  const el = frontEl.querySelector(".hint .status");
+  if (!autoSaid || !el || leaving) return;
+  const id = frontEl.dataset.id;
+  if (!autoSaid.on && id !== autoSaid.from) autoSaid.on = id;
+  const left = autoSaid.until - Date.now();
+  if (autoSaid.on && (autoSaid.on !== id || left <= 0)) {
+    if (el.classList.contains("auto")) {
+      el.className = "status";
+      el.textContent = el.title = "";
+    }
+    autoSaid = null;
+    return;
+  }
+  if (autoSaid.on !== id || (el.textContent && el.textContent !== autoSaid.text && !autoSaid.replace)) return;
+  autoSaid.replace = false;
+  setText(el, autoSaid.text);
+  el.title = autoSaid.title;
+  el.className = left < 1000 ? "status auto out" : "status auto";
+}
+function startAuto(it, text, images) {
+  if (autoRun) endAuto("sent_again");
+  const run = autoRun = { id: it.id, sentAt: Date.now(), turnAt: convs.get(it.id)?.turnAt ?? null, judge: null, phase: "judge" };
+  api("/api/judge", { id: it.id, title: it.title, text, images }).then((d) => {
+    run.judge = d.judge;
+    // 판정이 늦어 이미 넘겼거나 그사이 끝났다 — 미뤄 둔 기록만 판정 id 를 붙여 보낸다.
+    if (run.after) return reportAuto(run, ...run.after);
+    if (!d.grade) return nextAuto("judge_failed", "판정을 받지 못해 넘겼습니다");
+    if (d.grade !== "low") return nextAuto(d.grade, `오래 걸릴 것 같아 넘겼습니다${d.reason ? ` · ${d.reason}` : ""}`);
+    run.phase = "stay";
+    if (currentId === run.id) {
+      autoNote("금방 끝날 것 같아 여기서 기다립니다");
+      autoSaid.replace = true;  // 「보냈습니다」 안내를 대신한다
+      drawAutoNote();
+    }
+  }, () => {
+    if (run.after) reportAuto(run, ...run.after);
+    else nextAuto("judge_failed", "판정을 받지 못해 넘겼습니다");
+  });
+  // 판정 id 를 받은 뒤에 기록해야 판정·결과와 이어진다. 판정이 아직이면 까닭을 적어 두고(after) 위에서 보낸다.
+  function nextAuto(cause, note) {
+    if (autoRun === run) goAuto(cause, note);
+  }
+}
+function finishAuto(act, cause) {
+  const run = autoRun;
+  autoRun = null;
+  if (!run) return null;
+  if (run.judge) reportAuto(run, act, cause);
+  else run.after = [act, cause];
+  return run;
+}
+function endAuto(cause) {
+  const run = finishAuto("stay", cause);
+  if (run && autoSaid?.on === run.id) autoSaid.until = 0;  // 「기다립니다」는 기다림이 끝나면 지운다
+  drawAutoNote();
+}
+function goAuto(cause, note) {
+  const it = frontItem;
+  if (!autoRun || leaving || it?.id !== autoRun.id) return;
+  if (!hasOtherInQueue(it.id)) return endAuto("alone");
+  const run = finishAuto("next", cause);
+  autoLast = { run, at: Date.now() };
+  autoNote(note, it);
+  selectReason = `auto_${cause}`;
+  leave("auto");
+}
+function autoTick() {
+  drawAutoNote();
+  const run = autoRun;
+  if (!run || leaving) return;
+  if (view !== "queue" || currentId !== run.id) return endAuto("left_by_user");
+  const live = items.find((x) => x.id === run.id);
+  if (!live) return endAuto("gone");
+  const now = withSent(live);
+  if (now.state === "waiting" || now.state === "blocked") return endAuto("dialog");
+  if (!busy(now)) return endAuto("answered");
+  if ((drafts.get(run.id) || "").trim() || attachments.get(run.id)?.length || renaming || panelOpen()) return endAuto("typing");
+  const waited = Date.now() - run.sentAt;
+  if (run.phase === "judge") {
+    if (waited >= AUTO_JUDGE_MS) goAuto("judge_slow", "판정이 늦어 넘겼습니다");
+    return;
+  }
+  const c = convs.get(run.id);
+  if (c && run.turnAt !== null && c.turnAt > run.turnAt && c.toolAt >= c.turnAt) goAuto("tool", "금방 끝날 줄 알았는데 도구를 쓰기 시작해 넘겼습니다");
+  else if (waited >= AUTO_STAY_MS) goAuto("limit", `${AUTO_STAY_MS / 1000}초가 지나도 안 끝나 넘겼습니다`);
+}
+setInterval(autoTick, AUTO_TICK_MS);
 
 // dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·⌃G). 쓰던 답은 남는다(drafts).
 const DEQUEUE_MS = 300;
@@ -3841,28 +3979,36 @@ document.addEventListener("keydown", (e) => {
   void act("close", frontItem);
 });
 
-// 큐 모드 — 켜면 Enter 가 보내고 다음 세션으로 넘기고(dequeue), ⌘Enter 가 보내고 이 카드에 남는다. 끄면 그 반대다.
-// 머리 줄의 「큐 모드」 단추나 ⌃U 로 바꾸고, 브라우저에 기억한다. ⌃U 는 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 큐 모드 — off(꺼짐): Enter 는 보내고 이 카드에 남고 ⌘Enter 는 다음 세션으로 넘긴다(dequeue). on(켜짐): 그 반대다.
+// auto(자동): Enter 로 보내면 답에 드는 일을 판정해 오래 걸릴 것 같으면 넘기고, 금방 끝날 것 같으면 남는다(startAuto). ⌘Enter 는 늘 넘긴다.
+// 머리 줄의 「큐 모드」 단추나 ⌃U 로 꺼짐 → 켜짐 → 자동 순서로 바꾸고, 브라우저에 기억한다. ⌃U 는 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 const QUEUE_MODE_KEY = "claude-queue:queue-mode";
-let queueMode = loadJson(QUEUE_MODE_KEY, false) === true;
+const QUEUE_MODES = ["off", "on", "auto"];
+// 자동 모드가 생기기 전에는 true·false 로 기억했다.
+const savedMode = loadJson(QUEUE_MODE_KEY, "off");
+let queueMode = QUEUE_MODES.includes(savedMode) ? savedMode : savedMode === true ? "on" : "off";
 function enterPlaceholder() {
-  return queueMode ? "답을 쓰고 Enter — 보내고 다음 세션으로" : "답을 쓰고 Enter";
+  return { off: "답을 쓰고 Enter", on: "답을 쓰고 Enter — 보내고 다음 세션으로", auto: "답을 쓰고 Enter — 오래 걸릴 답이면 다음 세션으로" }[queueMode];
 }
 function keysHtml() {
-  return queueMode
+  return queueMode === "on"
     ? "<kbd>⌘Enter</kbd> 보내고 남기 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령"
     : "<kbd>⌘Enter</kbd> 보내고 다음 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령";
 }
 const queueModeBtn = document.getElementById("queueModeBtn");
 function applyQueueMode() {
-  queueModeBtn.setAttribute("aria-pressed", String(queueMode));
-  queueModeBtn.textContent = queueMode ? "큐 모드 켜짐" : "큐 모드 꺼짐";
-  queueModeBtn.title = queueMode
-    ? "큐 모드가 켜져 있습니다 — Enter 는 보내고 다음 세션으로 넘기고, ⌘Enter 는 보내고 이 카드에 남습니다. 누르거나 ⌃U 로 끕니다"
-    : "큐 모드가 꺼져 있습니다 — Enter 는 보내고 이 카드에 남고, ⌘Enter 는 보내고 다음 세션으로 넘깁니다. 누르거나 ⌃U 로 켭니다";
-  document.getElementById("kbdEnter").textContent = queueMode
-    ? "보내고 다음 세션으로 넘기기(큐 모드) — 빈 칸이면 넘기기만" : "보내고 이 세션 카드에서 대기";
-  document.getElementById("kbdMetaEnter").textContent = queueMode
+  queueModeBtn.setAttribute("aria-pressed", String(queueMode !== "off"));
+  queueModeBtn.textContent = { off: "큐 모드 꺼짐", on: "큐 모드 켜짐", auto: "큐 모드 자동" }[queueMode];
+  queueModeBtn.title = {
+    off: "큐 모드가 꺼져 있습니다 — Enter 는 보내고 이 카드에 남고, ⌘Enter 는 보내고 다음 세션으로 넘깁니다. 누르거나 ⌃U 로 켭니다",
+    on: "큐 모드가 켜져 있습니다 — Enter 는 보내고 다음 세션으로 넘기고, ⌘Enter 는 보내고 이 카드에 남습니다. 누르거나 ⌃U 로 자동으로 바꿉니다",
+    auto: "큐 모드가 자동입니다 — Enter 로 보내면 오래 걸릴 답은 다음 세션으로 넘기고, 금방 끝날 답은 이 카드에서 기다립니다. ⌘Enter 는 늘 넘깁니다. 누르거나 ⌃U 로 끕니다",
+  }[queueMode];
+  document.getElementById("kbdEnter").textContent = {
+    off: "보내고 이 세션 카드에서 대기", on: "보내고 다음 세션으로 넘기기(큐 모드) — 빈 칸이면 넘기기만",
+    auto: "보내고, 오래 걸릴 답이면 다음 세션으로 넘기기(자동 큐 모드)",
+  }[queueMode];
+  document.getElementById("kbdMetaEnter").textContent = queueMode === "on"
     ? "보내고 이 세션 카드에서 대기(큐 모드)" : "보내고 다음 세션으로 넘기기(dequeue) — 빈 칸이면 넘기기만";
   const front = document.getElementById("front");
   const keys = front?.querySelector(".hint .keys");
@@ -3871,11 +4017,17 @@ function applyQueueMode() {
   if (ta && /^답을 쓰고 Enter/.test(ta.placeholder)) ta.placeholder = enterPlaceholder();
 }
 function toggleQueueMode() {
-  queueMode = !queueMode;
+  queueMode = QUEUE_MODES[(QUEUE_MODES.indexOf(queueMode) + 1) % QUEUE_MODES.length];
+  if (autoRun) endAuto("mode_changed");
   saveJson(QUEUE_MODE_KEY, queueMode);
-  plog("queue_mode", { on: queueMode });
+  plog("queue_mode", { mode: queueMode });
   applyQueueMode();
-  flash(queueMode ? "큐 모드를 켰습니다 — Enter 로 보내면 다음 세션으로 넘어갑니다" : "큐 모드를 껐습니다 — Enter 로 보내면 이 카드에 남습니다");
+  warmJudge();
+  flash({
+    off: "큐 모드를 껐습니다 — Enter 로 보내면 이 카드에 남습니다",
+    on: "큐 모드를 켰습니다 — Enter 로 보내면 다음 세션으로 넘어갑니다",
+    auto: "큐 모드를 자동으로 바꿨습니다 — Enter 로 보내면 오래 걸릴 답만 다음 세션으로 넘어갑니다",
+  }[queueMode]);
 }
 queueModeBtn.addEventListener("click", toggleQueueMode);
 applyQueueMode();
@@ -4193,7 +4345,9 @@ function hasOtherInQueue(id) {
 // /rename 은 친 명령도 결과도 카드 대화에 보이지 않아(server.py _RENAME) 보낸 글을 내 요청으로 두지 않는다 — 두면 기록에 그 글이
 // 들어오지 않아 카드가 보낸 글을 띄운 채 풀리지 않는다(loadConv). 새 이름은 카드 제목에 보인다.
 const RENAME_TEXT = /^\/rename(\s|$)/;
-async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) {
+// auto(자동 큐 모드의 Enter)면 stay 로 보내 놓고 답에 드는 일을 판정해 넘긴다(startAuto). 일하는 중인 세션에 보낸 글은 지금 턴이
+// 끝나야 답이 오니 판정하지 않고 바로 넘긴다. 넘어갈 세션이 없거나 /rename 이면 판정하지 않고 남는다.
+async function act(kind, it, text, n, { stay = false, interrupt = false, auto = false } = {}) {
   if (pending.has(it.id) || !it.handle) return;
   const images = kind === "send" ? (attachments.get(it.id) || []).map((a) => ({ path: a.path, n: a.n })) : [];
   if (kind === "send" && ((!text?.trim() && !images.length) || it.state === "blocked" || it.state === "waiting" || it.noTranscript)) return;
@@ -4205,6 +4359,12 @@ async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) 
   const onFront = it.id === currentId;
   const alone = onFront && !hasOtherInQueue(it.id);
   if (alone) stay = true;
+  auto = auto && kind === "send" && onFront && !alone && !RENAME_TEXT.test((text || "").trim());
+  if (auto && busy(it) && !interrupt) {
+    auto = stay = false;
+    autoNote("하던 일이 남아 있어 바로 넘겼습니다", it);
+    reportAuto({ id: it.id, judge: null, sentAt: Date.now() }, "next", "busy");
+  }
   pending.add(it.id);
   // 세션을 닫을 때만 일시 정지·슬립을 푼다 — resume 하면 같은 id 로 돌아온다. 닫기에 실패하면 아래에서 되돌린다.
   const wasPaused = paused.has(it.id);
@@ -4244,6 +4404,7 @@ async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) 
       ? `보냈습니다 — Claude 가 지금 일을 마치거나 중간에 읽습니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 입력칸에 되돌리기)`
       : renameCmd ? "/rename 을 보냈습니다 — 대화에는 보이지 않고 카드 제목이 바뀝니다"
       : `${interrupt ? "만들던 답을 멈추고 " : ""}보냈습니다 — 이 세션 카드에서 답을 기다립니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 답 멈추기)`);
+    if (auto) startAuto(it, text, images.length);
   } else if (!onFront) {
     render();
   } else {
@@ -4275,6 +4436,7 @@ async function act(kind, it, text, n, { stay = false, interrupt = false } = {}) 
       if (kind !== "permit" && !(drafts.get(it.id) || "").trim()) drafts.set(it.id, text);
       if (savedAtts.length && !attachments.get(it.id)?.length) attachments.set(it.id, savedAtts);
     }
+    if (autoRun?.id === it.id) endAuto("send_failed");
     plog(`${kind}_failed`, { id: it.id.slice(0, 8), title: it.title, error: e.message });
     setErr("sendErr", `「${it.title}」 ${{ send: "보내기", close: "닫기", choose: "선택", permit: "권한 확인 선택" }[kind]} 실패: ${e.message}`);
     render();

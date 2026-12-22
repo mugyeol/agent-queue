@@ -3980,7 +3980,7 @@ function leave(kind) {
 // 그 전이라도 Claude 가 도구를 AUTO_TOOLS 번 부르면 넘긴다 — 하는 첫 호출, 중은 두 번째 호출이다. 그사이 답이 끝나거나, 창이 뜨거나, 다음 글을 쓰기 시작하면 넘기지 않는다.
 // 넘긴 까닭은 새 카드의 답 칸 아래에 흐리게 보이고(autoNote), 한 일은 판정 id 와 함께 서버 기록에 남긴다(reportAuto).
 const AUTO_JUDGE_MS = 3000;
-const AUTO_STAY_MS = 20000;
+const AUTO_STAY_MS = 15000;
 const AUTO_TOOLS = { low: 1, medium: 2 };
 const AUTO_TICK_MS = 200;
 const AUTO_NOTE_MS = 5000;

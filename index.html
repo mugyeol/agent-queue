@@ -21,7 +21,7 @@
   :root {
     --bg: light-dark(#f6f5f2, #141413); --panel: light-dark(#ffffff, #1e1e1c); --ink: light-dark(#1d1d1b, #ecebe6);
     --muted: light-dark(#77756f, #98968f); --line: light-dark(#e4e2dc, #2f2e2b);
-    --accent: light-dark(#2f6fed, #6f9bff); --on-accent: #fff; --code: light-dark(#f0eee9, #2a2926); --codex: light-dark(#10a37f, #3ccf9f);
+    --accent: light-dark(#2f6fed, #6f9bff); --on-accent: #fff; --code: light-dark(#f0eee9, #2a2926); --codex: light-dark(#10a37f, #3ccf9f); --auto: light-dark(#7c3aed, #b794f6);
     --st-doing: light-dark(#1e7d36, #5cc97a); --st-turn: light-dark(#d4620f, #f08a3c); --st-error: light-dark(#d0453b, #f06a60);
     --st-done: light-dark(#6b6963, #b4b2ab); --st-idle: light-dark(#c3c1ba, #5a5853); --warn: light-dark(#b7791f, #e0a93a);
     /* 워크스페이스 색 일곱 — 상태 색(빨강·주황·초록·노랑)과 겹치지 않는 파랑·보라 계열. wsColor 가 이름마다 하나를 고른다. */
@@ -87,9 +87,10 @@
   .hbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line);
     background: transparent; color: var(--ink); border-radius: var(--r-md); font: inherit; font-size: var(--fs-md); cursor: pointer; white-space: nowrap; }
   .hbtn:hover { border-color: var(--accent); color: var(--accent); }
-  /* 큐 모드 단추 — 켜짐과 자동은 강조색 테두리·글자로 둔다(queueMode). */
+  /* 큐 모드 단추 — 테두리·글자를 켜짐은 강조색(파랑), 자동은 보라로 둔다(queueMode). */
   .hbtn.qmode { color: var(--muted); }
   .hbtn.qmode[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  .hbtn.qmode[data-mode="auto"][aria-pressed="true"] { color: var(--auto); border-color: var(--auto); }
   .hbtn.icon { width: 32px; padding: 0; color: var(--muted); justify-content: center; }
   .hbtn.icon svg { width: 18px; height: 18px; }
   .hbtn.icon[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
@@ -3998,6 +3999,7 @@ function keysHtml() {
 const queueModeBtn = document.getElementById("queueModeBtn");
 function applyQueueMode() {
   queueModeBtn.setAttribute("aria-pressed", String(queueMode !== "off"));
+  queueModeBtn.dataset.mode = queueMode;
   queueModeBtn.textContent = { off: "큐 모드 꺼짐", on: "큐 모드 켜짐", auto: "큐 모드 자동" }[queueMode];
   queueModeBtn.title = {
     off: "큐 모드가 꺼져 있습니다 — Enter 는 보내고 이 카드에 남고, ⌘Enter 는 보내고 다음 세션으로 넘깁니다. 누르거나 ⌃U 로 켭니다",

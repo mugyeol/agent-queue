@@ -987,6 +987,7 @@
         <div><span>세션 이름 바꾸기(카드 제목을 누른 것과 같습니다)</span><kbd>⌃</kbd><kbd>T</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
+        <div><span>moo 에서 새 세션(⌘⇧N 도 됩니다)</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>N</kbd></div>
         <div><span>이어 열기(claude --resume)</span><kbd>⌃</kbd><kbd>R</kbd></div>
         <div><span>가장 최근에 닫힌 세션 다시 열기(앱으로 설치한 창에서만)</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
         <div><span>대기 순서 탭 열기</span><kbd>⌃</kbd><kbd>/</kbd></div>
@@ -3895,6 +3896,17 @@ document.addEventListener("keydown", (e) => {
   plog("shortcut_panel", { key: e.code });
   document.getElementById(id).click();
 });
+// ⌘⇧N·⌃⇧N — 「moo」 프로젝트(QUICK_REPO, Orca 에 등록된 이름)를 골라 둔 새 세션 창을 연다. 프로젝트를 고르지 않고 바로 첫 요청을 써서
+// 빠르게 물어볼 때 쓴다. ⌘N 처럼 캡처 단계에서 받아 터미널·Chat 탭에 포커스가 있어도 먹고, ⌘⇧N 은 Chrome 앱 창에서만 된다.
+const QUICK_REPO = "moo";
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyN" || !e.shiftKey || e.metaKey === e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat || panelOpen()) return;
+  plog("shortcut_panel", { key: `${e.metaKey ? "Meta" : "Control"}+Shift+KeyN` });
+  openNewSession(null, QUICK_REPO);
+}, true);
 // ⌘N 도 새 세션 창을 연다. 셸이 쓰지 않는 키라 캡처 단계에서 받아 터미널·Chat 탭에 포커스가 있어도 먹는다.
 // 창이 이미 열려 있어도 기본 동작은 막는다 — Chrome 이 새 창을 띄우지 않게 한다.
 // Chrome 앱 창에서만 된다. 일반 탭에서는 Chrome 이 ⌘N 을 페이지에 넘기지 않는다.
@@ -4534,7 +4546,8 @@ document.getElementById("newBtn").addEventListener("click", () => openNewSession
 // 새 세션의 이름 — 첫 요청의 첫 줄(빈 줄은 건너뛴다)을 RENAME_MAX 자까지. 첫 요청은 그 줄을 포함한 글 전체를 그대로 보낸다.
 // 비어 있으면 "" — 이름 없이 빈 세션을 연다(server.py launch).
 const titleOfReq = (text) => (text.split("\n").map((l) => l.trim()).find(Boolean) || "").slice(0, RENAME_MAX);
-function openNewSession(preferPath) {
+// preferName — 경로 대신 프로젝트 이름으로 골라 둔다(⌘⇧N 의 moo). 그 이름의 프로젝트가 없으면 프로젝트 고르기부터 시작한다.
+function openNewSession(preferPath, preferName = "") {
   openPanel(async (panel) => {
     panel.innerHTML = `
       <h2>새 세션</h2>
@@ -4591,7 +4604,7 @@ function openNewSession(preferPath) {
       try { last = localStorage.getItem(LAST_REPO_KEY) || ""; } catch {}
       const repos = [...rows.filter((r) => r.path === last), ...rows.filter((r) => r.path !== last)];
       picker.setList(repos);
-      if (preferPath) choose(repos.find((r) => r.path === preferPath));
+      if (preferPath || preferName) choose(repos.find((r) => (preferPath && r.path === preferPath) || (preferName && r.name === preferName)));
     } catch (e) {
       picker.fail(`프로젝트 목록을 못 읽음: ${e.message}`);
     }
@@ -5806,7 +5819,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃;·⌃'·⌃/·⌘N·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃;·⌃'·⌃/·⌘N·⌘⇧N·⌃⇧N·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));

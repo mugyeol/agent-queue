@@ -2121,7 +2121,9 @@ def commands_for(home: Path, cwd: str) -> dict:
         _cmd_failed.pop(key, None)
         _log_builtin_change(raw, static)
         rows = _merge_mcp(key, [r for r in (_probe_row(c, static) for c in raw.get("commands") or []) if r])
-        models = [{"value": m["value"], "displayName": m.get("displayName") or "", "description": m.get("description") or ""}
+        models = [{"value": m["value"], "displayName": m.get("displayName") or "", "description": m.get("description") or "",
+                   "resolvedModel": m.get("resolvedModel") or "", "overflow": bool(m.get("overflow")),
+                   "efforts": m.get("supportedEffortLevels") or []}
                   for m in raw.get("models") or [] if isinstance(m, dict) and m.get("value")]
         if models:
             _last_models[:] = models
@@ -2917,6 +2919,9 @@ def queue() -> dict:
                 "fresh": fresh,
                 # Claude Code 세션 id(등록 파일의 sessionId) — 작업 현황판의 owner.session_id 와 같으면 그 작업의 담당 세션이다.
                 "claudeSessionId": claude_sid,
+                # 이 세션이 도는 Claude Code 의 판(등록 파일의 version) — 켜 둔 세션은 옛 판으로 계속 돈다. 옛 판은 /model opus 를 옛
+                # 모델로 풀어, 페이지가 이 값을 보고 전체 이름을 보낸다(modelArg).
+                "claudeVersion": reg[1].get("version") if reg else None,
                 # 지금 도는 백그라운드 작업(background_tasks) — 세션 카드 제목 옆에 개수와 목록으로 보인다.
                 "background": background_tasks(*reg, tpath) if reg else [],
                 "updatedAt": a.get("updatedAt") or 0,

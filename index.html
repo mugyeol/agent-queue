@@ -408,6 +408,22 @@
   .sl-warn .chips button { font: inherit; font-size: var(--fs-sm); height: 26px; padding: 0 9px; border-radius: var(--r-pill); border: 1px solid var(--line);
     background: var(--panel); color: var(--ink); cursor: pointer; }
   .sl-warn .chips button:hover { border-color: var(--accent); }
+  /* 인자 없는 /model 의 고르기 — Claude Code 의 /model 창과 같은 배치(번호 · 이름 ✔ · 설명, 더 보기, effort, 키 안내). */
+  .mp-list { position: relative; margin: 6px 0 0; max-height: min(46vh, 420px); overflow: auto; }
+  .mp-row { display: grid; grid-template-columns: 1em 1.6em minmax(0, 13.5em) minmax(0, 1fr); gap: 6px; align-items: baseline;
+    padding: 4px 8px; border-radius: var(--r-md); cursor: pointer; line-height: 1.45; }
+  .mp-row:hover { background: color-mix(in oklab, var(--accent) 8%, transparent); }
+  .mp-row.on { background: color-mix(in oklab, var(--accent) 16%, transparent); }
+  .mp-row .cur, .mp-row .ok { color: var(--accent); }
+  .mp-row .no { color: var(--muted); text-align: right; }
+  .mp-row .nm { font-weight: 600; }
+  .mp-row .ds { min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mp-eff { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; padding: 0 8px; color: var(--muted); }
+  .mp-eff button { font: inherit; font-size: var(--fs-sm); height: 24px; padding: 0 8px; border-radius: var(--r-pill); border: 1px solid transparent;
+    background: none; color: var(--muted); cursor: pointer; }
+  .mp-eff button:hover { color: var(--ink); }
+  .mp-eff button.on { border-color: var(--accent); color: var(--ink); font-weight: 600; }
+  .mp-keys { margin-top: 6px; padding: 0 8px; color: var(--muted); font-size: var(--fs-xs); }
   .hint { color: var(--muted); font-size: var(--fs-sm); display: flex; gap: 12px; }
   .hint .status { margin-left: auto; }
   /* 자동 큐 모드가 넘기거나 머문 까닭 — 자주 나오므로 흐리게 한 줄로 두고, 잠시 뒤 서서히 지운다(autoNote). */
@@ -1089,6 +1105,10 @@
   html.m .sl-row.on { background: none; }
   html.m .sl-row .ds, html.m .sl-row.on .ds { grid-row: 2; grid-column: 1 / -1; display: block; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
   html.m .sl-warn .chips button { height: 38px; padding: 0 14px; font-size: var(--fs-md); }
+  html.m .mp-row { grid-template-columns: 1.6em minmax(0, 1fr); row-gap: 0; padding: 7px 8px; }
+  html.m .mp-row .cur, html.m .mp-keys { display: none; }
+  html.m .mp-row .ds { grid-column: 2; font-size: var(--fs-sm); }
+  html.m .mp-eff button { height: 36px; padding: 0 11px; }
   html.m .att button { width: 26px; height: 26px; line-height: 26px; }
   /* 작업 현황 */
   html.m .bpills { flex: none; flex-wrap: nowrap; gap: 8px; }
@@ -3364,6 +3384,13 @@ function nowSettings(id) {
   const parts = [c?.model ? `모델 ${c.model}` : "", c?.effort ? `effort ${c.effort}` : ""].filter(Boolean);
   return parts.length ? ` 지금은 ${parts.join(" · ")} 입니다.` : "";
 }
+// /model 에 줄 값. opus 같은 짧은 이름은 세션이 도는 Claude Code 판마다 다른 모델로 풀린다(2.1.353 은 Opus 5.5, 2.1.354 는 Opus 5.6).
+// 목록은 지금 깔린 판에게 받으므로, 세션의 판이 그와 다르거나 모르면 목록에 보인 모델의 전체 이름을 준다.
+const modelArg = (md, data, item) => (data.claudeVersion && item?.claudeVersion === data.claudeVersion ? md.value : md.resolvedModel || md.value);
+// 친 인자(opus · claude-opus-5-6 · Opus 5.6)에 맞는 모델 — 띄어쓰기와 -·_ 는 무시한다.
+const modelFind = (models, arg) => models.find((md) => [md.value, md.resolvedModel, md.displayName].some((n) => n && slashNorm(n) === slashNorm(arg)));
+// 지금 모델(대화 파일에서 읽은 전체 이름이나 「Opus 5.6 (default)」 꼴의 표시 이름)의 줄.
+const modelNow = (models, cur) => (cur ? modelFind(models.filter((md) => md.value !== "default"), cur.replace(/ \(default\)$/, "")) : undefined);
 // 이 세션의 목록을 받아 둔다. 받으려 한 지 maxAge 가 안 지났거나 받는 중이면 다시 받지 않는다(실패해도 그 시각부터 센다).
 function ensureCommands(id, maxAge = Infinity) {
   if (!cmdStaticAsked) {
@@ -3508,6 +3535,7 @@ function wireSlash(frontEl, front, ta, submit, keep) {
   let at = -1;
   let lastTok = null;
   let dismissed = keep?.id === front.id ? keep.dismissed : null;  // Esc 로 닫은 첫 낱말 — 바뀔 때까지 다시 열지 않는다
+  let picker = null;  // 떠 있는 모델 고르기 { data, now, at, more, efforts, effort, opts }(openModels)
   let pendingText = null;  // 확인 띠를 띄운 글 — 같은 글로 Enter 를 한 번 더 누르면 보낸다
   // 질문 창·권한 확인 창이 떠 있으면(waiting·blocked) 입력칸 글은 그 창의 답으로 가니 열지 않는다.
   const usable = () => !ta.disabled && front.state !== "waiting" && front.state !== "blocked";
@@ -3521,6 +3549,7 @@ function wireSlash(frontEl, front, ta, submit, keep) {
   }
   function refresh() {
     paintGhost();
+    if (picker) return;
     if (!ta.value.startsWith("/")) dismissed = null;
     const tok = usable() ? slashToken(ta.value, ta.selectionStart) : null;
     if (tok === null || tok === dismissed) {
@@ -3625,6 +3654,7 @@ function wireSlash(frontEl, front, ta, submit, keep) {
   }
   function showWarn(kind, title, text, chips) {
     if (M) text = M.plain(text);
+    picker = null;
     warn.className = kind ? `sl-warn ${kind}` : "sl-warn";
     warn.innerHTML = "<b></b><p></p>";
     warn.querySelector("b").textContent = title;
@@ -3648,6 +3678,113 @@ function wireSlash(frontEl, front, ta, submit, keep) {
   function hideWarn() {
     warn.hidden = true;
     pendingText = null;
+    picker = null;
+  }
+  // 인자 없는 /model — Claude Code 의 /model 창과 같은 목록을 띠에 그린다. overflow 인 모델은 「More models」 뒤에 접어 둔다.
+  function openModels(data, opts) {
+    const conv = convs.get(front.id);
+    const now = modelNow(data.models, conv?.model);
+    showWarn("pick", "Select model", "고른 모델은 새 세션의 기본값으로도 저장됩니다.");
+    picker = { data, now, at: 0, more: !!now?.overflow, effort: conv?.effort ?? null, was: conv?.effort ?? null, opts };
+    picker.at = Math.max(0, modelRows().indexOf(now));
+    paintModels();
+    return true;
+  }
+  // 보이는 줄 — 모델과, 접힌 모델이 있으면 맨 끝의 null(More models).
+  function modelRows() {
+    const all = picker.data.models;
+    const main = all.filter((md) => !md.overflow);
+    const rest = all.filter((md) => md.overflow);
+    return picker.more || !rest.length ? [...main, ...rest] : [...main, null];
+  }
+  const modelEfforts = () => modelRows()[picker.at]?.efforts ?? [];
+  function paintModels() {
+    const list = document.createElement("div");
+    list.className = "mp-list";
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "모델");
+    const top = warn.querySelector(".mp-list")?.scrollTop ?? 0;
+    list.append(...modelRows().map((md, i) => {
+      const d = document.createElement("div");
+      d.className = i === picker.at ? "mp-row on" : "mp-row";
+      d.setAttribute("role", "option");
+      d.setAttribute("aria-selected", String(i === picker.at));
+      const name = md ? `${esc(md.displayName || md.value)}${md === picker.now ? ' <span class="ok">✔</span>' : ""}` : "More models";
+      d.innerHTML = `<span class="cur">${i === picker.at ? "❯" : ""}</span><span class="no">${md ? `${i + 1}.` : "▸"}</span>`
+        + `<span class="nm">${name}</span><span class="ds">${esc(md?.description || "")}</span>`;
+      if (md) d.title = `/model ${modelArg(md, picker.data, liveFront())}`;
+      d.addEventListener("mousedown", (e) => e.preventDefault());  // 커서를 입력칸에 남긴다
+      d.addEventListener("click", () => pickModel(i));
+      return d;
+    }));
+    const eff = document.createElement("div");
+    eff.className = "mp-eff";
+    const levels = modelEfforts();
+    if (levels.length) {
+      eff.append("effort", ...levels.map((v) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = v;
+        b.className = v === picker.effort ? "on" : "";
+        b.setAttribute("aria-pressed", String(v === picker.effort));
+        b.addEventListener("mousedown", (e) => e.preventDefault());
+        b.addEventListener("click", () => {
+          picker.effort = v;
+          paintModels();
+        });
+        return b;
+      }));
+    }
+    const keys = document.createElement("div");
+    keys.className = "mp-keys";
+    keys.textContent = `↑/↓ 이동 · ${levels.length ? "←/→ effort · " : ""}번호나 Enter 로 고르기 · Esc 취소`;
+    warn.querySelectorAll(".mp-list, .mp-eff, .mp-keys").forEach((el) => el.remove());
+    warn.append(list, eff, keys);
+    list.scrollTop = top;
+    // 고른 줄이 보이게 목록 안에서만 굴린다 — scrollIntoView 는 카드 본문도 움직인다.
+    const row = list.children[picker.at];
+    if (row && row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (row && row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+  }
+  const liveFront = () => items.find((x) => x.id === front.id) ?? front;
+  function pickModel(i) {
+    const md = modelRows()[i];
+    if (md === undefined) return;
+    picker.at = i;
+    if (md === null) {
+      picker.more = true;
+      paintModels();
+      return;
+    }
+    const { data, effort, was, now, opts } = picker;
+    const setEffort = effort && effort !== was && md.efforts.includes(effort) ? `/effort ${effort}` : "";
+    const setModel = `/model ${modelArg(md, data, liveFront())}`;
+    if (!setEffort) return sendText(setModel, opts);
+    if (md === now) return sendText(setEffort, opts);  // effort 만 바꿨다
+    hideWarn();
+    // 둘 다 바꿨다 — effort 를 먼저 보낸다. 바로 끝나는 명령이라 뒤에 친 /model 과 섞이지 않는다.
+    void act("send", front, setEffort, undefined, { stay: true, interrupt: opts.interrupt }).then(() => {
+      if (drafts.get(front.id) === setEffort) return;  // 보내지 못해 입력칸에 되살아났다
+      void act("send", liveFront(), setModel, undefined, { ...opts, interrupt: false });
+      reloadConvSoon(front.id);
+    });
+  }
+  // 모델 고르기가 떠 있을 때의 키. 받았으면 true.
+  function modelKey(key, code) {
+    const n = modelRows().length;
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code)?.[1];
+    if (key === "ArrowDown" || key === "ArrowUp") picker.at = (picker.at + (key === "ArrowDown" ? 1 : -1) + n) % n;
+    else if (key === "ArrowLeft" || key === "ArrowRight") {
+      const levels = modelEfforts();
+      if (!levels.length) return true;
+      const i = levels.indexOf(picker.effort);
+      picker.effort = i < 0 ? levels[Math.floor((levels.length - 1) / 2)] : levels[Math.max(0, Math.min(levels.length - 1, i + (key === "ArrowRight" ? 1 : -1)))];
+    } else if (key === "Enter" || digit) {
+      pickModel(digit ? Number(digit) - 1 : picker.at);
+      return true;
+    } else return false;
+    paintModels();
+    return true;
   }
   // /rename 이름 — 카드 제목 바꾸기(startRename)와 같은 길(/api/rename)로 보낸다. done 이 아니면 답이 끝난 뒤에 친다. 한 줄 RENAME_MAX 자까지 받고,
   // 보낸 이름을 제목에 바로 보인다. ⌘Enter 로 보냈으면 보내기처럼 다음 세션으로 넘긴다.
@@ -3731,8 +3868,19 @@ function wireSlash(frontEl, front, ta, submit, keep) {
       mark("model");
       const models = data.models || [];
       if (!models.length) return showWarn("block", `/model 에 줄 값을 고르지 못했습니다.${nowSettings(front.id)}`, `이 세션의 모델 목록을 아직 받지 못했습니다. /model opus 처럼 값을 붙여 보내세요.`);
-      return showWarn("pick", `어느 모델로 바꿀까요?${nowSettings(front.id)}`, `인자 없이 보내면 터미널에 모델 고르는 창이 떠서, 여기서 고르면 /model <값> 으로 보냅니다.`,
-        models.map((md) => [md.displayName && md.displayName !== md.value ? `${md.value} · ${md.displayName}` : md.value, md.description, () => sendText(`/model ${md.value}`, opts)]));
+      return openModels(data, opts);
+    }
+    if (c.ui === "model") {
+      const md = modelFind(data.models || [], args);
+      const to = md && args !== md.resolvedModel ? modelArg(md, data, liveFront()) : args;
+      if (!md && /\s/.test(args)) {
+        mark("model_bad");
+        return showWarn("block", "/model 뒤에는 모델 이름만 씁니다.", "뒤에 붙은 글까지 모델 이름으로 읽혀 바뀌지 않습니다. /model 만 보내면 목록에서 고를 수 있습니다.");
+      }
+      if (to === args) return false;
+      mark("model_full");
+      sendText(`/model ${to}`, opts);
+      return true;
     }
     if (c.ui === "resume" && !args) {
       mark("resume");
@@ -3783,6 +3931,11 @@ function wireSlash(frontEl, front, ta, submit, keep) {
         dismissed = lastTok;
         close();
       } else hideWarn();
+      return true;
+    }
+    if (picker && !e.ctrlKey && !e.altKey && !e.shiftKey && (bare || key === "Enter") && modelKey(key, e.code)) {
+      e.preventDefault();
+      if (composing) slashIme = { code: e.code, until: Date.now() + 600 };
       return true;
     }
     if (!open) return false;

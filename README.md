@@ -223,8 +223,11 @@ Claude Code 가 명령 실행이나 파일 수정을 허락해 달라는 창을 
   - 인자 없이 보내면 터미널에 고르는 창이 뜨는 명령(`/config`·`/mcp`·`/effort`·`/export` 등)은 인자가 있을 때만 보냅니다.
   - 세션이 바뀌거나 사용량이 드는 명령(노란 「확인 후 보냄」 딱지, `/clear`·`/exit`·`/branch`·`/ultrareview` 등)과 목록에 없는 명령은 노란 띠에 무엇이 바뀌는지 적습니다. Enter 를 한 번 더 누르면 보냅니다.
   - `/rename 새 이름` 은 카드 제목을 눌러 이름을 바꿀 때와 같은 길로 보냅니다. 답하는 중이면 답이 끝난 뒤에 치고, 한 줄 80자까지 받습니다.
-  - 인자 없는 `/model` 은 터미널 창 대신 띠에 모델 단추를 띄우고, 누르면 `/model <값>` 을 보냅니다. 인자 없는 `/effort` 도 같은 띠에 `low`·`medium`·`high`·`xhigh`·`max`·`auto` 단추를 띄우고, 지금 수준의 단추에 「지금」을 붙입니다. 인자 없는 `/resume` 은 막고 ⌃R 을 알려 줍니다.
-  - 두 띠의 제목 끝에 지금 모델과 effort 를 보입니다(「지금은 모델 claude-opus-5-5 · effort medium 입니다」). 서버가 대화 파일에서 마지막 답의 `requestedModel`·`effort` 를 읽고, 그 뒤에 친 `/model`·`/effort` 의 결과 줄(「Set model to …」·「Set effort level to …」)이 있으면 그 값으로 바꿉니다(`_note_settings`, `/api/conversation` 의 `model`·`effort`). 대화가 없는 새 세션은 모르므로 붙이지 않습니다.
+  - 인자 없는 `/model` 은 터미널 창 대신, 입력칸 위에 Claude Code 의 `/model` 창과 같은 목록을 띄웁니다. ↑↓ 로 옮기고, ←→ 로 effort 를 바꾸고, Enter 나 번호로 고릅니다. 지금 모델에는 ✔ 가 붙고, 옛 모델은 「More models」 뒤에 접혀 있습니다. 모델과 effort 를 함께 바꾸면 `/effort <값>` 과 `/model <값>` 을 차례로 보냅니다. Claude Code 창의 `s`(이 세션에만 적용)는 없습니다.
+  - `opus` 같은 짧은 이름은 세션이 도는 Claude Code 의 판이 정한 모델로 풀립니다. 켜 둔 세션은 옛 판으로 계속 돌아, 2.1.353 세션에서는 `/model opus` 가 Opus 5.5 로 바뀝니다. 그래서 세션의 판(`/api/queue` 의 `claudeVersion`)이 지금 깔린 판과 다르면 `/model claude-opus-5-6` 처럼 전체 이름으로 바꿔 보냅니다(`modelArg`). 이때는 새 세션의 기본 모델도 전체 이름으로 저장됩니다.
+  - `/model` 뒤에 띄어쓰기가 든 글이 붙어 있고 목록의 모델 이름과 맞지 않으면 보내지 않습니다.
+  - 인자 없는 `/effort` 는 띠에 `low`·`medium`·`high`·`xhigh`·`max`·`auto` 단추를 띄우고, 지금 수준의 단추에 「지금」을 붙입니다. 인자 없는 `/resume` 은 막고 ⌃R 을 알려 줍니다.
+  - `/effort` 띠의 제목 끝에 지금 모델과 effort 를 보입니다(「지금은 모델 claude-opus-5-5 · effort medium 입니다」). 서버가 대화 파일에서 마지막 답의 `requestedModel`·`effort` 를 읽고, 그 뒤에 친 `/model`·`/effort` 의 결과 줄(「Set model to …」·「Set effort level to …」)이 있으면 그 값으로 바꿉니다(`_note_settings`, `/api/conversation` 의 `model`·`effort`). 대화가 없는 새 세션은 모르므로 붙이지 않습니다.
   - 이미지를 붙인 채로는 명령을 보내지 않습니다. 이미지가 명령 앞이나 명령 인자 사이에 들어가 Claude Code 가 명령으로 읽지 못하기 때문입니다.
 - 일하는 중(working)인 세션에 보낸 명령은 Claude Code 가 지금 턴이 끝난 뒤 실행합니다. 목록 바닥줄에도 그렇게 적힙니다.
 - 터미널에서 도는 명령(`/model`·`/context` 등)과 그 결과는 세션 카드에 흐린 한 줄로 보입니다(「`/model opus` → Set model to `Opus 5.5` …」). 결과가 여러 줄이면 첫 줄만 보이고, 「전체 보기」를 누르면 펼칩니다. 마지막 답 뒤에 친 명령은 마지막 답 아래에 붙습니다. 이런 명령은 Orca 의 세션 상태를 바꾸지 않습니다. 그래서 보낸 직후 「답을 만드는 중」으로 보이던 카드가, 결과가 대화 파일에 적히면 원래 상태로 돌아옵니다.

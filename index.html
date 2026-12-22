@@ -1095,7 +1095,7 @@ function assignWsColors(names) {
 function wsColor(name) {
   return wsColors.get(name) || WS_PALETTE[hashName(name || "") % WS_PALETTE.length];
 }
-// file: 링크를 남긴다 — DOMPurify 기본값은 file: 주소를 지운다. 누르면 서버가 연다(/api/open).
+// file: 링크를 남긴다 — DOMPurify 기본값은 file: 주소를 지운다. 누르면 openFile 이 연다.
 const PURIFY = { ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i };
 // 지금 맨 앞에 붙든 세션 — 새 답이 와도 내가 처리할 때까지 바뀌지 않는다.
 let currentId = null;
@@ -1815,7 +1815,7 @@ function fillDocs(id) {
     row.querySelector(".d").textContent = d.title;
     row.querySelector(".p").textContent = `${d.path} · ${ago(d.updatedAt)}`;
     row.addEventListener("click", () => {
-      api("/api/open", { url: d.url }).catch((err) => setStatus(`열지 못함: ${err.message}`));
+      openFile(d.url).catch((err) => setStatus(`열지 못함: ${err.message}`));
     });
     return row;
   });
@@ -2356,7 +2356,14 @@ function renderFilters(everyone) {
   }
 }
 
-// 답 속 링크와 작업 상세의 문서 링크 — file: 은 서버가 macOS open 으로 열고(브라우저는 http 페이지에서 file: 로 못 넘어간다),
+// file: 링크를 연다 — 브라우저는 http 페이지에서 file: 로 못 넘어가 서버에 맡긴다. 서버가 도는 맥에서 눌렀으면 서버가 macOS open 으로 열고,
+// 맥북에서 프록시로 들어와 눌렀으면 서버가 준 http 주소를 이 브라우저의 새 탭으로 연다.
+async function openFile(url) {
+  const r = await api("/api/open", { url });
+  if (r.viewPath) window.open(`http://${location.hostname}:${r.viewPort}${r.viewPath}`, "_blank", "noopener");
+}
+
+// 답 속 링크와 작업 상세의 문서 링크 — file: 은 openFile 로 열고,
 // 웹 주소는 새 탭으로 연다.
 document.addEventListener("click", (e) => {
   const a = e.target.closest("#front .body a[href], #sideMsgs a[href], #panel .links a[href]");
@@ -2365,7 +2372,7 @@ document.addEventListener("click", (e) => {
   if (href.startsWith("file:")) {
     e.preventDefault();
     const inPanel = !!a.closest("#panel");
-    api("/api/open", { url: href }).catch((err) => (inPanel ? flash(`열지 못함: ${err.message}`) : setStatus(`열지 못함: ${err.message}`)));
+    openFile(href).catch((err) => (inPanel ? flash(`열지 못함: ${err.message}`) : setStatus(`열지 못함: ${err.message}`)));
   } else if (/^https?:/i.test(href)) {
     e.preventDefault();
     window.open(href, "_blank", "noopener");

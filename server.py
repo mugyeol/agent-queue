@@ -13,7 +13,8 @@ Orca CLI 를 그대로 부른다.
         권한 확인 창도 화면에서 읽고, 같은 창인지 다시 읽어 맞댄 뒤 고른다(permit)
 - 되돌리기 Claude 가 일하는 동안 쌓인 글은 ↑ 로 꺼내 대화 파일의 popAll 줄에서 읽어 돌려주고, 터미널 입력줄은 ⌃U 로 비운다(unqueue)
 - 진행  카드에 띄운 working 세션의 터미널 화면에서 Claude Code 의 진행 줄(경과 시간·토큰 수)을 읽는다(screen_progress)
-- 파일  답 속 file:// 링크는 페이지가 /api/open 으로 넘기고 macOS open 으로 연다
+- 파일  답 속 file:// 링크는 페이지가 /api/open 으로 넘긴다. 이 맥에서 눌렀으면 macOS open 으로 열고(HTML·Markdown 은 Chrome),
+        맥북에서 SSH 프록시로 들어와 눌렀으면 문서를 VIEW_PORT 의 http 주소로 내줘 맥북 Chrome 새 탭에서 연다(ViewHandler)
 - 새 세션 orca agent launch --agent claude(launch). 이름을 주면 orca terminal create 로 claude -n <이름> · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
 - 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
@@ -38,9 +39,11 @@ from __future__ import annotations
 import base64
 import fcntl
 import hashlib
+import hmac
 import html
 import importlib.util
 import json
+import mimetypes
 import os
 import pty
 import re
@@ -59,7 +62,7 @@ import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 ORCA = "/Applications/Orca.app/Contents/Resources/bin/orca"
 HOST = "127.0.0.1"
@@ -3143,6 +3146,138 @@ def term_get(term_id: str) -> Shell:
     return sh
 
 
+# ── 문서를 http 로 보여 주기(맥북에서 누른 링크) ─────────────────────────
+# 맥북은 SSH 의 SOCKS 프록시로 이 서버에 닿는다. 맥북에서 누른 file:// 링크를 여기서 open 하면 이 맥의 화면에 뜨므로, 문서를
+# http 로 내주고 맥북 Chrome 이 새 탭으로 열게 한다. 포트를 따로 쓴다 — 클큐와 같은 출처면 문서 속 스크립트가 클큐 토큰을
+# 읽어 터미널에 입력할 수 있다.
+VIEW_PORT = PORT + 1
+MD_SUFFIXES = (".md", ".markdown")
+CHROME_SUFFIXES = (".html", ".htm", *MD_SUFFIXES)
+VIEW_VENDOR = ("marked.min.js", "purify.min.js")
+MD_PAGE = """<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<script src="/vendor/marked.min.js"></script><script src="/vendor/purify.min.js"></script>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d8dade, #3a3d42); --soft: light-dark(#f4f5f6, #24272b); --muted: light-dark(#5d636b, #a2a8b0); }
+  body { margin: 0 auto; max-width: 860px; padding: 40px 24px 80px; font: 16px/1.7 -apple-system, "Apple SD Gothic Neo", sans-serif;
+    background: light-dark(#fff, #191b1e); color: light-dark(#1f2328, #e4e6e9); overflow-wrap: break-word; }
+  h1, h2, h3, h4 { line-height: 1.35; margin: 1.6em 0 .6em; } h1:first-child { margin-top: 0; }
+  h1, h2 { padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+  a { color: light-dark(#0b62d6, #7db4ff); }
+  code { font: .88em ui-monospace, Menlo, monospace; background: var(--soft); padding: .15em .35em; border-radius: 4px; }
+  pre { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+  th, td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; vertical-align: top; } th { background: var(--soft); }
+  blockquote { margin: 1em 0; padding: 0 1em; border-left: 3px solid var(--line); color: var(--muted); }
+  img { max-width: 100%; } hr { border: 0; border-top: 1px solid var(--line); }
+</style></head><body><main id="doc"></main>
+<script type="application/json" id="src">__SOURCE__</script>
+<script>
+  const text = JSON.parse(document.getElementById("src").textContent).replace(/^---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n/, "");
+  document.getElementById("doc").innerHTML = DOMPurify.sanitize(marked.parse(text));
+</script></body></html>
+"""
+
+
+def from_other_mac(client_port: int) -> bool:
+    """이 연결이 SSH 를 거쳐 왔는가 — 맥북의 프록시로 온 연결은 이 맥에서 sshd 프로세스가 맺는다. 모르면 이 맥으로 본다."""
+    try:
+        out = subprocess.run(
+            ["/usr/sbin/lsof", "-nP", "-a", f"-iTCP@{HOST}:{client_port}", "-sTCP:ESTABLISHED", "-Fcn"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    command = ""
+    for line in out.splitlines():
+        if line.startswith("c"):
+            command = line[1:]
+        elif line.startswith(f"n{HOST}:{client_port}->"):
+            return command.startswith("sshd")
+    return False
+
+
+def view_sign(root: Path) -> str:
+    return hmac.new(TOKEN.encode(), f"view:{root}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def view_path(path: Path) -> str:
+    """문서를 보여 줄 주소의 경로 — /<서명>/<절대경로>. 서명은 문서가 든 폴더까지만 열어 준다(그림·스크립트를 함께 읽게).
+
+    홈 폴더나 그 위 폴더에 바로 든 문서는 그 파일 하나만 연다 — 폴더째 열면 홈 전체를 읽을 수 있다."""
+    path = path.resolve()
+    root = path if Path.home().resolve().is_relative_to(path.parent) else path.parent
+    return f"/{view_sign(root)}{quote(str(path))}"
+
+
+def view_file(raw: str) -> Path | None:
+    """주소의 경로 → 내줄 파일. 서명한 폴더 밖이거나, 그 안의 숨김 파일(.env·.token 등)이거나, 없는 파일이면 None."""
+    sign, _, rest = unquote(urlsplit(raw).path).lstrip("/").partition("/")
+    try:
+        path = Path("/" + rest).resolve()
+        if not path.is_file():
+            return None
+    except (OSError, ValueError):
+        return None
+    for root in (path, *path.parents):
+        if secrets.compare_digest(sign.encode(), view_sign(root).encode()):
+            # 링크로 직접 연 숨김 파일은 view_path 가 서명한 폴더에 들어도 막힌다 — 문서가 아니라 설정이나 비밀값이다.
+            inside = path.relative_to(root).parts or (path.name,)
+            return None if any(part.startswith(".") for part in inside) else path
+    return None
+
+
+def view_content(path: Path) -> tuple[bytes, str]:
+    data = path.read_bytes()
+    suffix = path.suffix.lower()
+    if suffix in MD_SUFFIXES:
+        source = json.dumps(data.decode("utf-8", "replace"), ensure_ascii=False).replace("<", "\\u003c")
+        page = MD_PAGE.replace("__TITLE__", html.escape(path.name)).replace("__SOURCE__", source)
+        return page.encode(), "text/html; charset=utf-8"
+    ctype = mimetypes.guess_type(path.name)[0] or ""
+    if ctype.startswith(("image/", "audio/", "video/", "font/")) or ctype == "application/pdf":
+        return data, ctype
+    if ctype in ("text/html", "text/css", "text/javascript", "application/javascript", "application/json"):
+        return data, f"{ctype}; charset=utf-8"
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data, ctype or "application/octet-stream"
+    return data, "text/plain; charset=utf-8"  # csv·코드 — 원래 형식으로 주면 Chrome 이 보여 주지 않고 내려받는다
+
+
+class ViewHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, status: int, body: bytes, ctype: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")  # 문서가 부르는 바깥 서버에 서명이 든 주소를 넘기지 않는다
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Host") not in {f"{HOST}:{VIEW_PORT}", f"localhost:{VIEW_PORT}"}:
+            return self._send(403, b"host", "text/plain; charset=utf-8")
+        name = self.path.removeprefix("/vendor/")
+        if name in VIEW_VENDOR:
+            return self._send(200, (VENDOR_DIR / name).read_bytes(), VENDOR_TYPES[name])
+        path = view_file(self.path)
+        try:
+            body, ctype = view_content(path) if path else (None, "")
+        except OSError:
+            body = None
+        if body is None:
+            return self._send(404, "파일이 없거나 이 주소로 열 수 없습니다.".encode(), "text/plain; charset=utf-8")
+        self._send(200, body, ctype)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # 요청마다 찍지 않는다(폴링이 잦다)
         pass
@@ -3545,7 +3680,9 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(404, {"error": "not found"})
 
     def _open(self, url: str) -> None:
-        """답 속 file:// 링크를 macOS open 으로 연다 — 브라우저는 http 페이지에서 file:// 로 넘어가지 않는다.
+        """답 속 file:// 링크를 연다 — 브라우저는 http 페이지에서 file:// 로 넘어가지 않는다.
+
+        이 맥에서 눌렀으면 macOS open 으로 열고, 맥북에서 눌렀으면 페이지가 새 탭으로 열 주소(viewPort·viewPath)를 준다.
 
         실행되는 파일(.app · .command 등)은 열지 않는다 — 답 글에 든 링크 한 번 누름으로 프로그램이 돌면 안 된다.
         """
@@ -3556,8 +3693,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": f"없는 경로: {path}"})
         if any(part.lower().endswith(NO_OPEN_SUFFIXES) for part in path.parts):
             return self._json(400, {"error": f"실행되는 파일은 열지 않습니다: {path.name}"})
-        # HTML 문서는 Chrome 으로 연다 — 기본 앱(맥 앱)으로 열면 페이지가 뜨지 않을 때가 있다.
-        cmd = ["open", "-a", "Google Chrome", str(path)] if path.suffix.lower() in (".html", ".htm") else ["open", str(path)]
+        if from_other_mac(self.client_address[1]):
+            if not path.is_file():
+                return self._json(400, {"error": f"폴더는 다른 맥에서 열 수 없습니다: {path}"})
+            log("open_file", path=str(path), via="http")
+            return self._json(200, {"viewPort": VIEW_PORT, "viewPath": view_path(path)})
+        # HTML·Markdown 은 Chrome 으로 연다. Markdown 은 Chrome 의 local-folder-viewer 확장이 서식을 입혀 보여 준다.
+        cmd = ["open", "-a", "Google Chrome", str(path)] if path.suffix.lower() in CHROME_SUFFIXES else ["open", str(path)]
         subprocess.run(cmd, check=False, timeout=CLI_TIMEOUT_S)
         log("open_file", path=str(path))
         self._json(200, {"opened": str(path)})
@@ -3567,4 +3709,10 @@ if __name__ == "__main__":
     print(f"클큐: http://{HOST}:{PORT}", flush=True)
     print(f"로그: {LOG_DIR}/queueing-{time.strftime('%Y-%m-%d')}.jsonl", flush=True)
     log("server_start", port=PORT, pid=os.getpid())
+    try:
+        view_server = ThreadingHTTPServer((HOST, VIEW_PORT), ViewHandler)
+        threading.Thread(target=view_server.serve_forever, daemon=True).start()
+    except OSError as e:  # 다른 프로그램이 그 포트를 쓴다 — 맥북에서 문서를 여는 것만 안 된다
+        log("view_server_error", port=VIEW_PORT, error=snip(e))
+        print(f"문서 보기 포트 {VIEW_PORT} 를 열지 못함: {e}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

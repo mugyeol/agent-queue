@@ -1551,8 +1551,8 @@ def history(session_id: str, since: int | None = None, epoch: str | None = None)
                          if (mine := my_request(q["text"])) and not mine.startswith("<scheduled-task")]
                 out = {"entries": entries, "source": "transcript", "epoch": st["epoch"], "ver": st["ver"], "full": full,
                        "queue": queue, "turnAt": st["turnAt"], "model": st["model"], "effort": st["effort"]}
-                # 지금 턴이 도구를 부르기 시작했는가 — 자동 큐 모드가 머물던 카드를 넘길 때 본다.
-                out["toolAt"] = st["turns"][-1]["toolAt"] if st["turns"] else 0
+                # 지금 턴의 도구 호출 수 — 자동 큐 모드가 머물던 카드를 넘길 때 본다.
+                out["turnTools"] = st["turns"][-1]["tools"] if st["turns"] else 0
                 out["docs"] = session_docs(st)
             return out
     entries = orca("agent", "read", "--id", session_id, "--limit", HISTORY_LIMIT_ORCA).get("entries") or []

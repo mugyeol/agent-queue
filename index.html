@@ -2833,7 +2833,7 @@ function mergeConv(had, d) {
     if (raw.length > CONV_KEEP) raw.splice(0, raw.length - CONV_KEEP);
   }
   return {
-    raw, epoch: d.epoch ?? null, ver: d.ver ?? 0, source: d.source, queue: d.queue ?? [], turnAt: d.turnAt ?? 0, toolAt: d.toolAt ?? 0,
+    raw, epoch: d.epoch ?? null, ver: d.ver ?? 0, source: d.source, queue: d.queue ?? [], turnAt: d.turnAt ?? 0, turnTools: d.turnTools ?? 0,
     model: d.model ?? had?.model ?? null, effort: d.effort ?? had?.effort ?? null,
     progress: d.progress ?? null, progressAt: Date.now(), shown: had?.shown ?? CONV_STEP, view: had?.view ?? null,
     progSecs: had?.progSecs ?? null,
@@ -3740,10 +3740,11 @@ function leave(kind) {
 // ── 자동 큐 모드 ─────────────────────────────────────────────
 // Enter 로 보내면 그 카드에 남은 채 서버에 답에 드는 일을 묻는다(/api/judge — Sonnet 이 상·중·하로 판정, server.py judge).
 // 상이거나 AUTO_JUDGE_MS 안에 판정이 안 오면 다음 세션으로 넘긴다. 중·하면 머물다가 보낸 지 AUTO_STAY_MS 가 지나면 넘긴다.
-// 하는 Claude 가 첫 도구를 불러도 넘긴다 — 중은 도구를 한두 번 쓰는 일이라 이 규칙을 두면 거의 다 넘어간다. 그사이 답이 끝나거나, 창이 뜨거나, 다음 글을 쓰기 시작하면 넘기지 않는다.
+// 그 전이라도 Claude 가 도구를 AUTO_TOOLS 번 부르면 넘긴다 — 하는 첫 호출, 중은 두 번째 호출이다. 그사이 답이 끝나거나, 창이 뜨거나, 다음 글을 쓰기 시작하면 넘기지 않는다.
 // 넘긴 까닭은 새 카드의 답 칸 아래에 흐리게 보이고(autoNote), 한 일은 판정 id 와 함께 서버 기록에 남긴다(reportAuto).
 const AUTO_JUDGE_MS = 3000;
-const AUTO_STAY_MS = 12000;
+const AUTO_STAY_MS = 10000;
+const AUTO_TOOLS = { low: 1, medium: 2 };
 const AUTO_TICK_MS = 200;
 const AUTO_NOTE_MS = 5000;
 const AUTO_BACK_MS = 20000;  // 넘긴 뒤 이 안에 그 세션을 다시 열면 잘못 넘긴 것으로 보고 기록한다
@@ -3855,7 +3856,9 @@ function autoTick() {
     return;
   }
   const c = convs.get(run.id);
-  if (run.grade === "low" && c && run.turnAt !== null && c.turnAt > run.turnAt && c.toolAt >= c.turnAt) goAuto("tool", "금방 끝날 줄 알았는데 도구를 쓰기 시작해 넘겼습니다");
+  if (c && run.turnAt !== null && c.turnAt > run.turnAt && c.turnTools >= AUTO_TOOLS[run.grade]) {
+    goAuto("tool", run.grade === "low" ? "금방 끝날 줄 알았는데 도구를 쓰기 시작해 넘겼습니다" : "도구를 두 번 이상 써서 넘겼습니다");
+  }
   else if (waited >= AUTO_STAY_MS) goAuto("limit", `${AUTO_STAY_MS / 1000}초가 지나도 안 끝나 넘겼습니다`);
 }
 setInterval(autoTick, AUTO_TICK_MS);
@@ -4007,7 +4010,7 @@ function applyQueueMode() {
   queueModeBtn.title = {
     off: "큐 모드가 꺼져 있습니다 — Enter 는 보내고 이 카드에 남고, ⌘Enter 는 보내고 다음 세션으로 넘깁니다. 누르거나 ⌃U 로 켭니다",
     on: "큐 모드가 켜져 있습니다 — Enter 는 보내고 다음 세션으로 넘기고, ⌘Enter 는 보내고 이 카드에 남습니다. 누르거나 ⌃U 로 자동으로 바꿉니다",
-    auto: "큐 모드가 자동입니다 — Enter 로 보내면 오래 걸릴 답은 다음 세션으로 넘기고, 그 밖의 답은 이 카드에서 12초까지 기다립니다. ⌘Enter 는 늘 넘깁니다. 누르거나 ⌃U 로 끕니다",
+    auto: "큐 모드가 자동입니다 — Enter 로 보내면 오래 걸릴 답은 다음 세션으로 넘기고, 그 밖의 답은 이 카드에서 10초까지 기다립니다. ⌘Enter 는 늘 넘깁니다. 누르거나 ⌃U 로 끕니다",
   }[queueMode];
   document.getElementById("kbdEnter").textContent = {
     off: "보내고 이 세션 카드에서 대기", on: "보내고 다음 세션으로 넘기기(큐 모드) — 빈 칸이면 넘기기만",

@@ -14,7 +14,7 @@ Orca CLI 를 그대로 부른다.
 - 되돌리기 Claude 가 일하는 동안 쌓인 글은 ↑ 로 꺼내 대화 파일의 popAll 줄에서 읽어 돌려주고, 터미널 입력줄은 ⌃U 로 비운다(unqueue)
 - 진행  카드에 띄운 working 세션의 터미널 화면에서 Claude Code 의 진행 줄(경과 시간·토큰 수)을 읽는다(screen_progress)
 - 파일  답 속 file:// 링크는 페이지가 /api/open 으로 넘긴다. 이 맥에서 눌렀으면 macOS open 으로 열고(HTML·Markdown 은 Chrome),
-        맥북에서 SSH 프록시로 들어와 눌렀으면 문서를 VIEW_PORT 의 http 주소로 내줘 맥북 Chrome 새 탭에서 연다(ViewHandler)
+        다른 기기(Tailscale 주소나 맥북의 SSH 프록시)에서 눌렀으면 문서를 VIEW_PORT 의 http 주소로 내줘 그 기기의 새 탭에서 연다(ViewHandler)
 - 새 세션 orca agent launch --agent claude(launch). 이름을 주면 orca terminal create 로 claude -n <이름> · resume 은 대화 파일 목록(resumable)에서 골라 orca terminal create 로 claude --resume(resume)
 - 이미지 /api/upload 로 ~/.cache/queueing/uploads 에 저장, 보낼 때 경로만 붙여넣기 표시로 감싸 첨부(attach_images)
 - 로그  logs/queueing-YYYY-MM-DD.jsonl — 서버 사건과 페이지 사건(/api/log)을 한 줄에 하나씩(log)
@@ -32,6 +32,7 @@ Orca CLI 를 그대로 부른다.
 
 이 서버는 터미널에 입력을 칠 수 있어 127.0.0.1 에만 열고, 처음 켤 때 만든 토큰(.token)을 요청 헤더로 받는다
 (다른 사이트가 보낸 요청은 그 헤더를 못 붙인다). Host 헤더도 이 주소만 받는다.
+다른 기기는 tailscale serve 가 이 주소로 넘겨준 요청만 받는다 — 이 맥의 Tailscale 이름으로 왔고, 보낸 사람이 이 맥의 주인일 때다(via_tailscale).
 """
 
 from __future__ import annotations
@@ -3181,6 +3182,46 @@ MD_PAGE = """<!DOCTYPE html>
 """
 
 
+# tailscale serve 가 받아 넘겨주는 포트 — 페이지는 주소에 포트를 안 쓰게 80, 문서는 VIEW_PORT 그대로다(README 「폰과 다른 맥에서 열기」).
+TAIL_PORT = 80
+TAILSCALE = shutil.which("tailscale") or "/usr/local/bin/tailscale"
+TAIL_RETRY_S = 30
+_tail_lock = threading.Lock()
+_tail: dict = {"names": frozenset(), "owner": "", "at": float("-inf")}
+
+
+def tail_self(refresh: bool = False) -> dict:
+    """이 맥의 Tailscale 이름(짧은 이름·전체 이름)과 주인의 로그인. 한 번 읽어 두고, refresh 면 30초에 한 번까지만 다시 읽는다."""
+    with _tail_lock:
+        if (refresh or not _tail["names"]) and time.monotonic() - _tail["at"] >= TAIL_RETRY_S:
+            _tail["at"] = time.monotonic()
+            try:
+                out = json.loads(subprocess.run([TAILSCALE, "status", "--json", "--peers=false"],
+                                                capture_output=True, text=True, timeout=5).stdout)
+                full = out["Self"]["DNSName"].rstrip(".").lower()
+                owner = out["User"][str(out["Self"]["UserID"])]["LoginName"]
+                if full and owner:
+                    _tail.update(names=frozenset({full, full.partition(".")[0]}), owner=owner)
+            except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as e:
+                log("tailscale_status_error", error=snip(e))
+        return dict(_tail)
+
+
+def via_tailscale(headers, port: int) -> bool:
+    """tailscale serve 가 넘겨준 주인의 요청인가. serve 는 보낸 사람의 로그인을 헤더로 붙이고, 밖에서 보낸 같은 이름의 헤더는 지운다."""
+    login = headers.get("Tailscale-User-Login")
+    if not login:
+        return False
+    name, _, got = headers.get("Host", "").lower().partition(":")
+    if got != ("" if port == 80 else str(port)):
+        return False
+    for refresh in (False, True):
+        me = tail_self(refresh)
+        if name in me["names"] and login == me["owner"]:
+            return True
+    return False
+
+
 def from_other_mac(client_port: int) -> bool:
     """이 연결이 SSH 를 거쳐 왔는가 — 맥북의 프록시로 온 연결은 이 맥에서 sshd 프로세스가 맺는다. 모르면 이 맥으로 본다."""
     try:
@@ -3263,7 +3304,8 @@ class ViewHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.headers.get("Host") not in {f"{HOST}:{VIEW_PORT}", f"localhost:{VIEW_PORT}"}:
+        if (self.headers.get("Host") not in {f"{HOST}:{VIEW_PORT}", f"localhost:{VIEW_PORT}"}
+                and not via_tailscale(self.headers, VIEW_PORT)):
             return self._send(403, b"host", "text/plain; charset=utf-8")
         name = self.path.removeprefix("/vendor/")
         if name in VIEW_VENDOR:
@@ -3294,7 +3336,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
     def _host_ok(self) -> bool:
-        return self.headers.get("Host") in {f"{HOST}:{PORT}", f"localhost:{PORT}"}
+        return self.headers.get("Host") in {f"{HOST}:{PORT}", f"localhost:{PORT}"} or via_tailscale(self.headers, TAIL_PORT)
 
     def _authed(self) -> bool:
         return self._host_ok() and secrets.compare_digest(self.headers.get("X-Queue-Token", ""), TOKEN)
@@ -3682,7 +3724,7 @@ class Handler(BaseHTTPRequestHandler):
     def _open(self, url: str) -> None:
         """답 속 file:// 링크를 연다 — 브라우저는 http 페이지에서 file:// 로 넘어가지 않는다.
 
-        이 맥에서 눌렀으면 macOS open 으로 열고, 맥북에서 눌렀으면 페이지가 새 탭으로 열 주소(viewPort·viewPath)를 준다.
+        이 맥에서 눌렀으면 macOS open 으로 열고, 다른 기기에서 눌렀으면 페이지가 새 탭으로 열 주소(viewPort·viewPath)를 준다.
 
         실행되는 파일(.app · .command 등)은 열지 않는다 — 답 글에 든 링크 한 번 누름으로 프로그램이 돌면 안 된다.
         """
@@ -3693,9 +3735,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": f"없는 경로: {path}"})
         if any(part.lower().endswith(NO_OPEN_SUFFIXES) for part in path.parts):
             return self._json(400, {"error": f"실행되는 파일은 열지 않습니다: {path.name}"})
-        if from_other_mac(self.client_address[1]):
+        if via_tailscale(self.headers, TAIL_PORT) or from_other_mac(self.client_address[1]):
             if not path.is_file():
-                return self._json(400, {"error": f"폴더는 다른 맥에서 열 수 없습니다: {path}"})
+                return self._json(400, {"error": f"폴더는 다른 기기에서 열 수 없습니다: {path}"})
             log("open_file", path=str(path), via="http")
             return self._json(200, {"viewPort": VIEW_PORT, "viewPath": view_path(path)})
         # HTML·Markdown 은 Chrome 으로 연다. Markdown 은 Chrome 의 local-folder-viewer 확장이 서식을 입혀 보여 준다.
@@ -3712,7 +3754,7 @@ if __name__ == "__main__":
     try:
         view_server = ThreadingHTTPServer((HOST, VIEW_PORT), ViewHandler)
         threading.Thread(target=view_server.serve_forever, daemon=True).start()
-    except OSError as e:  # 다른 프로그램이 그 포트를 쓴다 — 맥북에서 문서를 여는 것만 안 된다
+    except OSError as e:  # 다른 프로그램이 그 포트를 쓴다 — 다른 기기에서 문서를 여는 것만 안 된다
         log("view_server_error", port=VIEW_PORT, error=snip(e))
         print(f"문서 보기 포트 {VIEW_PORT} 를 열지 못함: {e}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

@@ -2357,10 +2357,22 @@ function renderFilters(everyone) {
 }
 
 // file: 링크를 연다 — 브라우저는 http 페이지에서 file: 로 못 넘어가 서버에 맡긴다. 서버가 도는 맥에서 눌렀으면 서버가 macOS open 으로 열고,
-// 맥북에서 프록시로 들어와 눌렀으면 서버가 준 http 주소를 이 브라우저의 새 탭으로 연다.
+// 다른 기기(Tailscale 주소·맥북의 프록시)에서 눌렀으면 서버가 준 주소를 이 브라우저의 새 탭으로 연다.
+// Tailscale 주소에서는 빈 탭을 먼저 연다 — iPhone Safari 는 서버 답을 기다린 뒤 여는 새 탭을 막는다.
 async function openFile(url) {
-  const r = await api("/api/open", { url });
-  if (r.viewPath) window.open(`http://${location.hostname}:${r.viewPort}${r.viewPath}`, "_blank", "noopener");
+  const remote = !["127.0.0.1", "localhost"].includes(location.hostname);
+  const tab = remote ? window.open("about:blank", "_blank") : null;
+  if (tab) tab.opener = null;
+  try {
+    const r = await api("/api/open", { url });
+    const view = r.viewPath && `http://${location.hostname}:${r.viewPort}${r.viewPath}`;
+    if (!view) tab?.close();
+    else if (tab) tab.location.replace(view);
+    else window.open(view, "_blank", "noopener");
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
 }
 
 // 답 속 링크와 작업 상세의 문서 링크 — file: 은 openFile 로 열고,

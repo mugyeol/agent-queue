@@ -3980,7 +3980,7 @@ function leave(kind) {
 // 그 전이라도 Claude 가 도구를 AUTO_TOOLS 번 부르면 넘긴다 — 하는 첫 호출, 중은 두 번째 호출이다. 그사이 답이 끝나거나, 창이 뜨거나, 다음 글을 쓰기 시작하면 넘기지 않는다.
 // 넘긴 까닭은 새 카드의 답 칸 아래에 흐리게 보이고(autoNote), 한 일은 판정 id 와 함께 서버 기록에 남긴다(reportAuto).
 const AUTO_JUDGE_MS = 3000;
-const AUTO_STAY_MS = 10000;
+const AUTO_STAY_MS = 20000;
 const AUTO_TOOLS = { low: 1, medium: 2 };
 const AUTO_TICK_MS = 200;
 const AUTO_NOTE_MS = 5000;
@@ -4229,7 +4229,8 @@ document.addEventListener("keydown", (e) => {
 const QUEUE_MODE_KEY = "claude-queue:queue-mode";
 const QUEUE_MODES = ["off", "on", "auto"];
 // 자동 모드가 생기기 전에는 true·false 로 기억했다.
-const savedMode = loadJson(QUEUE_MODE_KEY, "off");
+// 고른 적이 없으면 폰은 자동, 컴퓨터는 꺼짐으로 시작한다.
+const savedMode = loadJson(QUEUE_MODE_KEY, phone.matches ? "auto" : "off");
 let queueMode = QUEUE_MODES.includes(savedMode) ? savedMode : savedMode === true ? "on" : "off";
 function enterPlaceholder() {
   return { off: "답을 쓰고 Enter", on: "답을 쓰고 Enter — 보내고 다음 세션으로", auto: "답을 쓰고 Enter — 오래 걸릴 답이면 다음 세션으로" }[queueMode];
@@ -4247,7 +4248,7 @@ function applyQueueMode() {
   queueModeBtn.title = {
     off: "큐 모드가 꺼져 있습니다 — Enter 는 보내고 이 카드에 남고, ⌘Enter 는 보내고 다음 세션으로 넘깁니다. 누르거나 ⌃U 로 켭니다",
     on: "큐 모드가 켜져 있습니다 — Enter 는 보내고 다음 세션으로 넘기고, ⌘Enter 는 보내고 이 카드에 남습니다. 누르거나 ⌃U 로 자동으로 바꿉니다",
-    auto: "큐 모드가 자동입니다 — Enter 로 보내면 오래 걸릴 답은 다음 세션으로 넘기고, 그 밖의 답은 이 카드에서 10초까지 기다립니다. ⌘Enter 는 늘 넘깁니다. 누르거나 ⌃U 로 끕니다",
+    auto: `큐 모드가 자동입니다 — Enter 로 보내면 오래 걸릴 답은 다음 세션으로 넘기고, 그 밖의 답은 이 카드에서 ${AUTO_STAY_MS / 1000}초까지 기다립니다. ⌘Enter 는 늘 넘깁니다. 누르거나 ⌃U 로 끕니다`,
   }[queueMode];
   document.getElementById("kbdEnter").textContent = {
     off: "보내고 이 세션 카드에서 대기", on: "보내고 다음 세션으로 넘기기(큐 모드) — 빈 칸이면 넘기기만",

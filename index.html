@@ -3739,8 +3739,8 @@ function leave(kind) {
 
 // ── 자동 큐 모드 ─────────────────────────────────────────────
 // Enter 로 보내면 그 카드에 남은 채 서버에 답에 드는 일을 묻는다(/api/judge — Sonnet 이 상·중·하로 판정, server.py judge).
-// 상·중이거나 AUTO_JUDGE_MS 안에 판정이 안 오면 다음 세션으로 넘긴다. 하면 머물다가, Claude 가 첫 도구를 부르거나 보낸 지
-// AUTO_STAY_MS 가 지나면 넘긴다. 그사이 답이 끝나거나, 창이 뜨거나, 다음 글을 쓰기 시작하면 넘기지 않는다.
+// 상이거나 AUTO_JUDGE_MS 안에 판정이 안 오면 다음 세션으로 넘긴다. 중·하면 머물다가 보낸 지 AUTO_STAY_MS 가 지나면 넘긴다.
+// 하는 Claude 가 첫 도구를 불러도 넘긴다 — 중은 도구를 한두 번 쓰는 일이라 이 규칙을 두면 거의 다 넘어간다. 그사이 답이 끝나거나, 창이 뜨거나, 다음 글을 쓰기 시작하면 넘기지 않는다.
 // 넘긴 까닭은 새 카드의 답 칸 아래에 흐리게 보이고(autoNote), 한 일은 판정 id 와 함께 서버 기록에 남긴다(reportAuto).
 const AUTO_JUDGE_MS = 3000;
 const AUTO_STAY_MS = 12000;
@@ -3748,7 +3748,7 @@ const AUTO_TICK_MS = 200;
 const AUTO_NOTE_MS = 5000;
 const AUTO_BACK_MS = 20000;  // 넘긴 뒤 이 안에 그 세션을 다시 열면 잘못 넘긴 것으로 보고 기록한다
 const AUTO_WARM_MS = 60000;
-let autoRun = null;  // {id, sentAt, turnAt(보내기 전 턴), judge(판정 id), phase: judge | stay}
+let autoRun = null;  // {id, sentAt, turnAt(보내기 전 턴), judge(판정 id), phase: judge | stay, grade}
 let autoLast = null;  // 마지막으로 넘긴 것 {run, at}
 let autoSaid = null;  // 답 칸 아래에 보일 글 {text, until, title, on(보일 카드 — 넘긴 까닭은 null 로 두고 다음 카드에 붙인다), from}
 let autoWarmAt = 0;
@@ -3796,10 +3796,11 @@ function startAuto(it, text, images) {
     // 판정이 늦어 이미 넘겼거나 그사이 끝났다 — 미뤄 둔 기록만 판정 id 를 붙여 보낸다.
     if (run.after) return reportAuto(run, ...run.after);
     if (!d.grade) return nextAuto("judge_failed", "판정을 받지 못해 넘겼습니다");
-    if (d.grade !== "low") return nextAuto(d.grade, `오래 걸릴 것 같아 넘겼습니다${d.reason ? ` · ${d.reason}` : ""}`);
+    run.grade = d.grade;
+    if (d.grade === "high") return nextAuto("high", `오래 걸릴 것 같아 넘겼습니다${d.reason ? ` · ${d.reason}` : ""}`);
     run.phase = "stay";
     if (currentId === run.id) {
-      autoNote("금방 끝날 것 같아 여기서 기다립니다");
+      autoNote(gradeMark(run) + (d.grade === "low" ? "금방 끝날 것 같아 여기서 기다립니다" : "조금 걸릴 것 같지만 여기서 기다립니다"));
       autoSaid.replace = true;  // 「보냈습니다」 안내를 대신한다
       drawAutoNote();
     }
@@ -3812,6 +3813,8 @@ function startAuto(it, text, images) {
     if (autoRun === run) goAuto(cause, note);
   }
 }
+// 알림 앞에 붙이는 등급 — 「(상) 」. 판정을 못 받았으면 붙이지 않는다.
+const gradeMark = (run) => (run.grade ? `(${{ high: "상", medium: "중", low: "하" }[run.grade]}) ` : "");
 function finishAuto(act, cause) {
   const run = autoRun;
   autoRun = null;
@@ -3831,7 +3834,7 @@ function goAuto(cause, note) {
   if (!hasOtherInQueue(it.id)) return endAuto("alone");
   const run = finishAuto("next", cause);
   autoLast = { run, at: Date.now() };
-  autoNote(note, it);
+  autoNote(gradeMark(run) + note, it);
   selectReason = `auto_${cause}`;
   leave("auto");
 }
@@ -3852,7 +3855,7 @@ function autoTick() {
     return;
   }
   const c = convs.get(run.id);
-  if (c && run.turnAt !== null && c.turnAt > run.turnAt && c.toolAt >= c.turnAt) goAuto("tool", "금방 끝날 줄 알았는데 도구를 쓰기 시작해 넘겼습니다");
+  if (run.grade === "low" && c && run.turnAt !== null && c.turnAt > run.turnAt && c.toolAt >= c.turnAt) goAuto("tool", "금방 끝날 줄 알았는데 도구를 쓰기 시작해 넘겼습니다");
   else if (waited >= AUTO_STAY_MS) goAuto("limit", `${AUTO_STAY_MS / 1000}초가 지나도 안 끝나 넘겼습니다`);
 }
 setInterval(autoTick, AUTO_TICK_MS);
@@ -3981,7 +3984,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // 큐 모드 — off(꺼짐): Enter 는 보내고 이 카드에 남고 ⌘Enter 는 다음 세션으로 넘긴다(dequeue). on(켜짐): 그 반대다.
-// auto(자동): Enter 로 보내면 답에 드는 일을 판정해 오래 걸릴 것 같으면 넘기고, 금방 끝날 것 같으면 남는다(startAuto). ⌘Enter 는 늘 넘긴다.
+// auto(자동): Enter 로 보내면 답에 드는 일을 판정해 오래 걸릴 것 같으면(상) 넘기고, 아니면(중·하) 남아서 잠시 기다린다(startAuto). ⌘Enter 는 늘 넘긴다.
 // 머리 줄의 「큐 모드」 단추나 ⌃U 로 꺼짐 → 켜짐 → 자동 순서로 바꾸고, 브라우저에 기억한다. ⌃U 는 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 const QUEUE_MODE_KEY = "claude-queue:queue-mode";
 const QUEUE_MODES = ["off", "on", "auto"];
@@ -4004,7 +4007,7 @@ function applyQueueMode() {
   queueModeBtn.title = {
     off: "큐 모드가 꺼져 있습니다 — Enter 는 보내고 이 카드에 남고, ⌘Enter 는 보내고 다음 세션으로 넘깁니다. 누르거나 ⌃U 로 켭니다",
     on: "큐 모드가 켜져 있습니다 — Enter 는 보내고 다음 세션으로 넘기고, ⌘Enter 는 보내고 이 카드에 남습니다. 누르거나 ⌃U 로 자동으로 바꿉니다",
-    auto: "큐 모드가 자동입니다 — Enter 로 보내면 오래 걸릴 답은 다음 세션으로 넘기고, 금방 끝날 답은 이 카드에서 기다립니다. ⌘Enter 는 늘 넘깁니다. 누르거나 ⌃U 로 끕니다",
+    auto: "큐 모드가 자동입니다 — Enter 로 보내면 오래 걸릴 답은 다음 세션으로 넘기고, 그 밖의 답은 이 카드에서 12초까지 기다립니다. ⌘Enter 는 늘 넘깁니다. 누르거나 ⌃U 로 끕니다",
   }[queueMode];
   document.getElementById("kbdEnter").textContent = {
     off: "보내고 이 세션 카드에서 대기", on: "보내고 다음 세션으로 넘기기(큐 모드) — 빈 칸이면 넘기기만",

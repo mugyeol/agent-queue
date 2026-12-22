@@ -3576,6 +3576,12 @@ def view_content(path: Path) -> tuple[bytes, str]:
     return data, "text/plain; charset=utf-8"  # csv·코드 — 원래 형식으로 주면 Chrome 이 보여 주지 않고 내려받는다
 
 
+def is_text(path: Path) -> bool:
+    """앞부분에 NUL 바이트가 없으면 텍스트로 본다."""
+    with path.open("rb") as f:
+        return b"\0" not in f.read(8192)
+
+
 class ViewHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
@@ -4050,7 +4056,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"viewPort": VIEW_PORT, "viewPath": view_path(path)})
         # HTML·Markdown 은 Chrome 으로 연다. Markdown 은 Chrome 의 local-folder-viewer 확장이 서식을 입혀 보여 준다.
         cmd = ["open", "-a", "Google Chrome", str(path)] if path.suffix.lower() in CHROME_SUFFIXES else ["open", str(path)]
-        subprocess.run(cmd, check=False, timeout=CLI_TIMEOUT_S)
+        done = subprocess.run(cmd, check=False, timeout=CLI_TIMEOUT_S, capture_output=True, text=True)
+        # 여는 앱이 정해지지 않은 텍스트 파일(.jsonl 등)은 기본 텍스트 편집기로 연다.
+        if done.returncode and path.is_file() and is_text(path):
+            done = subprocess.run(["open", "-t", str(path)], check=False, timeout=CLI_TIMEOUT_S, capture_output=True, text=True)
+        if done.returncode:
+            log("open_file_error", path=str(path), error=snip(done.stderr))
+            return self._json(502, {"error": f"열 앱이 없습니다: {path.name}"})
         log("open_file", path=str(path))
         self._json(200, {"opened": str(path)})
 

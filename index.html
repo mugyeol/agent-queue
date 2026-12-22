@@ -145,13 +145,20 @@
   .usage svg.claude { color: #d97757; }
   .usage .warn { color: var(--warn); }
   .usage .full { color: var(--st-error); }
-  /* 창을 단추에 붙여, 단추에서 창으로 마우스를 옮기는 동안 닫히지 않게 한다. */
+  /* 단추와 창 사이에 소제목이 있어, 단추에서 창으로 마우스를 옮기는 동안 닫히지 않게 .usage 전체의 hover 로 연다. */
   .u-pop { display: none; position: absolute; top: 100%; right: 0; width: 320px; max-width: calc(100vw - 32px); }
   .wsnav .u-pop { top: auto; bottom: 100%; right: auto; left: 0; }
-  .u-chip:hover + .u-pop, .u-pop:hover, .u-chip:focus-visible + .u-pop { display: block; }
+  .usage:hover .u-pop, .u-chip:focus-visible + .u-pop, .u-pop:has(:focus-visible) { display: block; }
   .u-box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; display: grid; gap: 14px;
     font-size: var(--fs-sm); line-height: 1.5; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  .u-provs { display: grid; gap: 14px; }
   .u-prov { display: grid; gap: 8px; }
+  .u-refresh { justify-self: end; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line);
+    border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+  .u-refresh:hover:not([aria-disabled="true"]) { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+  .u-refresh[aria-disabled="true"] { cursor: default; }
+  .u-refresh[aria-disabled="true"] svg { animation: spin .8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .u-refresh[aria-disabled="true"] svg { animation: none; } }
   .u-head { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); font-weight: 700; }
   .u-head .plan { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
   .u-head .at { margin-left: auto; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
@@ -941,8 +948,11 @@
   <nav class="spacer wsnav" aria-label="워크스페이스"><div class="wsnav-h" title="체크를 풀면 그 워크스페이스 세션을 대기 순서에서 뺍니다. 이름을 누르면 그 워크스페이스의 맨 앞 세션이 세션 카드로 열립니다. 두 번 누르거나 ⌃클릭하면 대기 순서와 일시 정지에 그 워크스페이스의 세션만 보이고, 한 번 더 그렇게 하면 체크한 워크스페이스가 모두 보입니다">대기 순서에 넣을 워크스페이스</div><div id="wsnav"></div>
     <div class="usage" id="usage" hidden>
       <div class="u-h" id="usageHead">사용량</div>
-      <button class="u-chip" id="usageChip" type="button" aria-describedby="usagePop"></button>
-      <div class="u-pop" id="usagePop" role="tooltip"><div class="u-box" id="usageBox"></div></div>
+      <button class="u-chip" id="usageChip" type="button" aria-describedby="usageBox"></button>
+      <div class="u-pop"><div class="u-box">
+        <div class="u-provs" id="usageBox"></div>
+        <button class="u-refresh" id="usageRefresh" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.6M20 3.6v5h-5"/></svg><span>새로고침</span></button>
+      </div></div>
     </div>
   </nav>
   <div class="center">
@@ -4331,9 +4341,10 @@ function renderUsage() {
     }).join("");
     const bad = p.status === "error" || p.status === "unavailable";
     const note = !p.windows.length ? "Orca 에 사용률이 없습니다. Orca 에서 로그인 상태를 확인하세요"
-      : bad ? "Orca 가 새 값을 읽지 못해 마지막으로 읽은 값을 보입니다" : "";
-    return `<section class="u-prov"><div class="u-head">${USAGE_ICONS[p.provider]}<span>${USAGE_NAMES[p.provider]}</span>${p.plan ? `<span class="plan">${esc(p.plan.replace(/_/g, " "))}</span>` : ""}${p.updatedAt ? `<span class="at">${esc(ago(p.updatedAt))} 읽음</span>` : ""}</div>${rows}${note ? `<div class="u-note">${note}</div>` : ""}</section>`;
-  }).join("") + (usageErr ? `<div class="u-note full">사용률을 새로 못 읽음: ${esc(usageErr)}</div>` : "");
+      : bad ? `Orca 가 새 값을 읽지 못해 마지막으로 읽은 값을 보입니다${p.error ? `: ${p.error}` : ""}` : "";
+    return `<section class="u-prov"><div class="u-head">${USAGE_ICONS[p.provider]}<span>${USAGE_NAMES[p.provider]}</span>${p.plan ? `<span class="plan">${esc(p.plan.replace(/_/g, " "))}</span>` : ""}${p.updatedAt ? `<span class="at">${esc(ago(p.updatedAt))} 읽음</span>` : ""}</div>${rows}${note ? `<div class="u-note">${esc(note)}</div>` : ""}</section>`;
+  }).join("") + (usageErr ? `<div class="u-note full">사용률을 새로 못 읽음: ${esc(usageErr)}</div>` : "")
+    + (usageData.waitS ? `<div class="u-note">조회 제한에 걸리지 않게 1분에 한 번만 새로 읽습니다. ${usageData.waitS}초 뒤에 다시 누르세요</div>` : "");
 }
 // 자리 — 왼쪽 열 맨 아래. 왼쪽 열이 숨으면(좁은 창) 오른쪽 열 머리로 옮긴다. 창 크기나 오른쪽 열 폭이 바뀔 때마다 부른다.
 function placeUsage() {
@@ -4344,14 +4355,41 @@ function placeUsage() {
 }
 window.addEventListener("resize", placeUsage);
 placeUsage();
-async function pollUsage() {
+// 「새로고침」 — Orca 가 Claude·Codex 한도를 지금 새로 읽게 한다. 읽는 동안에는 다시 눌러도 요청을 보내지 않는다.
+// disabled 로 막으면 키보드 포커스가 풀려 창이 닫히므로 aria-disabled 로 표시한다.
+let usageRefreshes = 0; // 누른 횟수 — 누르기 전에 떠난 폴링의 답이 새 값을 덮지 않게 견준다.
+let usageRefreshing = false;
+document.getElementById("usageRefresh").addEventListener("click", async (e) => {
+  if (usageRefreshing) return;
+  const btn = e.currentTarget, label = btn.querySelector("span");
+  usageRefreshing = true;
+  usageRefreshes += 1;
+  btn.setAttribute("aria-disabled", "true");
+  label.textContent = "읽는 중";
   try {
-    usageData = await api("/api/usage");
+    usageData = await api("/api/usage/refresh", {});
     usageErr = "";
-  } catch (e) {
-    usageErr = e.message;
+  } catch (err) {
+    usageErr = err.message;
   }
+  usageRefreshing = false;
+  btn.removeAttribute("aria-disabled");
+  label.textContent = "새로고침";
   renderUsage();
+});
+async function pollUsage() {
+  const seq = usageRefreshes;
+  let data = null, error = "";
+  try {
+    data = await api("/api/usage");
+  } catch (e) {
+    error = e.message;
+  }
+  if (!usageRefreshing && seq === usageRefreshes) {
+    if (data) usageData = data;
+    usageErr = error;
+    renderUsage();
+  }
   setTimeout(pollUsage, USAGE_POLL_MS);
 }
 void pollUsage();

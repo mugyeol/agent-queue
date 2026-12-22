@@ -87,8 +87,9 @@ lsof -nP -iTCP:8766 -sTCP:LISTEN
 왼쪽 워크스페이스 목록 열의 맨 아래에 Claude 와 Codex 의 5시간 한도 사용률이 나옵니다. 「답변 대기」와 「작업 현황」에서 모두 보입니다. 「사용량 · 5시간 한도」 소제목 아래에 「Claude 14% · Codex 62%」처럼 이름과 함께 적습니다. 창이 좁아 왼쪽 열이 숨으면 소제목 없이 오른쪽 열의 탭 옆에 나옵니다.
 
 - 마우스를 올리면 한도(5시간·주간·Fable 주간)마다 사용률, 초기화까지 남은 시간과 시각, Orca 가 값을 읽은 때가 나옵니다.
+- 그 창 아래의 「새로고침」을 누르면 Orca 가 Claude 와 Codex 의 한도를 바로 새로 읽습니다. 보통 2초쯤 걸립니다. 자주 읽으면 Claude 가 조회를 거절해(`Claude usage is rate limited right now.`) 1분에 한 번만 새로 읽고, 그 안에 다시 누르면 몇 초 뒤에 누를 수 있는지 알립니다. 거절당하면 마지막으로 읽은 값과 거절 이유가 나옵니다.
 - 80% 부터 노란색, 90% 부터 빨간색으로 보입니다.
-- 값은 Orca 상태 줄과 같습니다. 서버가 `orca account list` 의 `rateLimits` 를 읽어 `GET /api/usage` 로 주고, 페이지는 15초마다 받습니다.
+- 값은 Orca 상태 줄과 같습니다. 서버가 `orca account list` 의 `rateLimits` 를 읽어 `GET /api/usage` 로 주고, 페이지는 15초마다 받습니다. 「새로고침」은 `POST /api/usage/refresh` 이고, `orca` 명령에는 새로 읽게 하는 옵션이 없어 서버가 Orca 소켓에 `accounts.list` 요청(`refreshProvider`)을 직접 보냅니다(`server.py` 의 `refresh_usage`). Orca 를 업데이트한 뒤 이 단추만 실패하면 이 요청의 형식이 바뀌었는지 봅니다.
 
 ### 대기 순서(오른쪽 목록)
 

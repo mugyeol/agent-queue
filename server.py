@@ -24,7 +24,7 @@ Orca CLI 를 그대로 부른다.
 - 문서함 답에 file:// 로 링크한 문서 가운데 세션이 시작한 뒤 생긴 것을 대화 파일에서 모아 /api/history 에 함께 준다(session_docs)
 - 요약  shortly 모드가 남긴 ~/.cache/shortly/<Claude 세션 id>.json 을 읽어 답마다 요약을 붙인다(shortly_by_head)
 - 작업 현황 /taskboard 스킬이 쓰는 ~/docs/agent/taskboard/boards/<id>.json 을 읽어 /api/taskboards 로 준다(taskboards). 쓰기는 사람이 누른 상태 바꾸기(/api/taskboards/status)뿐이고 tb.py 로 한다
-- 사용률 Claude·Codex 한도 사용률은 orca account list 의 rateLimits 에서 읽는다(usage)
+- 사용률 Claude·Codex 한도 사용률은 orca account list 의 rateLimits 에서 읽는다(usage). 「새로고침」 단추는 Orca 소켓으로 새로 읽게 한다(refresh_usage)
 - 빈 세션 첫 요청 없이 연 세션은 터미널 화면에 Claude Code 입력줄이 보일 때만 보낼 수 있는 세션으로 싣는다(fresh_session)
 - / 명령 답 칸의 명령 목록은 그 세션의 설정 폴더·작업 폴더로 claude -p 를 잠깐 띄워 initialize 요청으로 묻고, 터미널 전용
         기본 명령(builtin_tui.json)을 더해 /api/commands 로 준다(commands_for)
@@ -48,12 +48,14 @@ import secrets
 import shlex
 import shutil
 import signal
+import socket
 import struct
 import termios
 import threading
 import time
 import subprocess
 import sys
+import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -2649,10 +2651,67 @@ USAGE_TTL_S = 10
 USAGE_WINDOWS = ("session", "weekly", "fableWeekly", "monthly")
 _usage_cache: tuple[float, dict] | None = None
 _usage_lock = threading.Lock()
+# Orca 를 새로 읽게 하는 요청은 한 번에 하나만 보내고, 보낸 뒤 이만큼은 다시 보내지 않는다 — 이 요청은 Claude·Codex 서버가
+# 잠시 쉬라고 한 시간(Retry-After)도 건너뛰어, 단추를 이어 누르면 한도 조회 자체가 막힌다. 12-22 에 1분 남짓 동안 네 번 읽자 Claude 가
+# 「Claude usage is rate limited right now.」 로 거절했다.
+USAGE_REFRESH_GAP_S = 60
+USAGE_REFRESH_TIMEOUT_S = 40
+ORCA_RUNTIME = Path.home() / "Library/Application Support/orca/orca-runtime.json"
+_usage_refresh_lock = threading.Lock()
+_usage_refreshed_at: float | None = None
+
+
+def orca_rpc(method: str, params: dict, timeout: float) -> dict:
+    """orca CLI 가 쓰는 Orca 소켓에 요청을 바로 보낸다 — CLI 명령에 없는 인자를 넘길 때만 쓴다.
+
+    소켓 경로와 토큰은 Orca 가 켤 때마다 ORCA_RUNTIME 에 새로 적어, 부를 때마다 읽는다."""
+    meta = json.loads(ORCA_RUNTIME.read_text())
+    endpoint = next((t["endpoint"] for t in meta["transports"] if t["kind"] == "unix"), None)
+    if not endpoint:
+        raise RuntimeError("Orca 소켓을 찾지 못함")
+    # 토큰을 보내기 전에, 소켓 폴더에 다른 사용자가 쓸 수 없는지 본다(orca CLI 와 같은 확인).
+    st = os.stat(os.path.dirname(endpoint))
+    if st.st_uid != os.getuid() or st.st_mode & 0o022:
+        raise RuntimeError("Orca 소켓 폴더에 다른 사용자가 쓸 수 있음")
+    req = {"id": str(uuid.uuid4()), "authToken": meta["authToken"], "method": method, "params": params}
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(timeout)
+        s.connect(endpoint)
+        s.sendall((json.dumps(req) + "\n").encode())
+        for line in s.makefile("r", encoding="utf-8"):
+            res = json.loads(line) if line.strip() else {}
+            if res.get("id") != req["id"]:
+                continue  # 답을 만드는 동안 오는 _keepalive 줄
+            if not res.get("ok"):
+                raise RuntimeError(json.dumps(res.get("error") or res, ensure_ascii=False)[:500])
+            return res.get("result") or {}
+    raise RuntimeError("Orca 가 답하지 않고 연결을 끊음")
+
+
+def refresh_usage() -> dict:
+    """Orca 가 Claude·Codex 한도를 지금 새로 읽게 하고 그 값을 준다. 모양은 usage 와 같다.
+
+    USAGE_REFRESH_GAP_S 안에 다시 부르면 새로 읽지 않고, 몇 초 뒤에 읽을 수 있는지 waitS 로 함께 준다."""
+    global _usage_cache, _usage_refreshed_at
+    with _usage_refresh_lock:
+        if _usage_refreshed_at is not None:
+            wait = USAGE_REFRESH_GAP_S - (time.monotonic() - _usage_refreshed_at)
+            if wait > 0:
+                return {**usage(), "waitS": int(wait) + 1}
+        _usage_refreshed_at = time.monotonic()
+        try:
+            for name in ("claude", "codex"):
+                orca_rpc("accounts.list", {"refreshUsage": False, "refreshProvider": name}, USAGE_REFRESH_TIMEOUT_S)
+        except (FileNotFoundError, ConnectionRefusedError):
+            _usage_refreshed_at = None  # Orca 가 꺼져 있어 요청이 나가지 않았다 — 켠 뒤 바로 다시 누를 수 있게 한다
+            raise
+        with _usage_lock:
+            _usage_cache = None
+    return usage()
 
 
 def usage() -> dict:
-    """{providers: [{provider, plan, status, updatedAt, windows: [{key, usedPercent, resetsAt}]}]} — 시각은 ms.
+    """{providers: [{provider, plan, status, error, updatedAt, windows: [{key, usedPercent, resetsAt}]}]} — 시각은 ms.
 
     orca account list 에는 계정 이메일도 들어 있어, 페이지가 쓰는 칸만 골라 준다."""
     global _usage_cache
@@ -2667,6 +2726,7 @@ def usage() -> dict:
                 "provider": name,
                 "plan": r.get("planType"),
                 "status": r.get("status") or "unavailable",
+                "error": r.get("error"),
                 "updatedAt": r.get("updatedAt") or None,
                 "windows": [
                     {"key": k, "usedPercent": r[k]["usedPercent"], "resetsAt": r[k].get("resetsAt")}
@@ -3237,6 +3297,12 @@ class Handler(BaseHTTPRequestHandler):
             fields = {str(k)[:30]: (snip(v) if isinstance(v, str) else v) for k, v in list(body.items())[:12]}
             log(event, src="page", **fields)
             return self._json(200, {"ok": True})
+        if self.path == "/api/usage/refresh":
+            try:
+                return self._json(200, refresh_usage())
+            except Exception as e:  # noqa: BLE001 — Orca 가 꺼져 있거나 소켓 형식이 바뀜
+                log("usage_refresh_error", error=snip(e))
+                return self._json(502, {"error": str(e)})
         if self.path == "/api/taskboards/status":
             # 작업 현황 탭에서 사람이 작업 상태를 바꾼다(완료 처리·취소 처리·되돌리기). 다른 칸은 고치지 않는다.
             board_id, status = str(body.get("board") or ""), str(body.get("status") or "")

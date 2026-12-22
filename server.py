@@ -3530,6 +3530,52 @@ def from_other_mac(client_port: int) -> bool:
 def view_sign(root: Path) -> str:
     return hmac.new(TOKEN.encode(), f"view:{root}".encode(), hashlib.sha256).hexdigest()[:32]
 
+JSONL_KEEP = 2000  # .jsonl 화면에 그리는 줄 수 — 대화 기록처럼 큰 파일은 끝에서 이만큼만 그린다
+JSONL_PAGE = """<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d8dade, #3a3d42); --soft: light-dark(#f4f5f6, #24272b); --muted: light-dark(#5d636b, #a2a8b0); }
+  body { margin: 0 auto; max-width: 1200px; padding: 28px 24px 80px; font: 14px/1.6 -apple-system, "Apple SD Gothic Neo", sans-serif;
+    background: light-dark(#fff, #191b1e); color: light-dark(#1f2328, #e4e6e9); }
+  h1 { font-size: 18px; margin: 0; } #note { color: var(--muted); margin: 4px 0 16px; }
+  details { border-bottom: 1px solid var(--line); }
+  summary { display: flex; gap: 14px; padding: 7px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover, details[open] > summary { background: var(--soft); }
+  .no { color: var(--muted); min-width: 3.5em; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+  .kv { flex: none; max-width: 340px; overflow: hidden; text-overflow: ellipsis; } .kv i { font-style: normal; color: var(--muted); margin-right: 5px; }
+  pre { margin: 0 0 12px; padding: 12px 16px; background: var(--soft); border-radius: 8px; font: 12.5px/1.6 ui-monospace, Menlo, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere; }
+</style></head><body><h1 id="name"></h1><p id="note"></p><main id="doc"></main>
+<script type="application/json" id="src">__SOURCE__</script>
+<script>
+  const { name, total, first, lines } = JSON.parse(document.getElementById("src").textContent);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  document.getElementById("name").textContent = name;
+  document.getElementById("note").textContent = (lines.length < total ? `전체 ${total}줄 가운데 마지막 ${lines.length}줄입니다. ` : `${total}줄입니다. `) + "줄을 누르면 전체 내용이 펼쳐집니다.";
+  const doc = document.getElementById("doc");
+  lines.forEach((raw, i) => {
+    if (!raw.trim()) return;
+    let row = null;
+    try { row = JSON.parse(raw); } catch {}
+    const box = el("details"), head = el("summary");
+    head.append(el("span", "no", first + i));
+    if (row && typeof row === "object" && !Array.isArray(row)) {
+      for (const [k, v] of Object.entries(row)) {
+        if (v === null || typeof v === "object" || v === "") continue;
+        const kv = el("span", "kv");
+        kv.append(el("i", "", k), String(v).slice(0, 200));
+        head.append(kv);
+      }
+    } else head.append(el("span", "kv", raw.slice(0, 200)));
+    box.append(head);
+    box.addEventListener("toggle", () => { if (box.open && !box.querySelector("pre")) box.append(el("pre", "", row === null ? raw : JSON.stringify(row, null, 2))); });
+    doc.append(box);
+  });
+</script></body></html>
+"""
+
 
 def view_path(path: Path) -> str:
     """문서를 보여 줄 주소의 경로 — /<서명>/<절대경로>. 서명은 문서가 든 폴더까지만 열어 준다(그림·스크립트를 함께 읽게).
@@ -3563,6 +3609,13 @@ def view_content(path: Path) -> tuple[bytes, str]:
     if suffix in MD_SUFFIXES:
         source = json.dumps(data.decode("utf-8", "replace"), ensure_ascii=False).replace("<", "\\u003c")
         page = MD_PAGE.replace("__TITLE__", html.escape(path.name)).replace("__SOURCE__", source)
+        return page.encode(), "text/html; charset=utf-8"
+    if suffix == ".jsonl":
+        lines = data.decode("utf-8", "replace").removesuffix("\n").split("\n")
+        first = max(0, len(lines) - JSONL_KEEP)
+        source = json.dumps({"name": path.name, "total": len(lines), "first": first + 1, "lines": lines[first:]},
+                            ensure_ascii=False).replace("<", "\\u003c")
+        page = JSONL_PAGE.replace("__TITLE__", html.escape(path.name)).replace("__SOURCE__", source)
         return page.encode(), "text/html; charset=utf-8"
     ctype = mimetypes.guess_type(path.name)[0] or ""
     if ctype.startswith(("image/", "audio/", "video/", "font/")) or ctype == "application/pdf":
@@ -4055,9 +4108,16 @@ class Handler(BaseHTTPRequestHandler):
             log("open_file", path=str(path), via="http")
             return self._json(200, {"viewPort": VIEW_PORT, "viewPath": view_path(path)})
         # HTML·Markdown 은 Chrome 으로 연다. Markdown 은 Chrome 의 local-folder-viewer 확장이 서식을 입혀 보여 준다.
-        cmd = ["open", "-a", "Google Chrome", str(path)] if path.suffix.lower() in CHROME_SUFFIXES else ["open", str(path)]
+        # .jsonl 은 줄마다 펼쳐 보는 화면(JSONL_PAGE)으로 Chrome 에 연다. 그 화면이 막는 파일(숨김 파일)은 아래처럼 편집기로 연다.
+        suffix = path.suffix.lower()
+        if suffix == ".jsonl" and path.is_file() and view_file(view_path(path)):
+            cmd = ["open", "-a", "Google Chrome", f"http://{HOST}:{VIEW_PORT}{view_path(path)}"]
+        elif suffix in CHROME_SUFFIXES:
+            cmd = ["open", "-a", "Google Chrome", str(path)]
+        else:
+            cmd = ["open", str(path)]
         done = subprocess.run(cmd, check=False, timeout=CLI_TIMEOUT_S, capture_output=True, text=True)
-        # 여는 앱이 정해지지 않은 텍스트 파일(.jsonl 등)은 기본 텍스트 편집기로 연다.
+        # 여는 앱이 정해지지 않은 텍스트 파일은 기본 텍스트 편집기로 연다.
         if done.returncode and path.is_file() and is_text(path):
             done = subprocess.run(["open", "-t", str(path)], check=False, timeout=CLI_TIMEOUT_S, capture_output=True, text=True)
         if done.returncode:

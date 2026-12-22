@@ -2970,15 +2970,18 @@ function fillLatestMsg(frontEl, front) {
   else box.innerHTML = DOMPurify.sanitize(marked.parse(front.message), PURIFY);
 }
 
-// 「내 요청」 상자 — 답이 없는 working 카드에서 이 세션이 무엇을 하는 중인지 보인다. 그 요청이 위 대화의 마지막 내 메시지로 이미
-// 보이면 숨긴다(두 번 보이지 않게). 보낸 직후라 대화 파일에 아직 안 적혔으면 보인다 — 방금 보낸 글은 보낸 뒤에 적힌 것만 같은 글로 본다.
+// 「내 요청」 상자 — 답이 없는 working 카드에서 이 세션이 무엇을 하는 중인지 보인다. 그 요청이 위 대화에 이번 턴의 내 메시지로 이미
+// 보이면 숨긴다(두 번 보이지 않게). 이번 턴의 내 메시지는 턴을 연 글과 그 뒤 일하는 중에 읽힌 글(mid)이다 — 서버의 요청 글은
+// Orca 기록의 가장 최근 내 글이라(server.py working_info), 일하는 중에 읽힌 글이 있으면 그 글이 요청 글로 온다.
+// 보낸 직후라 대화 파일에 아직 안 적혔으면 보인다 — 방금 보낸 글은 보낸 뒤에 적힌 것만 같은 글로 본다.
 function fillReq(frontEl, front) {
   const req = frontEl.querySelector(".req");
   if (!req || !front.request) return;
   const h = handled.get(front.id);
   const since = h && sameText(h.text, front.request) ? h.at - 3000 : 0;
-  const last = convs.get(front.id)?.view?.list.findLast((e) => e.role === "user" && !e.local && !e.mid);
-  req.hidden = !!last && (last.at || 0) >= since && holdsMsg(last.text, front.request);
+  const mine = (convs.get(front.id)?.view?.list ?? []).filter((e) => e.role === "user" && !e.local);
+  const turn = mine.slice(Math.max(0, mine.findLastIndex((e) => !e.mid)));
+  req.hidden = turn.some((e) => (e.at || 0) >= since && holdsMsg(e.text, front.request));
 }
 
 // 대화를 받아 둔 기록으로 다시 맞춘다 — 위 대화, 마지막 답 아래, 마지막 답 자리, 「내 요청」 상자. 메시지가 늘거나 바뀌었으면 true.

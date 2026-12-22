@@ -2524,9 +2524,17 @@ def _outcome_loop() -> None:
 
 # 세션마다 직전에 본 값 — 목록에 들어옴·빠짐, 상태 변화, 새 답, 질문 창을 바뀐 때만 남긴다.
 _last_seen: dict[str, dict] = {}
+_last_seen_lock = threading.Lock()
 
 
 def log_list_changes(items: list[dict]) -> None:
+    """바뀐 것을 로그에 남기고 _last_seen 을 이번 목록으로 갈아 끼운다. 창이나 기기 여럿이 목록을 함께 부르면 요청 스레드
+    여럿이 동시에 들어온다 — 한 번에 하나만 돌려, 훑는 도중에 _last_seen 이 바뀌거나 같은 변화가 두 번 남지 않게 한다."""
+    with _last_seen_lock:
+        _log_list_changes(items)
+
+
+def _log_list_changes(items: list[dict]) -> None:
     current = {}
     for it in items:
         sid = it["id"]

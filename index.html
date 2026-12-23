@@ -1237,6 +1237,7 @@
         <div class="kh">세션 카드와 대기 순서</div>
         <div><span>고른 글을 복사하고 답 쓰는 칸으로 가기</span><kbd>⌘</kbd><kbd>C</kbd></div>
         <div><span>다음 세션으로(dequeue, ⌃Esc 도 됩니다)</span><kbd>⌃</kbd><kbd>G</kbd></div>
+        <div><span>대화 맨 아래로(「새 메시지 ↓」 단추와 같습니다)</span><kbd>⌃</kbd><kbd>M</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서와 그 아래 일시 정지에서 고르기 — ⌃9 는 늘 마지막 줄</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
@@ -1866,7 +1867,7 @@ function render() {
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
         </div>
       </div>
-      <div class="body"><div class="conv"></div><div class="latest">${choiceHtml}${html}${message ? '<div class="shortly" hidden></div>' : ""}</div><div class="after"></div><div class="prog-slot"></div><button type="button" class="to-new" hidden>새 메시지 ↓</button></div>
+      <div class="body"><div class="conv"></div><div class="latest">${choiceHtml}${html}${message ? '<div class="shortly" hidden></div>' : ""}</div><div class="after"></div><div class="prog-slot"></div><button type="button" class="to-new" title="대화의 맨 아래로 내립니다(⌃M)" hidden>새 메시지 ↓</button></div>
       <div class="reply">
         <div class="queue-box" hidden></div>
         <div class="atts"></div>
@@ -4576,6 +4577,14 @@ document.addEventListener("keydown", (e) => {
   if (view === "queue") dequeue();
 });
 
+// ⌃M — 세션 카드의 대화를 맨 아래로 내린다(「새 메시지 ↓」 단추와 같다). 단추가 안 보일 때도 내린다.
+// 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyM" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  if (view === "queue") scrollBodyToEnd(document.getElementById("front"));
+});
+
 // ⌃P — 일시 정지하거나 푼다(카드 머리의 ⏸·▶ 단추와 같다). 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다.
 // 누르고 있어 되풀이되는 입력(e.repeat)은 무시한다 — 다음 카드까지 잇따라 정지하지 않게 한다.
 // 입력칸의 ⌃P(macOS 의 앞 줄로 커서 이동)는 이 키에 내준다.
@@ -6529,7 +6538,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃Esc·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃;·⌃'·⌃/·⌘N·⌘⇧N·⌃⇧N·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃Esc·⌃M·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃;·⌃'·⌃/·⌘N·⌘⇧N·⌃⇧N·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));
@@ -6858,7 +6867,7 @@ sideModelSel.addEventListener("change", () => {
   setSideStatus(side?.threadId ? `다음 질문부터 ${name} 가 답합니다. 대화는 그대로 이어집니다` : `${name} 가 답합니다`);
   drawSide();
 });
-// Chat 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Chat 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃Esc·⌃P·⌃Q·⌃N·⌃R·⌃B)은 넘겨, Chat 에 커서가 있어도 단축키가 먹는다.
+// Chat 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Chat 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃Esc·⌃M·⌃P·⌃Q·⌃N·⌃R·⌃B)은 넘겨, Chat 에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();

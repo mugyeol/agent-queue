@@ -1236,7 +1236,7 @@
         <div><span>목록이나 보내기 전 띠만 닫기(답을 멈추지 않음)</span><kbd>Esc</kbd></div>
         <div class="kh">세션 카드와 대기 순서</div>
         <div><span>고른 글을 복사하고 답 쓰는 칸으로 가기</span><kbd>⌘</kbd><kbd>C</kbd></div>
-        <div><span>다음 세션으로(dequeue)</span><kbd>⌃</kbd><kbd>G</kbd></div>
+        <div><span>다음 세션으로(dequeue, ⌃Esc 도 됩니다)</span><kbd>⌃</kbd><kbd>G</kbd></div>
         <div><span>일시 정지 · 해제</span><kbd>⌃</kbd><kbd>P</kbd></div>
         <div><span>세션 종료</span><kbd>⌃</kbd><kbd>Q</kbd></div>
         <div><span>대기 순서와 그 아래 일시 정지에서 고르기 — ⌃9 는 늘 마지막 줄</span><kbd>⌃</kbd><kbd>1–9</kbd></div>
@@ -1860,7 +1860,7 @@ function render() {
           <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만들거나 고친 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
           ${front.agent === "codex" ? "" : `<button type="button" class="fork-btn" data-tip="세션 fork" data-more="이 대화를 그대로 이어받은 새 세션을 같은 워크스페이스의 새 터미널에 엽니다(claude --resume --fork-session). 이 세션은 그대로 남습니다" title="" aria-label="세션 fork">${FORK_ICON}</button>`}
           ${front.agent === "codex" ? "" : `<button type="button" class="sid-btn" data-tip="세션 id 복사" data-more="「이 세션을 참고하세요」로 시작하는 한 줄에 이 세션의 Claude 세션 id 와 제목을 담아 복사합니다. 다른 세션의 답 칸에 붙여 넣으면 그 세션이 이 세션의 대화를 찾아봅니다" title="" aria-label="세션 id 복사">${COPY_ICON}</button>`}
-          <button class="deq" data-tip="다음 세션으로 ⌃G" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="다음 세션으로">${DEQ_ICON}</button>
+          <button class="deq" data-tip="다음 세션으로 ⌃G·⌃Esc" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="다음 세션으로">${DEQ_ICON}</button>
           <button type="button" class="pause"></button>
           <span class="sep" aria-hidden="true"></span>
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
@@ -4267,7 +4267,7 @@ function autoTick() {
 }
 setInterval(autoTick, AUTO_TICK_MS);
 
-// dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·⌃G). 쓰던 답은 남는다(drafts).
+// dequeue — 지금 카드를 줄 맨 뒤로 보내고(moveToBack) 다음 세션을 띄운다(버튼·⌃G·⌃Esc). 쓰던 답은 남는다(drafts).
 const DEQUEUE_MS = 300;
 function dequeue() {
   const it = frontItem;
@@ -4568,9 +4568,10 @@ document.addEventListener("keydown", (e) => {
   if (!e.repeat && !panelOpen()) void reopenClosed();
 }, true);
 
-// ⌃G — dequeue. 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// ⌃G·⌃Esc — dequeue. 작업 현황 보기에서는 카드가 안 보이므로 하지 않는다. 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "KeyG" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  const key = e.code === "KeyG" || e.code === "Escape" || e.key === "Escape";
+  if (!key || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
   e.preventDefault();
   if (view === "queue") dequeue();
 });
@@ -6528,7 +6529,7 @@ document.addEventListener("keydown", (e) => {
   const sh = [...shells.values()].find((x) => x.tab === tab);
   if (sh && sh !== activeShell) showShell(sh, true);
 }, true);
-// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃;·⌃'·⌃/·⌘N·⌘⇧N·⌃⇧N·⌘⇧T 는 캡처에서 먼저 받는다.
+// 터미널 안에서 친 키는 클큐의 다른 단축키(⌃Q·⌃G·⌃Esc·⌃P·⌃N·⌃R·⌃B·Esc)로 넘기지 않는다. ⌃1–9·⌃[·⌃]·⌃`·⌃;·⌃'·⌃/·⌘N·⌘⇧N·⌃⇧N·⌘⇧T 는 캡처에서 먼저 받는다.
 termEl.addEventListener("keydown", (e) => e.stopPropagation());
 tabList.addEventListener("click", () => setRightTab("list"));
 tabTerm.addEventListener("click", () => setRightTab("term"));
@@ -6776,7 +6777,7 @@ sideInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !M && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
     void sideSend();
-  } else if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
+  } else if (e.key === "Escape" && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
     if (side?.status === "working") {
       api("/api/sidechat/interrupt", {})
@@ -6857,7 +6858,7 @@ sideModelSel.addEventListener("change", () => {
   setSideStatus(side?.threadId ? `다음 질문부터 ${name} 가 답합니다. 대화는 그대로 이어집니다` : `${name} 가 답합니다`);
   drawSide();
 });
-// Chat 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Chat 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃P·⌃Q·⌃N·⌃R·⌃B)은 넘겨, Chat 에 커서가 있어도 단축키가 먹는다.
+// Chat 탭 안에서 친 Esc 는 카드 쪽 단축키(답 멈추기)로 넘기지 않는다 — Chat 의 답 멈추기로 쓴다. Ctrl 조합(⌃1–9·⌃G·⌃Esc·⌃P·⌃Q·⌃N·⌃R·⌃B)은 넘겨, Chat 에 커서가 있어도 단축키가 먹는다.
 sideEl.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey) return;
   e.stopPropagation();

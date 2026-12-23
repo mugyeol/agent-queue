@@ -565,6 +565,9 @@
     padding: 5px 12px; border: none; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); cursor: pointer;
     box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
   .to-new[hidden] { display: none; }
+  /* 단추 안의 단축키 표시(⌃M) — 다른 자리의 키 표시와 같은 모양이고, 단추 글자보다 옅게 둔다. */
+  .to-new kbd { margin-left: 8px; font: var(--fs-xs)/16px ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 400; padding: 0 4px;
+    border: 1px solid currentColor; border-bottom-width: 2px; border-radius: var(--r-sm); opacity: .8; }
   /* shortly 모드가 만든 답 요약 — 답 바로 아래(터미널의 shortly 행과 같은 글). 왼쪽 선은 다른 인용 블록과 같은 무채색, 글자는 본문 색이다. */
   .shortly { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid color-mix(in oklab, var(--ink) 25%, var(--panel)); background: var(--bg);
     color: var(--ink); border-radius: var(--r-sm); white-space: pre-wrap; }
@@ -1072,7 +1075,7 @@
   html.m .to-new { min-height: 38px; }
   /* 답 쓰는 자리 — 늘 화면 아래에 붙는다. 질문·권한 확인 창과 진행 줄도 여기로 옮겨 온다(M.dress). */
   html.m .reply { flex: none; padding: 8px 8px calc(var(--sab) + 8px); gap: 6px; }
-  html.m .queue-box .x2, html.m .hint .keys, html.m .prog .ks, html.m .ta-grip, html.m .sl-foot { display: none; }
+  html.m .queue-box .x2, html.m .hint .keys, html.m .prog .ks, html.m .to-new kbd, html.m .ta-grip, html.m .sl-foot { display: none; }
   html.m .queue-box { padding: 0 6px; max-height: 22vh; }
   html.m .choice { flex: none; margin: 0; padding: 4px 8px 0; border: 0; max-height: calc(var(--vvh, 100dvh) * .56); overflow-y: auto; overscroll-behavior: contain; }
   html.m .choice .opt { min-height: 50px; align-items: center; padding: 8px 14px; border-radius: var(--r-lg); }
@@ -1867,7 +1870,7 @@ function render() {
           <button class="x" data-tip="세션 종료 ⌃Q" data-more="이 세션의 터미널을 닫습니다" title="" aria-label="세션 종료">×</button>
         </div>
       </div>
-      <div class="body"><div class="conv"></div><div class="latest">${choiceHtml}${html}${message ? '<div class="shortly" hidden></div>' : ""}</div><div class="after"></div><div class="prog-slot"></div><button type="button" class="to-new" title="대화의 맨 아래로 내립니다(⌃M)" hidden>새 메시지 ↓</button></div>
+      <div class="body"><div class="conv"></div><div class="latest">${choiceHtml}${html}${message ? '<div class="shortly" hidden></div>' : ""}</div><div class="after"></div><div class="prog-slot"></div><button type="button" class="to-new" title="대화의 맨 아래로 내립니다(⌃M)" hidden>새 메시지 ↓<kbd>⌃M</kbd></button></div>
       <div class="reply">
         <div class="queue-box" hidden></div>
         <div class="atts"></div>

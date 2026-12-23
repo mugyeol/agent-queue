@@ -319,6 +319,15 @@
   .body pre { background: var(--code); padding: 10px 12px; border-radius: var(--r-md); overflow: auto; }
   .body code { background: var(--code); padding: 1px 5px; border-radius: var(--r-sm); font-size: var(--fs-md); }
   .body pre code { padding: 0; background: none; }
+  /* 코드 블록과 그 오른쪽 위 복사 단추(copyCode) — 마우스가 없는 화면에서는 늘 보인다. */
+  .codebox { position: relative; margin: 1em 0; }
+  .codebox pre { margin: 0; }
+  .copy-code { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+    border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--muted); cursor: pointer; opacity: 0; }
+  .copy-code svg { width: 14px; height: 14px; }
+  .codebox:hover .copy-code, .copy-code:focus-visible, .copy-code.ok { opacity: 1; }
+  .copy-code:hover, .copy-code.ok { color: var(--accent); border-color: var(--accent); }
+  @media (hover: none) { .copy-code { opacity: 1; } }
   .body table { border-collapse: collapse; } .body td, .body th { border: 1px solid var(--line); padding: 4px 8px; }
   .body a { color: var(--accent); }
   .empty-msg { color: var(--muted); font-style: italic; padding-top: 12px; }
@@ -4779,6 +4788,34 @@ async function copySessionId(it, btn) {
     btn.classList.remove("ok");
   }, SID_COPIED_MS);
 }
+
+// 코드 블록 복사 — marked 가 만든 코드 블록마다 오른쪽 위에 단추를 넣고, 누르면 블록의 글 전체를 클립보드에 담는다.
+// 카드·지난 대화·Chat 이 모두 marked.parse 를 거치므로 단추는 여기서 한 번만 넣고, 누름도 문서 전체에서 한 번만 받는다.
+marked.use({ hooks: { postprocess: (html) => html
+  .replace(/<pre>/g, '<div class="codebox"><pre>')
+  .replace(/<\/pre>/g, `</pre><button type="button" class="copy-code" title="코드 블록 복사" aria-label="코드 블록 복사">${COPY_ICON}</button></div>`) } });
+async function copyCode(btn) {
+  const text = btn.parentElement.querySelector("pre").textContent.replace(/\n$/, "");
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    setStatus("클립보드에 담지 못했습니다. 글을 골라 ⌘C 로 복사하세요");
+    return;
+  }
+  setStatus("코드 블록을 복사했습니다");
+  btn.innerHTML = CHECK_ICON;
+  btn.classList.add("ok");
+  setTimeout(() => {
+    btn.innerHTML = COPY_ICON;
+    btn.classList.remove("ok");
+  }, SID_COPIED_MS);
+}
+// 누를 때 커서가 답 입력칸을 떠나지 않게 한다.
+document.addEventListener("mousedown", (e) => { if (e.target.closest?.(".copy-code")) e.preventDefault(); });
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest?.(".copy-code");
+  if (btn) void copyCode(btn);
+});
 
 // 이 세션 말고 카드로 저절로 고를 수 있는 세션이 대기 순서에 있는가 — 고르는 조건은 render 의 pick 과 같다.
 function hasOtherInQueue(id) {

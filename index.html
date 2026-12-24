@@ -443,8 +443,18 @@
   .hint .keys kbd { font: var(--fs-xs)/16px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--line);
     border-radius: var(--r-sm); }
   .reply:has(textarea:disabled) .hint .keys { display: none; }
+  /* 받을·올릴 커밋 수 — 누르면 pull 다음 push 를 한다(fillGit). */
+  .git { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 20px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-pill);
+    background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .git[hidden] { display: none; }
+  .git .br { font-weight: 400; color: var(--muted); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .git .why { font-weight: 400; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .git:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+  .git:disabled { color: var(--muted); cursor: default; }
+  .git.bad { color: var(--st-error); border-color: var(--st-error); }
+  html.m .git .why { max-width: 150px; }
   /* 이미지 첨부를 못 하는 카드에서 알릴 글도 없으면 줄을 비운다. */
-  .hint:has(.attach-btn[hidden]):has(.status:empty) { display: none; }
+  .hint:has(.attach-btn[hidden]):has(.status:empty):not(:has(.git:not([hidden]))) { display: none; }
   .atts { display: flex; flex-wrap: wrap; gap: 6px; }
   .atts:empty { display: none; }
   .att { position: relative; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
@@ -1146,7 +1156,8 @@
   html.m .m-send button + button { width: 42px; padding: 0; display: grid; place-items: center; }
   html.m .m-send svg { width: 15px; height: 15px; }
   html.m .hint { padding: 0 8px; }
-  html.m .hint:has(.status:empty) { display: none; }
+  html.m .hint:has(.status:empty):not(:has(.git:not([hidden]))) { display: none; }
+  html.m .hint .git { margin-left: auto; height: 32px; padding: 0 12px; }
   html.m .hint .status { margin: 0; white-space: normal; }
   html.m .slash { max-height: min(var(--slash-max, 236px), 236px); }
   html.m .sl-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; min-height: 52px; padding: 6px 12px; align-content: center; }
@@ -1670,6 +1681,52 @@ function scrollBodyToEnd(frontEl) {
 // 입력 중이라 카드가 옛 답에 멈춰 있으면(목록의 답과 다르면) 그대로 둔다.
 // fresh(카드를 막 그렸다)면 본문을 맨 아래로 내린다. 요약이 나중에 붙을 때는 본문이 맨 아래에 있었을 때만 따라 내린다 —
 // 위로 올려 읽는 중이면 끌어내리지 않는다.
+// 입력칸 아래 오른쪽 끝의 「dev ↓1 ↑2」 — 카드의 작업 폴더에서 pull 받을 커밋과 push 할 커밋 수(server.py _git_count).
+// 누르면 pull 다음 push 를 한다. 둘 다 0 이면 숨긴다.
+let gitOf = {};
+const gitRun = new Set();  // 누르고 응답을 기다리는 작업 폴더
+function fillGit(frontEl, front) {
+  const el = frontEl.querySelector(".git");
+  if (!el) return;
+  const g = gitOf[front.cwd];
+  const run = gitRun.has(front.cwd) || !!g?.busy;
+  el.hidden = !g || !(g.ahead || g.behind || run || g.err);
+  if (el.hidden) return;
+  const step = g.busy || (g.behind ? "pull" : "push");
+  const nums = [g.behind ? `↓${g.behind}` : "", g.ahead ? `↑${g.ahead}` : ""].filter(Boolean);
+  const sig = JSON.stringify([g.branch, nums, run && step, g.err]);
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.disabled = run;
+  el.classList.toggle("bad", !run && !!g.err);
+  el.innerHTML = '<span class="br"></span>';
+  el.firstChild.textContent = g.branch;
+  const add = (text, cls = "") => el.append(Object.assign(document.createElement("span"), { textContent: text, className: cls }));
+  if (run) add(`${step} 중…`);
+  else {
+    nums.forEach((n) => add(n));
+    if (g.err) add(g.err, "why");
+  }
+  const what = [g.behind ? `커밋 ${g.behind}개를 pull 로 받` : "", g.ahead ? `커밋 ${g.ahead}개를 push 로 올` : ""];
+  el.title = run ? "" : `${g.err ? `${g.err}\n` : ""}${what[0] && what[1] ? `누르면 ${what[0]}은 다음 ${what[1]}립니다` : what[0] ? `누르면 ${what[0]}습니다` : what[1] ? `누르면 ${what[1]}립니다` : ""}`;
+}
+async function gitSync(cwd) {
+  if (gitRun.has(cwd) || !gitOf[cwd]) return;
+  gitRun.add(cwd);
+  gitOf[cwd].err = null;
+  render();
+  try {
+    const d = await api("/api/git/sync", { cwd });
+    if (d.git) gitOf[cwd] = d.git;
+    const did = [d.pulled ? `${d.pulled}개를 받` : "", d.pushed ? `${d.pushed}개를 올` : ""];
+    flash(did[0] && did[1] ? `커밋 ${did[0]}고 ${did[1]}렸습니다` : did[0] ? `커밋 ${did[0]}았습니다` : did[1] ? `커밋 ${did[1]}렸습니다` : "받거나 올릴 커밋이 없습니다");
+  } catch (e) {
+    if (gitOf[cwd]) gitOf[cwd] = { ...gitOf[cwd], busy: null, err: e.message };
+  } finally {
+    gitRun.delete(cwd);
+    render();
+  }
+}
 function fillShortly(frontEl, front, fresh) {
   const body = frontEl.querySelector(".body");
   const el = frontEl.querySelector(".latest .shortly");
@@ -1946,7 +2003,7 @@ function render() {
           : busy(front) ? workingPlaceholder(front.id)
           : front.fresh ? "첫 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)"
           : enterPlaceholder()}"></textarea><span class="ta-grip" title="위아래로 끌어 입력칸 높이를 바꿉니다. 두 번 누르면 기본 높이로 돌아갑니다"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 2l9 9M9 2l5 5"/></svg></span></div>
-        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><kbd>⌘Enter</kbd> 보내고 다음 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령</span><span class="status"></span></div>
+        <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다">📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="keys"><kbd>⌘Enter</kbd> 보내고 다음 · <kbd>⌃Enter</kbd> 멈추고 보내기 · <kbd>/</kbd> 명령</span><span class="status"></span><button class="git" type="button" hidden></button></div>
       </div>`;
     const tEl = frontEl.querySelector(".t");
     tEl.textContent = titleOf(front);
@@ -2021,6 +2078,7 @@ function render() {
       }
     });
     frontEl.querySelector(".x").addEventListener("click", () => void act("close", front));
+    frontEl.querySelector(".git").addEventListener("click", () => void gitSync(front.cwd));
     frontEl.querySelector(".deq").addEventListener("click", () => dequeue());
     frontEl.querySelector(".pause").addEventListener("click", () => togglePause());
     frontEl.querySelector(".bg-btn").addEventListener("click", () => {
@@ -2052,6 +2110,7 @@ function render() {
   }
 
   if (!leaving && front) fillShortly(frontEl, front, fresh && !kept);
+  if (!leaving && front) fillGit(frontEl, front);
   // 대기 중인 메시지 — 입력 중이라 카드가 멈춰 있어도 지금 목록으로 고친다(보내자마자 보여야 한다).
   if (!leaving && front && frontEl.dataset.id === front.id) fillQueued(frontEl, live ?? front);
   // 카드를 다시 그리지 않아도 목록의 새 제목(rename 결과)은 머리말에 바로 반영한다.
@@ -5082,6 +5141,7 @@ async function poll() {
     const data = await api("/api/queue");
     trackGone(items, data.items);
     items = data.items;
+    gitOf = data.git || {};
     for (const id of fsKept) if (!items.find((it) => it.id === id)?.side) fsKept.delete(id);
     workspaces = data.workspaces || [];
     worktrees = data.worktrees || [];

@@ -2888,6 +2888,203 @@ def set_task_owner(board_id: str, task_id: int, orca_id: str) -> dict:
     return {"session_id": claude_sid, "label": name, "cwd": cwd}
 
 
+# ── git pull·push ─────────────────────────────────────────────
+# 세션 카드의 입력칸 아래 「dev ↓1 ↑2」 단추. 목록에 나온 작업 폴더마다 받을 커밋과 올릴 커밋 수를 뒤에서 세어 두고
+# (_git_loop), queue() 는 세어 둔 값을 싣기만 한다. 페이지가 목록을 받지 않으면 세지도 fetch 하지도 않는다.
+GIT_COUNT_S = 10
+GIT_FETCH_S = 300
+GIT_SEEN_S = 60
+GIT_NET_TIMEOUT_S = 30
+GIT_PUSH_TIMEOUT_S = 120  # pre-push 훅이 검사를 돌리는 저장소도 있다
+# 비밀번호를 묻는 창이나 프롬프트에서 멈추지 않고 바로 실패하게 한다.
+GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never",
+           "GIT_SSH_COMMAND": "ssh -oBatchMode=yes", "GIT_EDITOR": "true", "LC_ALL": "C"}
+_git_seen: dict[str, float] = {}  # 작업 폴더 → 마지막으로 목록에 나온 시각
+_git_state: dict[str, dict] = {}  # 작업 폴더 → {branch, ahead, behind, busy, err}
+_git_fetched: dict[str, float] = {}  # 저장소(git common dir) → 마지막으로 fetch 를 시작한 시각
+_git_locks: dict[str, threading.Lock] = {}  # 저장소마다 하나 — 워크트리끼리 원격 브랜치 기록을 같이 쓴다
+_git_wake = threading.Event()
+
+
+def _git(cwd: str, *args: str, timeout: float = 10) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="replace", timeout=timeout,
+                              stdin=subprocess.DEVNULL, env={**os.environ, **GIT_ENV})
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", f"{timeout:.0f}초 안에 끝나지 않음")
+
+
+def _git_why(p: subprocess.CompletedProcess) -> str:
+    lines = [x.strip() for x in p.stderr.splitlines() if x.strip() and not x.startswith("hint:")]
+    return snip(next((x for x in lines if re.match(r"(fatal|error|!|remote: error)", x)), lines[-1] if lines else f"git 종료 코드 {p.returncode}"))
+
+
+def _git_repo(cwd: str) -> str:
+    p = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def _git_lock(repo: str) -> threading.Lock:
+    return _git_locks.setdefault(repo, threading.Lock())
+
+
+def _git_count(cwd: str) -> dict | None:
+    """브랜치와 받을·올릴 커밋 수. 원격의 같은 이름 브랜치를 따라가는 브랜치만 센다 —
+    origin/dev 에서 따 dev 를 따라가는 기능 브랜치를 세면 누른 커밋이 dev 로 갈 자리다."""
+    p = _git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
+    branch = p.stdout.strip()
+    if p.returncode or not branch:
+        return None
+    if _git(cwd, "config", f"branch.{branch}.merge").stdout.strip() != f"refs/heads/{branch}":
+        return None
+    p = _git(cwd, "rev-list", "--left-right", "--count", "HEAD...@{u}")
+    if p.returncode:
+        return None
+    ahead, behind = (int(x) for x in p.stdout.split())
+    return {"branch": branch, "ahead": ahead, "behind": behind}
+
+
+def _git_refresh(cwd: str) -> None:
+    now = _git_count(cwd)
+    old = _git_state.get(cwd) or {}
+    if old.get("busy"):
+        return
+    if now is None:
+        _git_state.pop(cwd, None)
+        return
+    # 실패한 까닭은 그때의 수가 그대로인 동안만 보인다.
+    same = all(old.get(k) == v for k, v in now.items())
+    _git_state[cwd] = {**now, "busy": None, "err": old.get("err") if same else None}
+
+
+def _git_fetch(cwd: str, repo: str) -> subprocess.CompletedProcess:
+    _git_fetched[repo] = time.monotonic()
+    return _git(cwd, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", timeout=GIT_NET_TIMEOUT_S)
+
+
+def _git_fetch_quietly(cwd: str, repo: str) -> None:
+    lock = _git_lock(repo)
+    if not lock.acquire(blocking=False):
+        return
+    try:
+        p = _git_fetch(cwd, repo)
+        if p.returncode:
+            log("git_fetch_error", cwd=cwd, error=_git_why(p))
+    finally:
+        lock.release()
+
+
+def _git_loop() -> None:
+    while True:
+        _git_wake.wait(GIT_COUNT_S)
+        _git_wake.clear()
+        try:
+            cwds = [c for c, t in list(_git_seen.items()) if time.monotonic() - t < GIT_SEEN_S]
+            due: dict[str, str] = {}
+            for cwd in cwds:
+                _git_refresh(cwd)
+                if cwd in _git_state:
+                    repo = _git_repo(cwd)
+                    if repo and time.monotonic() - _git_fetched.get(repo, -GIT_FETCH_S) >= GIT_FETCH_S:
+                        due.setdefault(repo, cwd)
+            threads = [threading.Thread(target=_git_fetch_quietly, args=(cwd, repo), daemon=True) for repo, cwd in due.items()]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            if due:
+                for cwd in cwds:
+                    _git_refresh(cwd)
+        except Exception as e:  # noqa: BLE001 — 한 번 못 세어도 다음에 다시 센다
+            log("git_count_error", error=snip(e))
+
+
+def git_marks(cwds: set[str]) -> dict:
+    """목록에 나온 작업 폴더를 적어 두고, 세어 둔 수를 준다. 처음 보는 폴더면 바로 세게 깨운다."""
+    fresh = [c for c in cwds if c not in _git_seen]
+    for c in cwds:
+        _git_seen[c] = time.monotonic()
+    if fresh:
+        _git_wake.set()
+    return {c: _git_state[c] for c in cwds if c in _git_state}
+
+
+def _git_pull(cwd: str, st: dict) -> None:
+    if not st["ahead"]:
+        p = _git(cwd, "merge", "--ff-only", "@{u}", timeout=GIT_NET_TIMEOUT_S)
+        if p.returncode:
+            if "would be overwritten" in p.stderr:
+                raise ValueError("pull 못 함 — 커밋하지 않은 수정이 받을 파일과 겹칩니다")
+            raise ValueError(f"pull 못 함 — {_git_why(p)}")
+        return
+    # 양쪽에 커밋이 있으면 내 커밋을 받은 커밋 위로 옮긴다(rebase). 다른 원격 브랜치에 이미 오른 커밋은 다시 쓰지 않는다.
+    unpushed = _git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes").stdout.strip()
+    if unpushed != str(st["ahead"]):
+        raise ValueError("pull 못 함 — rebase 할 커밋이 다른 원격 브랜치에 이미 올라가 있습니다")
+    if _git(cwd, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise ValueError("pull 못 함 — 양쪽에 커밋이 있어 rebase 해야 하는데 커밋하지 않은 수정이 있습니다")
+    p = _git(cwd, "rebase", "--rebase-merges", "@{u}", timeout=GIT_PUSH_TIMEOUT_S)
+    if p.returncode == 0:
+        return
+    started = any(Path(_git(cwd, "rev-parse", "--path-format=absolute", "--git-path", d).stdout.strip()).is_dir()
+                  for d in ("rebase-merge", "rebase-apply"))
+    if not started:
+        raise ValueError(f"pull 못 함 — {_git_why(p)}")
+    files = _git(cwd, "diff", "--name-only", "--diff-filter=U").stdout.split("\n")[0]
+    back = _git(cwd, "rebase", "--abort", timeout=GIT_NET_TIMEOUT_S)
+    if back.returncode:
+        raise ValueError(f"rebase 가 멈췄고 되돌리지도 못했습니다. 터미널에서 git status 로 확인하세요 — {_git_why(back)}")
+    raise ValueError(f"pull 되돌림 — rebase 가 {f'{files} 에서 충돌했습니다' if files else '끝나지 않았습니다'}")
+
+
+def git_sync(cwd: str) -> dict:
+    """pull 다음 push. 한쪽만 있으면 그쪽만 하고, pull 이 실패하면 push 하지 않는다."""
+    if cwd not in _git_state:
+        raise ValueError("pull·push 할 수 있는 브랜치가 아닙니다")
+    repo = _git_repo(cwd)
+    lock = _git_lock(repo)
+    if not lock.acquire(timeout=GIT_NET_TIMEOUT_S):
+        raise ValueError("이 저장소에서 다른 pull·push 가 진행 중입니다")
+    before = dict(_git_state.get(cwd) or {})
+    pulled = pushed = 0
+    err = None
+
+    def busy(step: str) -> None:
+        _git_state[cwd] = {**before, "busy": step, "err": None}
+
+    try:
+        busy("pull" if before.get("behind") else "push")
+        p = _git_fetch(cwd, repo)
+        if p.returncode:
+            raise ValueError(f"원격을 못 읽음 — {_git_why(p)}")
+        st = _git_count(cwd)
+        if st is None or st["branch"] != before.get("branch"):
+            raise ValueError("그사이 브랜치가 바뀌어 멈췄습니다")
+        if st["behind"]:
+            busy("pull")
+            _git_pull(cwd, st)
+            pulled = st["behind"]
+            st = _git_count(cwd) or st
+        if st["ahead"]:
+            busy("push")
+            p = _git(cwd, "-c", "push.default=simple", "push", "--quiet", timeout=GIT_PUSH_TIMEOUT_S)
+            if p.returncode:
+                raise ValueError(f"push 못 함 — {_git_why(p)}")
+            pushed = st["ahead"]
+    except ValueError as e:
+        err = str(e)
+    finally:
+        now = _git_count(cwd)
+        if now:
+            _git_state[cwd] = {**now, "busy": None, "err": err}
+        else:
+            _git_state.pop(cwd, None)
+        lock.release()
+    if err:
+        raise ValueError(err)
+    return {"pulled": pulled, "pushed": pushed, "git": _git_state.get(cwd)}
+
+
 def queue() -> dict:
     agents = orca("agent", "list").get("agents") or []
     terminals = orca("terminal", "list").get("terminals") or []
@@ -3044,7 +3241,7 @@ def queue() -> dict:
         {"name": ws, "working": n, "repoPath": ws_repo.get(ws, (0, None))[1]}
         for ws, n in sorted(working.items(), key=lambda kv: (ws_rank[kv[0]], kv[0]))
     ]
-    return {"items": items, "workspaces": workspaces, "worktrees": worktrees}
+    return {"items": items, "workspaces": workspaces, "worktrees": worktrees, "git": git_marks({x["cwd"] for x in items if x["cwd"]})}
 
 
 # ── Claude·Codex 사용률 ─────────────────────────────────────
@@ -4058,6 +4255,16 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 log(f"{self.path.removeprefix('/api/')}_error", error=snip(e))
                 return self._json(502, {"error": str(e)})
+        if self.path == "/api/git/sync":
+            cwd = str(body.get("cwd") or "")
+            started = time.monotonic()
+            try:
+                out = git_sync(cwd)
+                log("git_sync", cwd=cwd, pulled=out["pulled"], pushed=out["pushed"], ms=round((time.monotonic() - started) * 1000))
+                return self._json(200, out)
+            except ValueError as e:
+                log("git_sync_refused", cwd=cwd, error=snip(e))
+                return self._json(409, {"error": str(e)})
         handle = str(body.get("handle") or "")
         if not handle.startswith("term_"):
             return self._json(400, {"error": "handle"})
@@ -4259,4 +4466,5 @@ if __name__ == "__main__":
     except OSError as e:  # 다른 프로그램이 그 포트를 쓴다 — 다른 기기에서 문서를 여는 것만 안 된다
         log("view_server_error", port=VIEW_PORT, error=snip(e))
         print(f"문서 보기 포트 {VIEW_PORT} 를 열지 못함: {e}", flush=True)
+    threading.Thread(target=_git_loop, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

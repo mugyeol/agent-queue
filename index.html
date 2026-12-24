@@ -1274,6 +1274,7 @@
         <div><span>보내고 다음 세션으로 넘기기(dequeue) — 빈 칸이면 넘기기만</span><kbd>⌘</kbd><kbd>Enter</kbd></div>
         <div><span>큐 모드 바꾸기(꺼짐 ↔ 자동) — Enter 의 뜻이 바뀝니다</span><kbd>⌃</kbd><kbd>U</kbd></div>
         <div><span>줄바꿈</span><kbd>Shift</kbd><kbd>Enter</kbd></div>
+        <div><span>이 세션에서 전에 보낸 메시지 꺼내기 — 커서가 첫 줄에 있을 때</span><kbd>↑</kbd><kbd>↓</kbd></div>
         <div><span>대기 중인 메시지를 입력칸으로 되돌리기(답은 계속 만듭니다)</span><kbd>Esc</kbd></div>
         <div><span>답 멈추기(답을 만드는 중인 세션, 대기 중인 메시지가 없을 때)</span><kbd>Esc</kbd></div>
         <div class="kh">답 쓰는 칸의 / 명령 목록 — / 로 시작하면 뜹니다</div>
@@ -2010,6 +2011,7 @@ function render() {
       if (M && e.key === "Enter") return;  // 폰 자판의 줄바꿈 키는 줄만 바꾼다. 보내기는 단추로 한다
       // / 명령 목록이 떠 있으면(또는 보내기 전 띠가 있으면) ↑↓·Tab·Enter·Esc 를 목록이 먼저 받는다.
       if (slash.onKey(e)) return;
+      if (recallKey(e, front.id, ta, slash)) return;
       // Enter 는 보내고 이 카드에서 답을 기다린다. ⌃Enter 는 만들던 답을 Esc 로 멈춘 뒤 보내고 이 카드에 남는다(Claude Code 의
       // 같은 키와 같다). ⌘Enter 는 보내고 다음 세션으로 넘어간다(dequeue). 큐 모드가 자동이면 Enter 가 판정에 따라 넘긴다(submit).
       // 수식키를 둘 이상 누르거나 ⌥ 를 누르면 보내지 않는다.
@@ -3596,11 +3598,60 @@ function slashSrcLabel(c) {
   return [label || (c.source === "plugin" ? `플러그인 · ${c.plugin}` : c.source === "mcp" ? `MCP · ${c.plugin}` : c.source), ""];
 }
 
+// 입력칸의 ↑·↓ — 이 세션에서 전에 보낸 메시지를 최근 것부터 꺼낸다(Claude Code 의 같은 키와 같다). 세션 카드와 Side 가 같이 쓴다.
+// 커서가 첫 줄에 있을 때 ↑ 가 꺼내기 시작하고, 꺼낸 글을 고치면 거기서 새로 시작한다. ↓ 로 끝까지 내려오면 쓰던 글이 돌아온다.
+const recalls = new Map();  // 세션 id → {list, i, draft} — 카드를 다시 그려도 자리를 잃지 않게 입력칸 밖에 둔다
+let measureCtx = null;
+// 커서 앞의 글이 입력칸 첫 줄에 다 들어가는가 — 줄바꿈 글자가 없어도 폭에 밀려 접힌 둘째 줄이면 ↑ 는 커서를 옮긴다.
+function onFirstLine(ta) {
+  const before = ta.value.slice(0, ta.selectionStart);
+  if (before.includes("\n")) return false;
+  const css = getComputedStyle(ta);
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  measureCtx.font = css.font;
+  return measureCtx.measureText(before).width <= ta.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+}
+function sentTexts(id) {
+  const all = (convs.get(id)?.raw || []).filter((e) => e.role === "user").map((e) => e.text);
+  // 방금 보내 아직 기록에 없는 글과 대기 중인 메시지
+  for (const t of [handled.get(id)?.kind === "send" ? handled.get(id).text : "", ...(queuedSends.get(id) || []).map((q) => q.text)]) {
+    if (t && !all.slice(-5).some((x) => sameText(x, t))) all.push(t);
+  }
+  return all.filter((t, i) => t?.trim() && t !== all[i - 1]);
+}
+function recallKey(e, id, ta, slash) {
+  if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing || e.keyCode === 229) return false;
+  if (ta.selectionStart !== ta.selectionEnd) return false;
+  const up = e.key === "ArrowUp";
+  let r = recalls.get(id);
+  if (r && ta.value !== r.list[r.i]) {
+    recalls.delete(id);
+    r = null;
+  }
+  const atEndOfText = ta.selectionStart === ta.value.length;
+  if (!(r && atEndOfText) && !(up && onFirstLine(ta))) return false;
+  if (!r) {
+    const list = sentTexts(id);
+    if (!list.length) return false;
+    recalls.set(id, (r = { list, i: list.length, draft: ta.value }));
+  }
+  e.preventDefault();
+  r.i = Math.max(0, r.i + (up ? -1 : 1));
+  const done = r.i >= r.list.length;
+  ta.value = done ? r.draft : r.list[r.i];
+  if (done) recalls.delete(id);
+  drafts.set(id, ta.value);
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  ta.scrollTop = ta.scrollHeight;
+  slash.recalled();
+  return true;
+}
+
 // 지금 카드의 답 칸(ta)에 목록 창과 보내기 전 띠를 붙인다. submit(meta, ctrl) 은 그 카드의 보내기다.
 // keep 은 카드를 다시 그리기 전의 상태(snapshot) — 같은 세션이고 열려 있었으면 같은 줄을 골라 다시 연다.
 function wireSlash(frontEl, front, ta, submit, keep) {
   // Codex 세션은 명령 목록을 묻지 못해(server.py 가 빈 목록을 준다) 목록도 보내기 검사도 하지 않는다 — 친 명령은 그대로 보낸다.
-  if (front.agent === "codex") return { guard: () => false, onKey: () => false, listChanged() {}, snapshot: () => null };
+  if (front.agent === "codex") return { guard: () => false, onKey: () => false, listChanged() {}, recalled() {}, snapshot: () => null };
   const wrap = ta.closest(".ta-wrap");
   const pop = document.createElement("div");
   pop.className = "slash";
@@ -4101,6 +4152,13 @@ function wireSlash(frontEl, front, ta, submit, keep) {
   return {
     onKey,
     guard,
+    // ↑·↓ 로 전에 보낸 글을 꺼냈다 — / 명령이어도 목록을 열지 않는다. 열면 다음 ↑ 를 목록이 받는다.
+    recalled() {
+      if (!warn.hidden) hideWarn();
+      dismissed = slashToken(ta.value, ta.selectionStart);
+      close();
+      paintGhost();
+    },
     // 목록을 새로 받았다 — 떠 있으면 다시 거른다(고른 줄은 이름으로 지킨다).
     listChanged() {
       if (!ta.isConnected) return;
@@ -7279,6 +7337,7 @@ function fsBuild(id, it, op, ws) {
   fsNow.slash = wireSlash(fsEl, live, ta, submit, null);
   ta.addEventListener("keydown", (e) => {
     if (fsNow.slash.onKey(e)) return;
+    if (recallKey(e, live.id, ta, fsNow.slash)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.altKey && !(e.ctrlKey && e.metaKey) && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       submit(e.metaKey, e.ctrlKey);

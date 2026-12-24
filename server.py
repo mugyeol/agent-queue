@@ -1723,24 +1723,119 @@ def resume(session_id: str) -> dict:
     return pinned_create(item["projectPath"], item["title"], command)
 
 
-def fork(session_id: str) -> dict:
+def fork(session_id: str, side: bool = False) -> dict:
     """세션 fork — 같은 워크스페이스에 새 터미널을 열어 claude --resume <Claude 세션 id> --fork-session 을 띄운다. 대화를 그대로
     이어받되 새 세션 id 로 갈라져, 원래 세션은 그대로 둔 채 다른 방향으로 이어 갈 수 있다. 설정 폴더(계정)와 작업 폴더는 원래
-    세션 것을 쓴다(session_place)."""
+    세션 것을 쓴다(session_place). side 면 Side 세션으로 적어 두고(side_add), 사이드챗이라는 안내 글을 넣어 연다(SIDE_NOTICE)."""
     if session_id in _codex_ids:
         raise ValueError("Codex 세션은 아직 fork 할 수 없습니다")
     found = _session_fork.get(session_id)
     if not found:
         raise ValueError("이 세션의 Claude 세션 id 를 찾지 못해 fork 할 수 없습니다 — 대화를 한 번 주고받은 뒤 다시 누르세요")
     claude_sid, ws_path, title = found
-    name = f"(forked) {title.removeprefix('(forked) ')}"[:RENAME_MAX]
+    base = re.sub(r"^(\((forked|side)\) )+", "", title)
+    name = f"({'side' if side else 'forked'}) {base}"[:RENAME_MAX]
     home, cwd = session_place(session_id)
     command = (
         f"cd {shlex.quote(cwd)} && "
         f"CLAUDE_CONFIG_DIR={shlex.quote(str(home))} claude --resume {shlex.quote(claude_sid)} --fork-session"
         f" -n {shlex.quote(name)}"
     )
-    return pinned_create(ws_path, name, command)
+    if not side:
+        return pinned_create(ws_path, name, command)
+    command += f" --settings {shlex.quote(json.dumps(side_settings(), ensure_ascii=False))}"
+    return pinned_create(ws_path, name, command, lambda handle: side_add(handle, session_id, base))
+
+
+# ── Side 세션 ────────────────────────────────────────────────
+# 세션 카드의 Side 단추로 갈라 연 세션. Keep 을 누르기 전에는 대기 순서에 서지 않고 오른쪽 「Side」 탭에서만 묻고 답한다.
+# 어느 세션이 Side 인지는 브라우저가 아니라 서버가 SIDE_FILE 에 적는다 — 폰이나 다른 맥에서 열어도 대기 순서에 섞이지 않게.
+# 세션은 터미널 handle 로 찾고, Orca 를 다시 켜 handle 이 바뀌면 함께 적어 둔 Orca 세션 id 나 Claude 세션 id 로 찾는다.
+SIDE_FILE = Path(__file__).with_name(".side.json")
+# Side 세션이 열릴 때 Claude 에게 넣는 안내 글. SessionStart 훅의 출력으로 넣는다 — 이어받은 대화는 처음 기록한 시스템 프롬프트를
+# 그대로 다시 써서 --append-system-prompt 는 무시될 수 있고(claude --help 의 --system-prompt-snapshot), 첫 질문에 붙이면 내 메시지에 섞인다.
+SIDE_NOTICE = Path(__file__).with_name("side_notice.md")
+SIDE_FORGET_MS = 14 * 86400 * 1000  # 목록에서 사라진 Side 세션의 줄을 지울 때까지
+SIDE_ASK_CHARS = 60  # 이름을 짓지 않은 Side 세션은 첫 질문의 앞부분이 제목이다
+_side_lock = threading.Lock()
+
+
+def side_settings() -> dict:
+    hook = {"type": "command", "command": f"cat {shlex.quote(str(SIDE_NOTICE))}"}
+    return {"hooks": {"SessionStart": [{"matcher": "startup|resume|fork", "hooks": [hook]}]}}
+
+
+def _side_read() -> list[dict]:
+    try:
+        rows = json.loads(SIDE_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as e:
+        log("side_read_error", error=snip(e))
+        return []
+    return rows if isinstance(rows, list) else []
+
+
+def _side_write(rows: list[dict]) -> None:
+    tmp = SIDE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(SIDE_FILE)
+
+
+def side_add(handle: str, parent: str, parent_title: str) -> None:
+    with _side_lock:
+        _side_write([*_side_read(), {
+            "handle": handle, "id": None, "sid": None, "parent": parent, "parentTitle": parent_title,
+            "at": int(time.time() * 1000), "name": None, "ask": None,
+        }])
+
+
+def side_drop(handle: str) -> bool:
+    """Keep 이나 종료 — Side 목록에서 뺀다. 목록에 있었으면 True."""
+    with _side_lock:
+        rows = _side_read()
+        left = [r for r in rows if r["handle"] != handle]
+        if len(left) == len(rows):
+            return False
+        _side_write(left)
+        return True
+
+
+def side_note(handle: str, **fields) -> None:
+    """그 터미널이 Side 세션이면 값을 적는다 — name(직접 지은 이름)은 덮어쓰고, ask(첫 질문)는 처음 한 번만 적는다."""
+    with _side_lock:
+        rows = _side_read()
+        row = next((r for r in rows if r["handle"] == handle), None)
+        if not row or ("ask" in fields and row["ask"]):
+            return
+        row.update(fields)
+        _side_write(rows)
+
+
+def side_mark(items: list[dict]) -> None:
+    """세션 목록에서 Side 세션을 찾아 side({parent, parentTitle, at, asked})와 제목을 단다. 바뀐 handle·id 는 다시 적는다."""
+    with _side_lock:
+        rows = _side_read()
+        if not rows:
+            return
+        seen, changed = set(), False
+        for i, row in enumerate(rows):
+            it = (next((x for x in items if x["handle"] and x["handle"] == row["handle"]), None)
+                  or next((x for x in items if row["id"] and x["id"] == row["id"]), None)
+                  or next((x for x in items if row["sid"] and x["claudeSessionId"] == row["sid"]), None))
+            if not it:
+                continue
+            seen.add(i)
+            now = {"handle": it["handle"] or row["handle"], "id": it["id"], "sid": it["claudeSessionId"] or row["sid"]}
+            if any(row[k] != v for k, v in now.items()):
+                row.update(now)
+                changed = True
+            it["side"] = {"parent": row["parent"], "parentTitle": row["parentTitle"], "at": row["at"], "asked": bool(row["ask"])}
+            it["title"] = row["name"] or row["ask"] or "새 Side"
+        old = int(time.time() * 1000) - SIDE_FORGET_MS
+        left = [r for i, r in enumerate(rows) if i in seen or r["at"] > old]
+        if items and (changed or len(left) != len(rows)):
+            _side_write(left)
 
 
 # ── 답 칸의 / 명령 목록 ───────────────────────────────────────
@@ -1804,9 +1899,12 @@ UNPIN_HOLD_S = 20
 _rename_later: dict[str, str] = {}
 
 
-def pinned_create(worktree_path: str, title: str, command: str) -> dict:
+def pinned_create(worktree_path: str, title: str, command: str, on_handle=None) -> dict:
+    """새 터미널을 열어 명령을 돌리고 탭 제목을 붙인다. on_handle 은 터미널이 열리자마자 — 세션이 목록에 나타나기 전에 — 부른다."""
     out = orca("terminal", "create", "--worktree", f"path:{worktree_path}", "--command", command)
     handle = (out.get("terminal") or {}).get("handle")
+    if handle and on_handle:
+        on_handle(handle)
     if handle:
         try:
             orca("terminal", "rename", "--terminal", handle, "--title", title[:RENAME_MAX])
@@ -2929,6 +3027,7 @@ def queue() -> dict:
             }
         )
     items.sort(key=lambda x: x["updatedAt"], reverse=True)
+    side_mark(items)
     log_list_changes(items)
     # 고정 워크스페이스는 세션이 없어도 넣는다(PINNED_WORKSPACES).
     worktrees = worktree_names()
@@ -3932,7 +4031,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(502, {"error": str(e)})
         if self.path.startswith("/api/term/"):
             return self._term_post(self.path.removeprefix("/api/term/"), body)
-        if self.path in ("/api/launch", "/api/resume", "/api/fork"):
+        if self.path in ("/api/launch", "/api/resume", "/api/fork", "/api/side"):
             started = time.monotonic()
             try:
                 if self.path == "/api/launch":
@@ -3944,10 +4043,10 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
                     out = launch(repo_path, prompt, images, title)
                     log("launch", repo=repo_path, title=title, prompt=snip(prompt), images=len(images), ms=round((time.monotonic() - started) * 1000))
-                elif self.path == "/api/fork":
+                elif self.path in ("/api/fork", "/api/side"):
                     oid = str(body.get("id") or "")
-                    out = fork(oid)
-                    log("fork", id=oid[:8], title=str(body.get("title") or ""), ms=round((time.monotonic() - started) * 1000))
+                    out = fork(oid, side=self.path == "/api/side")
+                    log(self.path.removeprefix("/api/"), id=oid[:8], title=str(body.get("title") or ""), ms=round((time.monotonic() - started) * 1000))
                 else:
                     sid = str(body.get("sessionId") or "")
                     out = resume(sid)
@@ -3978,6 +4077,8 @@ class Handler(BaseHTTPRequestHandler):
                     orca("terminal", "send", "--terminal", handle, "--text", KEY_ESC)
                     time.sleep(INTERRUPT_SETTLE_S)
                 out = send_message(handle, text, images)
+                if text and not text.startswith("/"):
+                    side_note(handle, ask=" ".join(text.split())[:SIDE_ASK_CHARS])
                 log("send", **who, text=snip(text), images=len(images), interrupt=bool(body.get("interrupt")), ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
             if self.path == "/api/rename":
@@ -3987,6 +4088,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "빈 이름"})
                 if "\n" in name or "\r" in name or len(name) > RENAME_MAX:
                     return self._json(400, {"error": f"이름은 한 줄, {RENAME_MAX}자까지입니다"})
+                side_note(handle, name=name)
                 if body.get("later"):
                     # 답이 끝나면 친다(_rename_later). 첫 턴에 떼려고 붙여 둔 이름(_pinned)이 이 이름을 떼지 않게 목록에서 뺀다.
                     _pinned.pop(handle, None)
@@ -4017,8 +4119,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, out)
             if self.path == "/api/close":
                 out = orca("terminal", "close", "--terminal", handle)
+                side_drop(handle)
                 log("close", **who, ms=round((time.monotonic() - started) * 1000))
                 return self._json(200, out)
+            if self.path == "/api/keep":
+                # Side 세션을 일반 세션으로 — 세션은 그대로 두고 Side 목록에서만 뺀다.
+                if not side_drop(handle):
+                    raise ValueError("Side 세션이 아닙니다 — 이미 대기 순서에 있거나 닫혔습니다")
+                log("side_keep", **who)
+                return self._json(200, {"ok": True})
             if self.path == "/api/choose":
                 text = str(body.get("text") or "").strip()
                 out = choose(handle, int(body.get("n") or 0), str(body.get("question") or ""), text)

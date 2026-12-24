@@ -1,3 +1,4 @@
 .token
 logs/
 __pycache__/
+.side.*

@@ -459,7 +459,7 @@
      열 폭은 어느 탭이든 같다 — 탭을 바꿔도 가운데 카드와 왼쪽 목록이 움직이지 않는다.
      왼쪽 가장자리(.grip)를 끌어 정한 폭은 .page 의 오른쪽 열 최소 폭(--rcol-w)이 되어 세 탭에 함께 적용한다. 가운데 카드에 560px 은 남긴다(setTermWidth). */
   @media (max-width: 760px) {
-    #term, #side { flex: none; height: 60vh; }
+    #term, #side, #fork { flex: none; height: 60vh; }
     .rcol > .grip { display: none; }
   }
   #term { --term-bg: light-dark(#ffffff, #0f0f0e); flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column;
@@ -503,16 +503,51 @@
   #term .xterm-viewport { scrollbar-color: var(--st-idle) transparent; }
   #term .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-md); }
   #term .empty[hidden] { display: none; }
+  /* Side 탭 — 틀은 세션 카드(.card·.body·.reply)를 그대로 쓴다. */
+  #fork { flex: 1; }
+  #fork[hidden] { display: none; }
+  .f-tabs { flex: none; display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+  .f-tabs[hidden] { display: none; }
+  .f-tab { flex: 0 1 150px; min-width: 76px; display: flex; align-items: center; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-md);
+    background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+  .f-tab .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .f-tab:hover { color: var(--ink); }
+  .f-tab.new .n { font-weight: 700; color: var(--ink); }
+  .f-tab[aria-selected="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .f-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); }
+  .f-ti { flex: 1; min-width: 0; }
+  .f-ti > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .f-ti .a { font-size: var(--fs-md); font-weight: 700; }
+  .f-ti .a.can-rename { cursor: text; border-radius: var(--r-sm); width: fit-content; max-width: 100%; }
+  .f-ti .a.can-rename:hover { box-shadow: 0 0 0 1px var(--line); }
+  .f-ti .t-input { display: block; width: 100%; font: inherit; font-size: var(--fs-md); font-weight: 700; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--accent); border-radius: var(--r-sm); padding: 1px 6px; outline: none; }
+  .f-ti .b { font-size: var(--fs-sm); color: var(--muted); }
+  .f-end:hover { color: var(--st-error); border-color: var(--st-error); }
+  .f-from { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--muted); font-size: var(--fs-sm); }
+  .f-from::before, .f-from::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .f-from button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+  .f-from button[hidden], .f-head .hbtn[hidden] { display: none; }
+  .f-old { opacity: .65; }
+  .f-old[hidden] { display: none; }
+  .f-none { color: var(--muted); font-size: var(--fs-sm); }
+  #fork .body { font-size: var(--fs-md); padding: 4px 12px 16px; }
+  #fork .reply { padding: 8px; }
+  #fork .ta-wrap textarea { height: auto; field-sizing: content; min-height: calc(2lh + 22px); }
+  #fork .prog .kn, #fork .queue-box .x2 { display: none; }
+  .hbtn .cnt { font-size: var(--fs-xs); font-weight: 700; line-height: 16px; padding: 0 6px; border: 1px solid; border-radius: var(--r-pill); }
+  .hbtn .cnt.hot { color: var(--st-turn); }
+  .hbtn .cnt:empty { display: none; }
   .attach-btn { cursor: pointer; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
   .attach-btn[hidden] { display: none; }
-  .fork-btn, .sid-btn, .docs-btn, .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+  .side-btn, .fork-btn, .sid-btn, .docs-btn, .deq, .pause { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
     background: transparent; color: var(--muted); border-radius: var(--r-md); cursor: pointer; }
-  .fork-btn svg, .sid-btn svg, .docs-btn svg, .deq svg, .pause svg { width: 16px; height: 16px; }
-  /* 카드 머리 단추의 무게 — 자주 누르는 문서함·fork·세션 id 복사는 테두리 단추로 앞에 두고, 다음·일시 정지는 단축키(⌃G·⌃P)가 있어 테두리 없는
+  .side-btn svg, .fork-btn svg, .sid-btn svg, .docs-btn svg, .deq svg, .pause svg { width: 16px; height: 16px; }
+  /* 카드 머리 단추의 무게 — 자주 누르는 문서함·Side·fork·세션 id 복사는 테두리 단추로 앞에 두고, 다음·일시 정지는 단축키(⌃G·⌃P)가 있어 테두리 없는
      아이콘으로 한 단 낮춘다. 이름은 마우스를 올리면 뜬다(data-tip). 세션 종료(.x)는 세로 구분선(.sep) 뒤 맨 오른쪽에 떼어 둔다. */
   .deq, .pause { border-color: transparent; }
   .acts .sep { width: 1px; align-self: stretch; margin: 6px 6px 6px 6px; background: var(--line); }
-  .fork-btn:hover, .sid-btn:hover, .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
+  .side-btn:hover, .fork-btn:hover, .sid-btn:hover, .docs-btn:hover, .docs-btn[aria-expanded="true"], .deq:hover, .pause:hover, .pause.on { color: var(--accent); border-color: var(--accent); }
   /* 세션 id 를 복사한 직후 — 단추가 잠깐 체크 표시로 바뀐다(copySessionId). */
   .sid-btn.ok { color: var(--accent); border-color: var(--accent); }
   /* 카드 본문의 대화 — 마지막 답(.latest) 위에 그 앞의 내 메시지·Claude 답을 쌓는다(drawConv). */
@@ -988,7 +1023,7 @@
   html.m, html.m body { height: 100%; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   html.m * { -webkit-tap-highlight-color: transparent; }
   html.m .page { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); min-height: 0; display: flex; flex-direction: column; gap: 0; padding: 0; }
-  html.m .page::before, html.m .wsnav, html.m .rhead, html.m .rcol > .grip, html.m #term, html.m :is(.vtabs, .actions, .kbd-pop) { display: none; }
+  html.m .page::before, html.m .wsnav, html.m .rhead, html.m .rcol > .grip, html.m #term, html.m #fork, html.m :is(.vtabs, .actions, .kbd-pop) { display: none; }
   html.m .center, html.m header.qh, html.m .view:not([hidden]) { display: contents; }
   html.m #mTop { order: 0; flex: none; display: flex; align-items: center; padding: calc(var(--sat) + 4px) 6px 4px 16px; }
   html.m #mTop h1 { flex: 1; margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700; white-space: nowrap; }
@@ -1256,6 +1291,7 @@
         <div><span>대기 순서와 일시 정지에서 앞 줄 · 뒤 줄로 옮기기(터미널에 커서가 없을 때)</span><kbd>⌃</kbd><kbd>[ · ]</kbd></div>
         <div><span>보기 바꾸기(답변 대기 · 작업 현황)</span><kbd>⌃</kbd><kbd>B</kbd></div>
         <div><span>세션 이름 바꾸기(카드 제목을 누른 것과 같습니다)</span><kbd>⌃</kbd><kbd>T</kbd></div>
+        <div><span>이 대화를 이어받은 Side 열기 — 커서가 Side 에 있으면 ⌃Q · ⌃T · ⌃M · Esc 는 Side 세션에 합니다</span><kbd>⌃</kbd><kbd>S</kbd></div>
         <div class="kh">창과 패널</div>
         <div><span>새 세션(⌘N 도 됩니다)</span><kbd>⌃</kbd><kbd>N</kbd></div>
         <div><span>moo 에서 새 세션(⌘⇧N 도 됩니다)</span><kbd>⌃</kbd><kbd>⇧</kbd><kbd>N</kbd></div>
@@ -1282,6 +1318,7 @@
     <div class="rhead" role="tablist" aria-label="오른쪽 열 보기">
       <button class="hbtn" id="tabList" type="button" role="tab" aria-selected="true" title="대기 순서를 봅니다(⌃/). 터미널에서는 ⌃`, Chat 에서는 ⌃' 로도 돌아옵니다. 셸과 Chat 대화는 끝나지 않습니다">대기 순서</button>
       <button class="hbtn" id="tabTerm" type="button" role="tab" aria-selected="false">터미널</button>
+      <button class="hbtn" id="tabSide" type="button" role="tab" aria-selected="false" title="세션 카드의 대화를 이어받아 옆에 연 세션입니다. 지금 카드의 워크스페이스 것만 보입니다. 카드 머리의 Side 단추나 ⌃S 로 엽니다">Side<span class="cnt"></span></button>
       <button class="hbtn" id="tabChat" type="button" role="tab" aria-selected="false" title="클큐 서버가 띄운 Codex 와 대화합니다(⌃' 로 대기 순서와 오갑니다)">Chat</button>
     </div>
     <aside class="next" id="next"></aside>
@@ -1302,6 +1339,7 @@
       <!-- 글 칸마다 붙인 writingsuggestions·autocorrect 는 macOS 가 이어질 글을 제안하거나 친 글을 고치지 않게 한다(Safari 18 이상). -->
       <div class="s-in"><textarea id="sideInput" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" rows="2" placeholder="Chat 에 묻기 — Enter 보내기 · Shift+Enter 줄바꿈 · Esc 답 멈추기"></textarea><div class="s-status" id="sideStatus"></div></div>
     </section>
+    <section id="fork" class="card" hidden aria-label="Side"></section>
     <section id="term" hidden aria-label="터미널">
       <div class="tbar">
         <div class="tabs" id="termTabs"></div>
@@ -1501,6 +1539,9 @@ function setSleeping(id, on) {
 const isAside = (id) => paused.has(id) || sleeping.has(id);
 // 「슬립」 목록을 펼쳤는가 — 저장하지 않아 새로고침하면 다시 접힌다(세션 카드에 슬립 세션을 되살릴 때만 펼친다).
 let sleepOpen = false;
+// Side 세션인가(server.py side_mark) — Keep 전에는 대기 순서에 서지 않는다. fsKept 는 Keep 을 누르고 서버 목록이 따라올 때까지의 세션 id 다.
+const fsKept = new Set();
+const isSide = (it) => !!it.side && !fsKept.has(it.id);
 const drafts = new Map();
 // 보내는 중이거나 닫는 중인 세션 — 응답을 기다리지 않고 다음 세션으로 넘어가므로, 같은 세션에 두 번 보내지 않게만 막는다.
 const pending = new Set();
@@ -1577,8 +1618,16 @@ function settleQueuedByHistory(id, entries) {
 }
 
 // 닫지 않은 모든 세션(뺀 워크스페이스 포함). 대기 순서에 서는 것은 그 가운데 지금 보는 범위(inScope)의 세션이다(render).
-function pool() {
+// pool 은 Side 세션을 뺀 것, poolAll 은 Side 까지 다 넣은 것이다.
+function poolAll() {
   return items.filter((it) => !isClosed(it)).map(withSent);
+}
+function pool() {
+  return poolAll().filter((it) => !isSide(it));
+}
+// 그 세션을 띄운 자리 — 가운데 카드(#front)나 Side 탭(#fork). 어디에도 없으면 null.
+function panelOf(id) {
+  return ["front", "fork"].map((x) => document.getElementById(x)).find((el) => !el.hidden && el.dataset.id === id) ?? null;
 }
 
 function ago(ms) {
@@ -1655,11 +1704,13 @@ let frozenKey = null;
 let lastPollErr = "";
 
 // 작업 현황 보기에 있었으면 답변 대기 보기로 돌아온다. 지금 보는 범위 밖의 세션이면 카드로만 띄운다(outsideId).
+// Side 세션을 골랐으면 오른쪽 Side 탭에서 연다. 폰에는 그 탭이 없어 카드로 연다.
 function selectRow(it, reason = "click") {
+  if (isSide(it) && !M) return fsShow(it);
   selectReason = reason;
   frontOpening = null;
   currentId = it.id;
-  outsideId = inScope(it.workspace) ? null : it.id;
+  outsideId = inScope(it.workspace) && !isSide(it) ? null : it.id;
   if (view !== "queue") setView("queue");
   render();
   M?.openCard();
@@ -1718,6 +1769,7 @@ document.addEventListener("keydown", (e) => {
 
 function render() {
   settleOpening();
+  fsSettle();
   const everyone = pool();
   // 활성화한 워크스페이스에 열린 세션도 여는 중인 세션도 없으면 활성화를 푼다.
   if (focusWs && loaded && !everyone.some((it) => it.workspace === focusWs) && !opening.some((o) => o.workspace === focusWs)) setFocusWs(null);
@@ -1727,17 +1779,17 @@ function render() {
   const slept = shown.filter((it) => sleeping.has(it.id));
   const q = all.filter((it) => QUEUE_STATES.has(it.state));
   // 지금 보는 범위 밖의 세션을 열었거나(outsideId) 일시 정지한 세션을 열었으면 대기 순서 밖에서 찾는다.
-  const outside = (id) => (id && (id === outsideId || isAside(id)) ? everyone.find((it) => it.id === id) : undefined);
+  const outside = (id) => (id && (id === outsideId || isAside(id)) ? poolAll().find((it) => it.id === id) : undefined);
   // 입력칸에 글이 있으면 카드를 바꾸지 않는다 — 다른 세션으로 넘어가지도, 새 내용으로 다시 그리지도 않는다.
   const typing = !!currentId && (!!(drafts.get(currentId) || "").trim() || !!attachments.get(currentId)?.length);
   // 제목을 고치는 중 — 카드를 다시 그리면 입력칸이 사라지니 입력 중일 때처럼 멈춘다.
   const renamingNow = !!renaming && renaming === currentId;
   if (loaded && restoreId) {
-    const was = !currentId && !frontOpening ? everyone.find((it) => it.id === restoreId) : null;
+    const was = !currentId && !frontOpening ? (M ? poolAll() : everyone).find((it) => it.id === restoreId) : null;
     if (was) {
       currentId = was.id;
       if (sleeping.has(was.id)) sleepOpen = true;
-      outsideId = inScope(was.workspace) ? null : was.id;
+      outsideId = inScope(was.workspace) && !isSide(was) ? null : was.id;
       selectReason = "reload";
     }
     restoreId = null;
@@ -1871,6 +1923,7 @@ function render() {
         <div class="owned"></div>
         <div class="acts">
           <button type="button" class="docs-btn" data-tip="문서함" data-more="이 세션에서 만들거나 고친 문서를 모아 봅니다" title="" aria-label="문서함" aria-expanded="false" aria-controls="docsPop">${DOCS_ICON}<span class="n"></span></button>
+          ${front.agent === "codex" ? "" : `<button type="button" class="side-btn" data-tip="Side 로 열기 ⌃S" data-more="이 대화를 이어받은 세션을 오른쪽 Side 탭에 엽니다. 옆에서 묻고 답하는 자리이고, 이 세션은 그대로 남습니다" title="" aria-label="Side 로 열기">${SIDE_ICON}</button>`}
           ${front.agent === "codex" ? "" : `<button type="button" class="fork-btn" data-tip="세션 fork" data-more="이 대화를 그대로 이어받은 새 세션을 같은 워크스페이스의 새 터미널에 엽니다(claude --resume --fork-session). 이 세션은 그대로 남습니다" title="" aria-label="세션 fork">${FORK_ICON}</button>`}
           ${front.agent === "codex" ? "" : `<button type="button" class="sid-btn" data-tip="세션 id 복사" data-more="「이 세션을 참고하세요」로 시작하는 한 줄에 이 세션의 Claude 세션 id 와 제목을 담아 복사합니다. 다른 세션의 답 칸에 붙여 넣으면 그 세션이 이 세션의 대화를 찾아봅니다" title="" aria-label="세션 id 복사">${COPY_ICON}</button>`}
           <button class="deq" data-tip="다음 세션으로 ⌃G·⌃Esc" data-more="이 세션을 대기 순서 맨 뒤로 보내고 다음 세션을 띄웁니다. 새 답이 오면 다시 앞으로 옵니다" title="" aria-label="다음 세션으로">${DEQ_ICON}</button>
@@ -1973,6 +2026,7 @@ function render() {
       fillBackground(items.find((x) => x.id === front.id) ?? front);
     });
     frontEl.querySelector(".docs-btn").addEventListener("click", () => toggleDocs(front.id));
+    frontEl.querySelector(".side-btn")?.addEventListener("click", () => void fsStart(items.find((x) => x.id === front.id) ?? front));
     frontEl.querySelector(".fork-btn")?.addEventListener("click", () => void forkSession(front));
     frontEl.querySelector(".sid-btn")?.addEventListener("click", (e) => void copySessionId(front, e.currentTarget));
     fillDocs(front.id);
@@ -1990,7 +2044,7 @@ function render() {
     }
     void loadConv(frontEl, front);
     // 폰에서는 쓰던 중이었을 때만 — 카드를 열 때마다 자판이 올라오지 않게.
-    if (!termHasFocus() && (!M || hadFocus)) ta.focus();
+    if (!termHasFocus() && !fsHasFocus() && (!M || hadFocus)) ta.focus();
   } else {
     setNotice(live ? "" : "이 세션이 목록에서 빠졌습니다 — ⌃G 로 넘기세요");
   }
@@ -2016,6 +2070,7 @@ function render() {
   if (leaving || view !== "queue" || frontEl.dataset.id !== docsOpenId) closeDocs();
 
   renderList(all, held, slept);
+  fsDraw();
   M?.sync();
   // 다시 그리면서 사라진 단추의 이름표를 내린다.
   if (tipFor && !tipFor.isConnected) showTip(null);
@@ -2269,14 +2324,22 @@ function renderList(all, held, slept) {
     return parts.join(" · ");
   };
   const isCur = (it) => view === "queue" && it.id === currentId;
+  // 접힌 「Side」 — 대기 순서에 올리지 않은 Side 세션. 보는 범위와 상관없이 모든 워크스페이스의 것을 보인다.
+  const sides = fsOrder(fsAll());
+  const sideTail = (it) => `· ${ago(it.updatedAt)}${fsNew(it) && it.message ? " · 새 답" : ""}`;
+  const sideNew = sides.filter(fsNew).length;
+  const sideRows = fsOpen ? sides : [];
+  const sideText = `Side ${sides.length}${sideNew ? ` · 새 답 ${sideNew}` : ""}`;
   const sig = rowsAll
     .map((it) => [it.id, paused.has(it.id), sleeping.has(it.id), titleOf(it), dotClass(it), it.workspace, wsColor(it.workspace), flags(it), isCur(it), !!it.handle].join("\u0001"))
-    .concat([`sleep\u0001${sleepOpen}\u0001${sleptSummary()}`])
+    .concat([`sleep\u0001${sleepOpen}\u0001${sleptSummary()}`, `side\u0001${fsOpen}\u0001${sideText}`])
+    .concat(sideRows.map((it) => ["side", it.id, titleOf(it), fsParent(it), dotClass(it), fsNew(it), wsColor(it.workspace), !!it.handle].join("\u0001")))
     .concat(openingRows.map((o) => ["opening", o.handle, isLate(o), o === frontOpening, wsColor(o.workspace)].join("\u0001")))
     .join("\u0002");
   if (sig === listSig && nextEl.childElementCount) {
     // 그대로 둔 줄에 최신 세션 값을 다시 이어 두고(⌃1–9 가 이 값을 쓴다) 시각 글만 고친다.
-    const rows = [...nextEl.querySelectorAll(".row:not(.opening)")];
+    const rows = [...nextEl.querySelectorAll(".row:not(.opening, .side-row)")];
+    nextEl.querySelectorAll(".side-row .tail").forEach((el, i) => setText(el, sideTail(sideRows[i])));
     rowOrder = rowsAll.map((it, i) => ({ it, row: rows[i] }));
     rowsAll.forEach((it, i) => {
       const tail = rows[i]?.querySelector(".sub .tail");
@@ -2415,22 +2478,33 @@ function renderList(all, held, slept) {
     nextEl.appendChild(hh);
     heldList.forEach(numberedRow);
   }
-  if (!sleptList.length) { nextEl.appendChild(dotLegend()); return; }
-  const sh = document.createElement("button");
-  sh.type = "button";
-  sh.className = "sleep-head";
-  sh.setAttribute("aria-expanded", String(sleepOpen));
-  sh.innerHTML = '<span class="caret" aria-hidden="true"></span><span></span>';
-  sh.lastChild.textContent = sleptSummary();
-  sh.title = (sleepOpen ? "누르면 접습니다. " : "누르면 펼칩니다. 펼쳐야 ⌃1–9 번호가 붙고 ⌃[·⌃] 로 오갈 수 있습니다. ") +
-    "며칠 안 볼 세션을 접어 두는 목록입니다. 새 답이 와도 세션 카드로 저절로 올라오지 않고, 줄이나 세션 카드의 ▶ 를 누르면 대기 순서로 돌아갑니다";
-  sh.addEventListener("click", () => {
-    sleepOpen = !sleepOpen;
-    plog(sleepOpen ? "sleep_list_open" : "sleep_list_fold", { count: sleptList.length });
-    render();
-  });
-  nextEl.appendChild(sh);
-  if (sleepOpen) sleptList.forEach(numberedRow);
+  // 접히는 머리 — 「슬립」과 「Side」가 같이 쓴다.
+  const fold = (text, open, title, toggle) => {
+    const sh = document.createElement("button");
+    sh.type = "button";
+    sh.className = "sleep-head";
+    sh.setAttribute("aria-expanded", String(open));
+    sh.innerHTML = '<span class="caret" aria-hidden="true"></span><span></span>';
+    sh.lastChild.textContent = text;
+    sh.title = title;
+    sh.addEventListener("click", () => {
+      toggle();
+      render();
+    });
+    nextEl.appendChild(sh);
+  };
+  if (sleptList.length) {
+    fold(sleptSummary(), sleepOpen, (sleepOpen ? "누르면 접습니다. " : "누르면 펼칩니다. 펼쳐야 ⌃1–9 번호가 붙고 ⌃[·⌃] 로 오갈 수 있습니다. ") +
+      "며칠 안 볼 세션을 접어 두는 목록입니다. 새 답이 와도 세션 카드로 저절로 올라오지 않고, 줄이나 세션 카드의 ▶ 를 누르면 대기 순서로 돌아갑니다", () => {
+      sleepOpen = !sleepOpen;
+      plog(sleepOpen ? "sleep_list_open" : "sleep_list_fold", { count: sleptList.length });
+    });
+    if (sleepOpen) sleptList.forEach(numberedRow);
+  }
+  if (sides.length) {
+    fold(sideText, fsOpen, `누르면 ${fsOpen ? "접습니다" : "펼칩니다"}. 세션 카드의 Side 단추로 옆에 연 세션입니다. 모든 워크스페이스의 것이 보이고, 새 답이 와도 세션 카드로 올라오지 않습니다. 줄의 ↑(Keep)를 누르면 대기 순서로 옮깁니다`, () => { fsOpen = !fsOpen; });
+    for (const it of sideRows) nextEl.appendChild(fsRow(it, sideTail(it)));
+  }
   nextEl.appendChild(dotLegend());
 }
 // 상태 점 범례 — 대기 순서 목록 맨 아래. 점은 목록 줄과 같은 .st-dot 클래스라 색이 상태 색 변수와 함께 바뀐다.
@@ -2666,7 +2740,7 @@ async function openFile(url) {
 // 답 속 링크와 작업 상세의 문서 링크 — file: 은 openFile 로 열고,
 // 웹 주소는 새 탭으로 연다.
 document.addEventListener("click", (e) => {
-  const a = e.target.closest("#front .body a[href], #sideMsgs a[href], #panel .links a[href]");
+  const a = e.target.closest("#front .body a[href], #fork .body a[href], #sideMsgs a[href], #panel .links a[href]");
   if (!a) return;
   const href = a.getAttribute("href");
   if (href.startsWith("file:")) {
@@ -3080,6 +3154,7 @@ function reloadConvSoon(id) {
     setTimeout(() => {
       const frontEl = document.getElementById("front");
       if (!leaving && frontEl.dataset.id === id && frontItem?.id === id) void loadConv(frontEl, frontItem);
+      if (fsNow?.id === id && fsOpenNow()) void fsLoad();
     }, ms);
   }
 }
@@ -3415,7 +3490,7 @@ function ensureCommands(id, maxAge = Infinity) {
   if (!cmdStaticAsked) {
     cmdStaticAsked = true;
     api("/api/commands")
-      .then((d) => { cmdStatic = d; slashMenu?.listChanged(); })
+      .then((d) => { cmdStatic = d; slashMenu?.listChanged(); fsNow?.slash?.listChanged(); })
       .catch(() => { cmdStaticAsked = false; });
   }
   const c = cmdLists.get(id);
@@ -3428,7 +3503,7 @@ function ensureCommands(id, maxAge = Infinity) {
     .finally(() => {
       entry.loading = false;
       entry.at = Date.now();
-      slashMenu?.listChanged();
+      slashMenu?.listChanged(); fsNow?.slash?.listChanged();
     });
 }
 // 목록 창이 쓸 목록 — 이 세션 것, 없으면 마지막으로 받은 다른 세션 것, 그것도 없으면 고정 목록.
@@ -4113,7 +4188,7 @@ function setStatus(text) {
     text = M.plain(text);
     if (M.setStatus(text)) return;
   }
-  const el = document.querySelector("#front .status");
+  const el = document.querySelector(`${!M && fsHasFocus() ? "#fork" : "#front"} .status`);
   if (!el) return;
   el.className = "status";
   el.title = "";
@@ -4371,7 +4446,8 @@ function wakeSession(it) {
   setStatus(`「${titleOf(it)}」을 대기 순서로 돌려놓았습니다`);
 }
 // 카드 머리 단추의 아이콘 — dequeue 는 다음으로 넘기기(세모와 막대), 일시 정지는 두 막대, 해제는 재생 세모.
-// 세션 fork — 한 줄기에서 두 갈래로 나뉘는 가지. 세션 id 복사 — 겹친 두 장, 복사한 직후에는 체크.
+// Side 로 열기 — 오른쪽에 칸이 붙은 창과 더하기. 세션 fork — 한 줄기에서 두 갈래로 나뉘는 가지. 세션 id 복사 — 겹친 두 장, 복사한 직후에는 체크.
+const SIDE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.8"/><path d="M9.4 2.8v10.4M5.6 6.2v3.6M3.8 8h3.6"/></svg>';
 const FORK_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="3.2" r="1.6"/><circle cx="11.5" cy="3.2" r="1.6"/><circle cx="8" cy="12.8" r="1.6"/><path d="M4.5 4.8v1.4c0 1.6 3.5 2 3.5 4.9M11.5 4.8v1.4c0 1.6-3.5 2-3.5 4.9"/></svg>';
 const DOCS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 2v3.2h3.3M6.2 8.2h4M6.2 11h4"/></svg>';
 const COPY_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.6" y="5.6" width="8" height="8" rx="1.6"/><path d="M10.4 5.6v-2A1.6 1.6 0 008.8 2H3.6A1.6 1.6 0 002 3.6v5.2a1.6 1.6 0 001.6 1.6h2"/></svg>';
@@ -4633,10 +4709,10 @@ document.addEventListener("keydown", (e) => {
 const INTERRUPT_GAP_MS = 1500;
 const lastInterrupt = new Map();
 async function interrupt() {
-  const it = frontItem;
-  if (!it || leaving || !it.handle || document.getElementById("front").dataset.id !== it.id) return;
+  const it = fsHasFocus() ? fsNow?.it : frontItem;  // 커서가 Side 에 있으면 Side 세션
+  if (!it || !it.handle || (it === frontItem && (leaving || document.getElementById("front").dataset.id !== it.id))) return;
   if (!busy(it)) {
-    setStatus("답을 만드는 중인 세션만 Esc 로 멈춥니다 — 넘기기는 ⌃G");
+    setStatus(`답을 만드는 중인 세션만 Esc 로 멈춥니다${it === frontItem ? " — 넘기기는 ⌃G" : ""}`);
     return;
   }
   if (queuedView(it.id).length && Date.now() - (unqueueMiss.get(it.id) || 0) > UNQUEUE_RETRY_MS) {
@@ -4697,8 +4773,7 @@ function restoreQueued(id, texts, sent) {
   const atts = [];
   let lostImages = 0;
   // 되살린 글들과 지금 입력칸의 글이 같은 이미지 번호를 쓰지 않게, 되살린 이미지에 지금 쓰는 번호 다음부터 새 번호를 단다.
-  const frontNow = document.getElementById("front");
-  const draftNow = frontNow.dataset.id === id ? frontNow.querySelector("textarea")?.value : drafts.get(id);
+  const draftNow = panelOf(id)?.querySelector("textarea")?.value ?? drafts.get(id);
   let lastN = nextImageN(attachments.get(id) || [], draftNow) - 1;
   for (const t of texts) {
     const marks = new Set(t.match(IMAGE_MARK) || []).size;
@@ -4721,8 +4796,8 @@ function restoreQueued(id, texts, sent) {
   // 서버가 읽어 둔 대기 목록도 비운다 — ↑ 는 쌓인 글을 모두 꺼낸다(popAll). 다음 기록 받기(loadConv)가 같은 목록을 준다.
   const c = convs.get(id);
   if (c) c.queue = [];
-  const frontEl = document.getElementById("front");
-  const ta = frontEl.dataset.id === id ? frontEl.querySelector("textarea") : null;
+  const frontEl = panelOf(id);
+  const ta = frontEl?.querySelector("textarea");
   const next = [...parts, ta ? ta.value : drafts.get(id) || ""].filter((x) => x.trim()).join("\n");
   drafts.set(id, next);
   if (atts.length) attachments.set(id, [...atts, ...(attachments.get(id) || [])]);
@@ -4844,6 +4919,7 @@ async function act(kind, it, text, n, { stay = false, interrupt = false, auto = 
   if (interrupt) lastInterrupt.set(it.id, Date.now());
   const onFront = it.id === currentId;
   const alone = onFront && !hasOtherInQueue(it.id);
+  const noNext = alone || (isSide(it) && !onFront);  // Side 탭에는 넘길 다음 세션이 없다
   if (alone) stay = true;
   auto = auto && kind === "send" && onFront && !alone && !RENAME_TEXT.test((text || "").trim());
   if (auto && busy(it) && !interrupt) {
@@ -4882,15 +4958,15 @@ async function act(kind, it, text, n, { stay = false, interrupt = false, auto = 
   if (stay && kind !== "close") {
     plog(`${kind}_stay`, { id: it.id.slice(0, 8), title: it.title });
     // 다시 그릴 때 옛 입력칸의 글을 drafts 로 되돌려 넣으니(render), 먼저 비운다.
-    const ta = document.querySelector("#front textarea");
+    const ta = panelOf(it.id)?.querySelector("textarea");
     if (ta) ta.value = "";
     // 이미 working 인 세션은 카드 내용이 안 바뀌어 다시 그리지 않으니, 입력칸·첨부를 비우려고 강제로 다시 그린다.
-    frontKey = "";
+    if (onFront) frontKey = "";
     render();
     setStatus(queued
-      ? `보냈습니다 — Claude 가 지금 일을 마치거나 중간에 읽습니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 입력칸에 되돌리기)`
+      ? `보냈습니다 — Claude 가 지금 일을 마치거나 중간에 읽습니다 (${noNext ? "" : "⌃G 로 넘기기 · "}Esc 로 입력칸에 되돌리기)`
       : renameCmd ? "/rename 을 보냈습니다 — 대화에는 보이지 않고 카드 제목이 바뀝니다"
-      : `${interrupt ? "만들던 답을 멈추고 " : ""}보냈습니다 — 이 세션 카드에서 답을 기다립니다 (${alone ? "" : "⌃G 로 넘기기 · "}Esc 로 답 멈추기)`);
+      : `${interrupt ? "만들던 답을 멈추고 " : ""}보냈습니다 — ${onFront ? "이 세션 카드" : "여기"}에서 답을 기다립니다 (${noNext ? "" : "⌃G 로 넘기기 · "}Esc 로 답 멈추기)`);
     if (auto) startAuto(it, text, images.length);
   } else if (!onFront) {
     render();
@@ -4948,6 +5024,7 @@ async function poll() {
     const data = await api("/api/queue");
     trackGone(items, data.items);
     items = data.items;
+    for (const id of fsKept) if (!items.find((it) => it.id === id)?.side) fsKept.delete(id);
     workspaces = data.workspaces || [];
     worktrees = data.worktrees || [];
     assignWsColors([...workspaces.map((w) => w.name), ...items.map((it) => it.workspace)]);
@@ -5607,8 +5684,7 @@ function dropMark(ta, n) {
 }
 // 세션 id 의 입력칸 글에서 이미지 자리를 지운다 — 그 세션 카드가 떠 있으면 입력칸에서, 아니면 저장해 둔 글(drafts)에서.
 function dropMarkOf(id, n) {
-  const frontEl = document.getElementById("front");
-  const ta = frontEl.dataset.id === id ? frontEl.querySelector("textarea") : null;
+  const ta = panelOf(id)?.querySelector("textarea");
   if (ta) dropMark(ta, n);
   else if (drafts.has(id)) drafts.set(id, withoutMark(drafts.get(id), n));
 }
@@ -5691,18 +5767,19 @@ function wireAttachments(frontEl, front, ta) {
 
 // 세션 카드의 글을 복사하면(⌘C) 커서를 답 입력칸으로 옮긴다 — 바로 이어서 붙여넣거나 답을 쓴다.
 // 복사는 브라우저가 이 이벤트 뒤에 지금 선택을 담아 하므로, 커서는 그다음에 옮긴다. 입력칸 안에서 한 복사는 그대로 둔다.
-document.getElementById("front").addEventListener("copy", (e) => {
+for (const id of ["front", "fork"]) document.getElementById(id).addEventListener("copy", (e) => {
   if (M || e.target.closest?.("textarea, input") || getSelection().isCollapsed) return;
-  setTimeout(() => document.querySelector("#front .reply textarea:not(:disabled)")?.focus({ preventScroll: true }), 0);
+  setTimeout(() => document.querySelector(`#${id} .reply textarea:not(:disabled)`)?.focus({ preventScroll: true }), 0);
 });
 
 // 끌어다 놓기 — #front 상자는 카드를 다시 그려도 남으므로 리스너를 한 번만 단다(카드마다 달면 겹쳐 여러 번 올라간다).
 // 놓은 순간 카드에 떠 있는 세션(frontItem)에 붙이고, 그 카드가 보낼 수 없는 상태면 받지 않는다.
-{
-  const box = document.getElementById("front");
+for (const [id, itemOf] of [["front", () => frontItem], ["fork", () => fsNow?.it]]) {
+  const box = document.getElementById(id);
   const canAttach = () => {
     const ta = box.querySelector("textarea");
-    return !!frontItem && !!ta && !ta.disabled && frontItem.state !== "waiting" && box.dataset.id === frontItem.id;
+    const it = itemOf();
+    return !!it && !!ta && !ta.disabled && it.state !== "waiting" && box.dataset.id === it.id;
   };
   box.addEventListener("dragover", (e) => {
     if (canAttach() && [...(e.dataTransfer?.items || [])].some((it) => it.kind === "file")) e.preventDefault();
@@ -5711,7 +5788,7 @@ document.getElementById("front").addEventListener("copy", (e) => {
     const files = [...(e.dataTransfer?.files || [])];
     if (!files.length || !canAttach()) return;
     e.preventDefault();
-    void addImages(frontItem, files, box);
+    void addImages(itemOf(), files, box);
   });
 }
 
@@ -5821,7 +5898,7 @@ function ensureBoard(id) {
 // 작업의 담당 세션 — /api/queue 의 세션 가운데 Claude 세션 id(claudeSessionId)가 owner.session_id 와 같은 것.
 function ownerSession(t) {
   const sid = t?.owner?.session_id;
-  return sid ? pool().find((it) => it.claudeSessionId === sid) ?? null : null;
+  return sid ? poolAll().find((it) => it.claudeSessionId === sid) ?? null : null;
 }
 // 담당 세션의 워크스페이스 — 열려 있으면 그 세션의 것, 닫혔으면 작업 폴더(owner.cwd)를 품는 가장 긴 Orca 폴더의 이름.
 function ownerWorkspace(t, s) {
@@ -5853,7 +5930,7 @@ function ownerButton(t) {
 }
 function wireOwnerButtons(root) {
   root.querySelectorAll("[data-session]").forEach((x) => x.addEventListener("click", () => {
-    const it = pool().find((y) => y.id === x.dataset.session);
+    const it = poolAll().find((y) => y.id === x.dataset.session);
     if (!it) { flash("그 세션이 방금 목록에서 빠졌습니다."); return; }
     plog("board_open_session", { id: it.id.slice(0, 8), title: it.title });
     if (panelOpen()) closePanel();
@@ -6115,7 +6192,7 @@ function refreshBoardView() {
     }
   }
   const states = [...owners].sort().map((sid) => {
-    const s = pool().find((it) => it.claudeSessionId === sid);
+    const s = poolAll().find((it) => it.claudeSessionId === sid);
     return `${sid}:${s ? `${s.id}/${dotClass(s)}` : "-"}`;
   });
   const sig = JSON.stringify([boardSel, showEnded, ids.map((id) => [id, boardFull.get(id)?.rev ?? null, boardLoadErr.get(id)?.msg ?? null, summaryOf(id)?.turn]), states]);
@@ -6345,6 +6422,7 @@ const termTabs = document.getElementById("termTabs");
 const termScreens = document.getElementById("termScreens");
 const tabList = document.getElementById("tabList");
 const tabTerm = document.getElementById("tabTerm");
+const tabSide = document.getElementById("tabSide");
 const tabChat = document.getElementById("tabChat");
 const shells = new Map();  // 셸 id → { id, cwd, alive, exitCode, el, xterm, fit, tab, pos, outbox, sending }
 let activeShell = null;
@@ -6532,13 +6610,14 @@ async function closeShell(sh) {
   updateTermSize();
 }
 
-// 오른쪽 열의 탭 — "list"(대기 순서)·"term"(터미널)·"chat". 고른 탭은 브라우저에 기억한다.
+// 오른쪽 열의 탭 — "list"(대기 순서)·"term"(터미널)·"side"(Side)·"chat". 고른 탭은 브라우저에 기억한다.
 // fresh: 터미널 탭에서 새 셸을 연다. focus: Chat 글 칸으로 커서를 옮긴다.
 function setRightTab(tab, { fresh = false, focus = true } = {}) {
   termEl.hidden = tab !== "term";
   sideEl.hidden = tab !== "chat";
+  fsEl.hidden = tab !== "side";
   document.getElementById("next").hidden = tab !== "list";
-  for (const [name, btn] of [["list", tabList], ["term", tabTerm], ["chat", tabChat]]) btn.setAttribute("aria-selected", String(name === tab));
+  for (const [name, btn] of [["list", tabList], ["term", tabTerm], ["side", tabSide], ["chat", tabChat]]) btn.setAttribute("aria-selected", String(name === tab));
   saveJson(RIGHT_TAB_KEY, tab);
   if (tab === "term") {
     if (fresh || shells.size === 0) void newShell();
@@ -6550,6 +6629,9 @@ function setRightTab(tab, { fresh = false, focus = true } = {}) {
     void loadSideChoices();
     void sidePoll();
     if (focus) sideInput.focus();
+  } else if (tab === "side") {
+    fsDraw();
+    if (focus) fsTa()?.focus();
   } else if (!M) document.querySelector("#front textarea:not(:disabled)")?.focus();
 }
 
@@ -6929,6 +7011,504 @@ document.addEventListener("keydown", (e) => {
   setRightTab("list");
 }, true);
 
+// ── Side 탭 ─────────────────────────────────────────
+// 세션 카드의 Side 단추(⌃S)로 갈라 연 세션과 묻고 답한다. 어느 세션이 Side 인지는 서버가 적어 둔다(server.py side_mark, 항목의 side).
+// Keep 을 누르기 전에는 대기 순서에 서지 않고, 대기 순서 탭의 접힌 「Side」 목록과 이 탭에만 보인다. 이름은 Chat 이 side* 를 써서 fs*(fork side)다.
+// 탭에는 지금 세션 카드의 워크스페이스에서 연 Side 만 보인다. 카드가 다른 워크스페이스로 바뀌면 그 워크스페이스의 것으로 바뀐다(fsWs).
+// 폰에는 이 탭이 없다 — 접힌 목록에서 누르면 세션 카드로 연다(selectRow).
+const FS_SEL_KEY = "claude-queue:side-session";
+const FS_SEND_HINT = "Side 에 묻기 — Enter 보내기 · Shift+Enter 줄바꿈";
+const fsEl = document.getElementById("fork");
+const fsSel = loadJson(FS_SEL_KEY, {});  // 워크스페이스 → 마지막에 보던 Side 의 세션 id(여는 중이면 터미널 handle)
+let fsOpening = [];      // 여는 중인 Side [{handle, ws, parentTitle, at}]
+let fsPin = null;        // 카드로 띄울 세션이 없는 워크스페이스의 Side 를 골랐다 {ws, card} — 카드가 바뀌면 풀린다
+let fsLastWs = null;
+let fsOpen = false;      // 대기 순서 탭의 「Side」 목록을 펼쳤는가 — 슬립처럼 저장하지 않는다
+let fsNow = null;        // 지금 탭에 그린 세션 {id, it, key, slash, wired, oldOpen, renaming}
+let fsSeq = 0;
+let fsBusy = false;      // 여는 요청을 보내고 응답을 기다린다 — 두 번 눌러 둘이 열리지 않게
+
+const fsOpenNow = () => !fsEl.hidden;
+const fsHasFocus = () => !fsEl.hidden && fsEl.contains(document.activeElement);
+const fsTa = () => fsEl.querySelector("textarea");
+const fsAll = () => poolAll().filter(isSide);
+function fsWs() {
+  if (fsPin && fsPin.card !== currentId) fsPin = null;
+  const front = poolAll().find((it) => it.id === currentId) ?? frontItem;
+  return (fsLastWs = fsPin?.ws ?? front?.workspace ?? focusWs ?? fsLastWs);
+}
+// 내가 아직 안 본 답이 있거나, 질문·권한 확인 창이 떠 있다.
+const fsNew = (it) => it.state === "waiting" || it.state === "blocked" || (!busy(it) && !!it.message && acted.get(it.id) !== replySig(it.message));
+// Side 순서 — 새 답 → 읽은 done → 첫 질문 전 → 답을 만드는 중. 같은 묶음에서는 오래 기다린 것부터.
+const fsRank = (it) => (fsNew(it) ? 0 : busy(it) ? 3 : it.message ? 1 : 2);
+const fsOrder = (list) => list.slice().sort((a, b) => fsRank(a) - fsRank(b) || a.updatedAt - b.updatedAt);
+const fsParent = (it) => {
+  const p = poolAll().find((x) => x.id === it.side.parent);
+  return p ? titleOf(p) : it.side.parentTitle;
+};
+function fsPick(ws, id) {
+  if (fsSel[ws] === id) return;
+  fsSel[ws] = id;
+  saveJson(FS_SEL_KEY, fsSel);
+}
+
+// 세션 카드의 대화를 이어받은 Side 를 연다. 세션이 목록에 들어올 때까지(1–5초) 탭에 「여는 중」을 보인다.
+async function fsStart(it) {
+  if (fsBusy || !it) return;
+  if (it.agent === "codex") return setStatus("Codex 세션은 아직 Side 로 열 수 없습니다");
+  fsBusy = true;
+  plog("side_clicked", { id: it.id.slice(0, 8), title: it.title });
+  setStatus(`「${titleOf(it)}」을 이어받은 Side 를 여는 중입니다…`);
+  try {
+    const res = await api("/api/side", { id: it.id, title: it.title });
+    const handle = res.terminal?.handle;
+    if (!handle) throw new Error("새 터미널을 확인하지 못했습니다 — Orca 에서 확인하세요");
+    fsOpening.push({ handle, ws: it.workspace, parentTitle: titleOf(it), at: Date.now() });
+    fsPick(it.workspace, handle);
+    setStatus("");
+    if (M) flash("Side 를 여는 중입니다. 열리면 카드로 띄웁니다");
+    else setRightTab("side");
+    render();
+  } catch (e) {
+    setErr("sendErr", `Side 열기 실패: ${e.message}`);
+  } finally {
+    fsBusy = false;
+  }
+}
+// 목록에 들어온 Side 의 「여는 중」을 뺀다. 이어받은 마지막 답은 새 답으로 치지 않는다.
+function fsSettle() {
+  let toCard = null;
+  fsOpening = fsOpening.filter((o) => {
+    const it = items.find((x) => x.handle === o.handle);
+    if (!it) return true;
+    plog("side_opened", { id: it.id.slice(0, 8), ms: Date.now() - o.at });
+    acted.set(it.id, replySig(it.message));
+    saveJson(ACTED_KEY, Object.fromEntries(acted));
+    if (drafts.has(o.handle)) {
+      drafts.set(it.id, drafts.get(o.handle));
+      drafts.delete(o.handle);
+    }
+    if (fsSel[o.ws] === o.handle) {
+      fsPick(o.ws, it.id);
+      if (M) toCard = it;
+    }
+    return false;
+  });
+  if (toCard) selectRow(toCard, "side_opened");
+}
+
+// 목록 줄·작업 현황의 담당 세션에서 Side 를 골랐다. 다른 워크스페이스의 것이면 가운데 카드도 그 Side 의 원래 세션으로 바꾸고,
+// 원래 세션이 닫혔으면 그 워크스페이스의 맨 앞 세션으로 바꾼다. 세션이 없으면 카드는 두고 탭만 바꾼다(fsPin).
+function fsShow(it) {
+  if (view !== "queue") setView("queue");
+  fsPick(it.workspace, it.id);
+  if (fsWs() !== it.workspace) {
+    const to = pool().find((x) => x.id === it.side.parent) ?? topSessionOf(it.workspace, pool());
+    if (to) selectRow(to, "side_row");
+    else fsPin = { ws: it.workspace, card: currentId };
+  }
+  setRightTab("side");
+  render();
+}
+// Keep 이나 종료 뒤 — 같은 워크스페이스에 남은 Side 가 있으면 Side 순서의 맨 앞을 열고, 없으면 대기 순서 탭으로 돌아간다.
+function fsLeave(it) {
+  const left = fsOrder(fsAll().filter((x) => x.workspace === it.workspace && x.id !== it.id));
+  if (left.length) fsPick(it.workspace, left[0].id);
+  else {
+    delete fsSel[it.workspace];
+    saveJson(FS_SEL_KEY, fsSel);
+  }
+  render();
+  if (!fsOpenNow() || fsWs() !== it.workspace) return;
+  if (!left.length && !fsOpening.some((o) => o.ws === it.workspace)) setRightTab("list");
+  else fsTa()?.focus();
+}
+async function fsKeep(it) {
+  if (fsKept.has(it.id) || !it.handle) return;
+  plog("side_keep_clicked", { id: it.id.slice(0, 8), title: it.title });
+  fsKept.add(it.id);
+  moveToBack(it);
+  convs.delete(it.id);
+  fsLeave(it);
+  flash(`「${titleOf(it)}」 세션을 대기 순서로 옮겼습니다${inScope(it.workspace) ? "" : `. ${focusWs ? `지금은 ${focusWs} 만 보는 중이라` : `${it.workspace} 는 대기 순서에서 뺀 워크스페이스라`} 목록에 나오지 않습니다`}`);
+  try {
+    await api("/api/keep", { handle: it.handle, id: it.id, title: it.title });
+  } catch (e) {
+    fsKept.delete(it.id);
+    setErr("sendErr", `Keep 실패: ${e.message}`);
+    render();
+  }
+}
+function fsEnd(it) {
+  void act("close", it);
+  fsLeave(it);
+}
+
+// 탭을 그린다 — render 가 폴링마다 부른다. 세션이 바뀔 때만 틀을 새로 만들고, 그 뒤로는 바뀐 자리만 고쳐 입력 중인 글과 커서를 둔다.
+function fsDraw() {
+  const ws = fsWs();
+  const mine = fsAll().filter((it) => it.workspace === ws);
+  const ops = fsOpening.filter((o) => o.ws === ws);
+  const cnt = tabSide.querySelector(".cnt");
+  setText(cnt, mine.length ? String(mine.length) : "");
+  if (fsEl.hidden) {
+    cnt.classList.toggle("hot", mine.some(fsNew));
+    return;
+  }
+  const op = ops.find((o) => o.handle === fsSel[ws]) ?? (mine.length ? null : ops[0]);
+  const it = op ? null : mine.find((x) => x.id === fsSel[ws]) ?? fsOrder(mine)[0] ?? null;
+  if (it && !document.hidden && view === "queue" && !busy(it) && it.message && acted.get(it.id) !== replySig(it.message)) {
+    acted.set(it.id, replySig(it.message));  // 보이는 답은 읽은 것이다
+    saveJson(ACTED_KEY, Object.fromEntries(acted));
+  }
+  cnt.classList.toggle("hot", mine.some(fsNew));
+  const id = it?.id ?? op?.handle ?? `none\n${ws}`;
+  if (fsNow?.id !== id) fsBuild(id, it, op, ws);
+  if (!it && !op) return;
+  fsTabs(mine, ops, id);
+  if (op) {
+    const late = Date.now() - op.at > OPENING_LATE_MS;
+    setText(fsEl.querySelector(".f-wait"), late ? "아직 안 열렸습니다. Orca 에서 확인하세요" : "원래 세션의 대화를 이어받는 중…");
+    return;
+  }
+  Object.assign(fsNow.it, it, { choice: it.choice, permission: it.permission });
+  const live = fsNow.it;
+  if (!fsNow.renaming) {
+    const tEl = fsEl.querySelector(".f-ti .a");
+    setText(tEl, titleOf(live));
+    markRenamable(tEl, live);
+  }
+  setText(fsEl.querySelector(".f-ti .b"), `↳ ${fsParent(live)}`);
+  const key = cardKey(live);
+  if (fsNow.key !== key) {
+    fsNow.key = key;
+    fsLatest();
+    fsConv();
+    void fsLoad();
+  }
+  fsReply();
+  fsShortly();
+  fillQueued(fsEl, live);
+  fillProgress(fsEl);
+}
+function fsTabs(mine, ops, id) {
+  const box = fsEl.querySelector(".f-tabs");
+  const tabs = [...mine.slice().sort((a, b) => a.side.at - b.side.at).map((x) => [x.id, titleOf(x), dotClass(x), fsNew(x)]), ...ops.map((o) => [o.handle, "여는 중…", "closed", false])];
+  box.hidden = tabs.length < 2;
+  const sig = JSON.stringify([id, tabs]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren(...tabs.map(([tid, name, dot, fresh]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = fresh ? "f-tab new" : "f-tab";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(tid === id));
+    b.title = name;
+    b.innerHTML = `<span class="st-dot ${dot}"></span><span class="n"></span>`;
+    b.querySelector(".n").textContent = name;
+    b.addEventListener("click", () => {
+      fsPick(fsWs(), tid);
+      render();
+      fsTa()?.focus();
+    });
+    return b;
+  }));
+}
+function fsBuild(id, it, op, ws) {
+  const hadFocus = fsHasFocus();
+  fsNow = { id, it: it ? { ...it } : null, key: "", slash: null, wired: false, oldOpen: false, renaming: false };
+  fsEl.dataset.id = it?.id ?? "";
+  if (!it && !op) {
+    fsEl.innerHTML = '<div class="body"><p class="f-none"></p></div>';
+    fsEl.querySelector(".f-none").textContent = `${ws ? `${ws} 에 ` : ""}열린 Side 세션이 없습니다. 세션 카드 머리의 Side 단추나 ⌃S 로 엽니다.`;
+    return;
+  }
+  fsEl.innerHTML = `<div class="f-tabs" role="tablist" aria-label="Side 세션" hidden></div>
+    <div class="f-head"><div class="f-ti"><div class="a"></div><div class="b"></div></div>
+      <button class="hbtn f-keep" type="button" title="일반 세션으로 바꿔 대기 순서에 넣습니다. 대화는 그대로 이어집니다">Keep</button>
+      <button class="hbtn f-end" type="button" title="이 Side 세션의 터미널을 닫습니다(커서가 Side 에 있으면 ⌃Q). 원래 세션은 그대로 남습니다">종료</button></div>
+    <div class="body"><div class="f-old" hidden></div><div class="f-from"><span class="f-wait">원래 세션의 대화를 이어받았습니다</span><button type="button" aria-expanded="false">대화 보기</button></div>
+      <div class="conv"></div><div class="latest"></div><div class="after"></div><div class="prog-slot"></div><button type="button" class="to-new" title="대화의 맨 아래로 내립니다(커서가 Side 에 있으면 ⌃M)" hidden>새 메시지 ↓</button></div>
+    <div class="reply"><div class="queue-box" hidden></div><div class="atts"></div>
+      <div class="ta-wrap"><textarea rows="2" autocomplete="off" autocorrect="off" autocapitalize="off" writingsuggestions="false" placeholder="${FS_SEND_HINT}"></textarea></div>
+      <div class="hint"><label class="attach-btn" title="이미지 첨부 — 붙여넣기(⌘V)·끌어다 놓기도 됩니다" hidden>📎 이미지<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><span class="status"></span></div></div>`;
+  const ta = fsTa();
+  ta.value = drafts.get(id) || "";
+  ta.addEventListener("input", () => drafts.set(id, ta.value));
+  if (hadFocus || document.activeElement === document.body) ta.focus({ preventScroll: true });
+  if (op) {
+    setText(fsEl.querySelector(".f-ti .a"), "새 Side");
+    setText(fsEl.querySelector(".f-ti .b"), `↳ ${op.parentTitle}`);
+    fsEl.querySelectorAll(".f-head .hbtn, .f-from button").forEach((b) => { b.hidden = true; });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      setStatus("아직 여는 중입니다 — 열린 뒤 Enter 로 보냅니다");
+    });
+    return;
+  }
+  const live = fsNow.it;
+  fsEl.querySelector(".f-ti .a").addEventListener("click", fsRename);
+  fsEl.querySelector(".f-keep").addEventListener("click", () => void fsKeep(live));
+  fsEl.querySelector(".f-end").addEventListener("click", () => fsEnd(live));
+  const body = fsEl.querySelector(".body");
+  const toNew = fsEl.querySelector(".to-new");
+  body.addEventListener("scroll", () => { if (atEnd(body)) toNew.hidden = true; });
+  toNew.addEventListener("click", () => scrollBodyToEnd(fsEl));
+  const more = fsEl.querySelector(".f-from button");
+  more.addEventListener("click", () => {
+    fsNow.oldOpen = !fsNow.oldOpen;
+    setText(more, fsNow.oldOpen ? "접기" : "대화 보기");
+    more.setAttribute("aria-expanded", String(fsNow.oldOpen));
+    fsConv();
+    more.scrollIntoView({ block: "nearest" });
+  });
+  // Enter·⌘Enter 는 보내고 여기서 기다린다. ⌃Enter 는 만들던 답을 멈추고 보낸다. Side 에는 다음 세션으로 넘기기가 없다.
+  const submit = (_meta, ctrl) => {
+    const text = ta.value;
+    if (live.state === "waiting") {
+      const typeOpt = fsTypeOpt(live);
+      if (typeOpt) void act("choose", { ...live }, text, typeOpt.n, { stay: true });
+      return;
+    }
+    if (fsNow.slash.guard(text, { stay: true, interrupt: ctrl, auto: false })) return;
+    void act("send", { ...live }, text, undefined, { stay: true, interrupt: ctrl });
+    if (isSlashText(text)) reloadConvSoon(live.id);
+  };
+  fsNow.slash = wireSlash(fsEl, live, ta, submit, null);
+  ta.addEventListener("keydown", (e) => {
+    if (fsNow.slash.onKey(e)) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !(e.ctrlKey && e.metaKey) && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      submit(e.metaKey, e.ctrlKey);
+    }
+  });
+}
+const fsTypeOpt = (it) => (it.choice?.answerable ? it.choice.options.find((o) => o.label.startsWith("Type something")) : null);
+// 받은 기록을 이어받은 것과 이 세션에서 나눈 것으로 가른다 — 이어받은 내 메시지는 원래 시각을 그대로 지녀, Side 를 연 시각보다 앞선다.
+function fsSplit() {
+  const c = convs.get(fsNow.id);
+  if (!c) return { c, old: [], own: [] };
+  if (c.source === "orca") return { c, old: [], own: c.raw };  // Orca 기록에는 시각이 없다
+  // Claude 답 항목에는 시각이 없어, Side 를 연 뒤의 첫 항목(내 첫 질문)이 선 자리에서 가른다.
+  const i = c.raw.findIndex((e) => (e.at || 0) >= fsNow.it.side.at);
+  return i < 0 ? { c, old: c.raw, own: [] } : { c, old: c.raw.slice(0, i), own: c.raw.slice(i) };
+}
+// 마지막 답과 질문·권한 확인 창. 아직 아무것도 묻지 않았으면 이어받은 마지막 답은 그리지 않는다.
+function fsLatest() {
+  const it = fsNow.it;
+  const box = fsEl.querySelector(".latest");
+  const perm = (it.state === "waiting" || it.state === "blocked") && !it.choice ? it.permission : null;
+  const ch = it.state === "waiting" && !perm ? it.choice : null;
+  const message = !fsSplit().own.length || (perm && /^Claude needs your permission/.test(it.message || "")) ? null : it.message;
+  const head = '<div class="choice-head"></div>', tail = '<div class="choice-q"></div><div class="choice-opts"></div><div class="choice-note"></div></div>';
+  box.innerHTML = (perm ? `<div class="choice perm">${head}<div class="pdesc"></div><pre></pre><p class="why"></p><div class="pnotes"></div>${tail}` : it.state === "waiting" ? `<div class="choice">${head}${tail}` : "")
+    + (message ? `<div class="latest-msg">${DOMPurify.sanitize(marked.parse(message), PURIFY)}</div><div class="shortly" hidden></div>`
+      : it.state === "working" && it.request ? '<div class="req"><div class="req-label">내 요청</div><div class="req-body"></div></div>' : "");
+  const req = box.querySelector(".req-body");
+  if (req) req.textContent = it.request;
+  if (perm) fillPerm(fsEl, it, perm);
+  else if (it.state === "waiting") fillChoice(fsEl, it, ch);
+}
+function fsConv() {
+  const { c, old, own } = fsSplit();
+  if (!c) return false;
+  const oldBox = fsEl.querySelector(".f-old");
+  oldBox.hidden = !fsNow.oldOpen;
+  if (fsNow.oldOpen) syncNodes(oldBox, old);
+  c.view = convOf(own, own.length ? fsNow.it : { ...fsNow.it, message: null });
+  const a = syncNodes(fsEl.querySelector(".conv"), c.view.list);
+  const b = drawAfter(fsEl, fsNow.it);
+  fillLatestMsg(fsEl, fsNow.it);
+  fillReq(fsEl, fsNow.it);
+  return a || b;
+}
+function fsShortly() {
+  const el = fsEl.querySelector(".latest .shortly");
+  if (!el) return;
+  const end = atEnd(fsEl.querySelector(".body"));
+  const text = fsNow.it.summary ? `shortly: ${fsNow.it.summary}` : "";
+  if (el.textContent === text) return;
+  el.textContent = text;
+  el.hidden = !text;
+  if (end) scrollBodyToEnd(fsEl);
+}
+// 입력칸 — 글은 drafts 를 따르고(보내면 비워지고 실패하면 되살아난다), 쓸 수 있는지와 안내는 세션 상태를 따른다.
+function fsReply() {
+  const it = fsNow.it;
+  const ta = fsTa();
+  const typeOpt = it.state === "waiting" ? fsTypeOpt(it) : null;
+  ta.disabled = !it.handle || it.state === "blocked" || it.noTranscript || (it.state === "waiting" && !typeOpt);
+  ta.placeholder = !it.handle ? "터미널을 찾지 못해 보낼 수 없습니다"
+    : it.noTranscript ? "대화 기록이 없는 세션이라 보낼 수 없습니다"
+    : typeOpt ? "직접 쓰고 Enter — 「Type something.」으로 보냅니다"
+    : ta.disabled ? "위 선택지를 누르거나 터미널에서 답하세요"
+    : busy(it) ? "답을 만드는 중입니다 — 보내면 쌓였다가 Claude 가 읽습니다" : FS_SEND_HINT;
+  const draft = drafts.get(it.id) || "";
+  if (ta.value !== draft) ta.value = draft;
+  const canAttach = !ta.disabled && it.state !== "waiting";
+  if (canAttach && !fsNow.wired) {
+    wireAttachments(fsEl, it, ta);
+    fsNow.wired = true;
+  }
+  fsEl.querySelector(".attach-btn").hidden = !canAttach;
+  const sig = (attachments.get(it.id) || []).map((a) => a.path).join("\n");
+  if (fsNow.atts !== sig) {
+    fsNow.atts = sig;
+    renderAttachments(fsEl, it);
+  }
+}
+async function fsLoad() {
+  const seq = ++fsSeq;
+  const now = fsNow;
+  const it = now.it;
+  const had = convs.get(it.id);
+  const q = new URLSearchParams({ id: it.id, ...(had?.epoch ? { since: String(had.ver), epoch: had.epoch } : {}) });
+  if (it.state === "working" && it.handle) q.set("screen", it.handle);
+  let d;
+  try {
+    d = await api(`/api/history?${q}`);
+  } catch (err) {
+    if (convErr.get(it.id) !== err.message) plog("conv_error", { id: it.id.slice(0, 8), title: it.title, error: err.message });
+    convErr.set(it.id, err.message);
+    return;
+  }
+  convErr.delete(it.id);
+  if (seq !== fsSeq || fsNow !== now || isClosed(it)) return;
+  const body = fsEl.querySelector(".body");
+  const first = !had;
+  const wasEnd = first || atEnd(body);
+  const hadOwn = fsSplit().own.length > 0;
+  // 첫 질문을 보내면 이 세션의 대화 파일이 새로 생겨 항목 번호가 처음부터 다시 매겨진다 — 그려 둔 노드를 버린다.
+  if (had && had.epoch !== d.epoch) fsEl.querySelectorAll(".f-old, .conv, .after").forEach((el) => el.replaceChildren());
+  const c = mergeConv(had, d);
+  convs.set(it.id, c);
+  settleQueuedByServer(it.id, c.queue);
+  settleQueuedByHistory(it.id, c.raw);
+  const sent = handled.get(it.id);
+  if (sent && c.raw.some((e) => e.role === "user" && e.local && (e.at || 0) >= sent.at - 3000 && sameText(e.text, sent.text))) {
+    handled.delete(it.id);
+    render();
+    return;
+  }
+  if (first || hadOwn !== fsSplit().own.length > 0) fsLatest();
+  const changed = keepPlace(body, fsConv);
+  fillQueued(fsEl, it);
+  fillProgress(fsEl);
+  fsShortly();
+  if (wasEnd) scrollBodyToEnd(fsEl);
+  else if (changed) fsEl.querySelector(".to-new").hidden = false;
+}
+(async function fsTick() {
+  try {
+    const it = fsNow?.it;
+    if (it && fsOpenNow() && view === "queue" && !document.hidden) {
+      tickDeadline(fsEl);
+      if (it.state === "working" || queuedSends.has(it.id) || convs.get(it.id)?.queue.length) await fsLoad();
+    }
+  } finally {
+    setTimeout(fsTick, CONV_TICK_MS);
+  }
+})();
+setInterval(() => { if (fsNow?.it && fsOpenNow() && view === "queue" && !document.hidden) fillProgress(fsEl); }, SPIN_MS);
+
+// 제목 고치기 — 제목을 누르거나 Side 에 커서가 있을 때 ⌃T. Enter 나 바깥 누르기는 저장, Esc 는 취소.
+function fsRename() {
+  const now = fsNow;
+  if (!now?.it || now.renaming) return;
+  const it = now.it;
+  const why = renameBlock(it);
+  if (why) return setStatus(why);
+  const tEl = fsEl.querySelector(".f-ti .a");
+  const input = Object.assign(document.createElement("input"), { className: "t-input", maxLength: RENAME_MAX, autocomplete: "off", value: titleOf(it) });
+  input.setAttribute("aria-label", "Side 세션 이름");
+  now.renaming = true;
+  tEl.replaceWith(input);
+  input.focus();
+  input.select();
+  const finish = (save) => {
+    if (!now.renaming) return;
+    now.renaming = false;
+    const name = input.value.trim();
+    if (input.isConnected) input.replaceWith(tEl);
+    if (save && name && name !== titleOf(it)) {
+      plog("rename_clicked", { id: it.id.slice(0, 8), from: it.title, to: name });
+      renamed.set(it.id, name);
+      api("/api/rename", { handle: it.handle, id: it.id, title: it.title, name, later: renameLater(it) }).catch((err) => {
+        renamed.delete(it.id);
+        setErr("sendErr", `이름을 못 바꿈: ${err.message}`);
+        render();
+      });
+    }
+    render();
+  };
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key !== "Enter" && e.key !== "Escape") return;
+    e.preventDefault();
+    finish(e.key === "Enter");
+    fsTa()?.focus();
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+// 접힌 「Side」 목록의 줄 — 모든 워크스페이스의 Side 를 보인다. 누르면 오른쪽 Side 탭에서 열린다.
+function fsRow(it, tail) {
+  const row = document.createElement("div");
+  row.className = "row side-row";
+  row.dataset.id = it.id;
+  row.style.setProperty("--ws", wsColor(it.workspace));
+  row.innerHTML = '<div class="txt"><div class="nt"></div><div class="sub"><span class="wsd"></span><span class="wsn"></span><span class="tail"></span></div></div><span class="rend"><span class="racts"></span></span>';
+  const dot = document.createElement("span");
+  dot.className = `st-dot ${dotClass(it)}`;
+  dot.title = dotTitle(it);
+  row.querySelector(".nt").append(dot, titleOf(it));
+  row.querySelector(".wsn").textContent = `↳ ${fsParent(it)}`;
+  row.querySelector(".tail").textContent = tail;
+  row.title = `${titleOf(it)} — ${it.workspace} 의 「${fsParent(it)}」에서 연 Side`;
+  const latest = () => poolAll().find((x) => x.id === it.id);
+  const btn = (cls, text, tip, more, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.textContent = text;
+    setTip(b, tip, more);
+    b.setAttribute("aria-label", `${titleOf(it)} ${tip}`);
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const now = latest();
+      if (now) fn(now);
+    });
+    row.querySelector(".racts").append(b);
+  };
+  if (it.handle) {
+    btn("rx rz", "↑", "Keep", "일반 세션으로 바꿔 대기 순서에 넣습니다", (x) => void fsKeep(x));
+    btn("rx", "×", "세션 종료", "이 Side 세션의 터미널을 닫습니다. 원래 세션은 그대로 남습니다", fsEnd);
+  }
+  row.addEventListener("click", () => selectRow(latest() ?? it, "side_row"));
+  return row;
+}
+
+// ⌃S — 지금 세션 카드의 대화를 이어받은 Side 를 연다(카드 머리의 Side 단추와 같다). 키 위치(e.code)로 봐 한글 입력 상태에서도 된다.
+// 터미널에 커서가 있으면 이 키는 셸로 간다(termEl 의 stopPropagation).
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyS" || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen()) return;
+  e.preventDefault();
+  if (view === "queue" && !e.repeat && !leaving && frontItem && frontItem.id === currentId) void fsStart(items.find((x) => x.id === frontItem.id) ?? frontItem);
+});
+// Side 에 커서가 있을 때 ⌃Q·⌃T·⌃M·Esc 는 가운데 카드가 아니라 Side 세션에 한다. 캡처 단계에서 카드 쪽 처리보다 먼저 받는다.
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || panelOpen() || !fsHasFocus() || !fsNow?.it) return;
+  const fn = { KeyQ: () => fsEnd(fsNow.it), KeyT: fsRename, KeyM: () => scrollBodyToEnd(fsEl) }[e.code];
+  if (!fn) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) fn();
+}, true);
+tabSide.addEventListener("click", () => setRightTab("side"));
+
 // 폭 — 오른쪽 열 왼쪽 가장자리(.grip)를 끌어 바꾸고 브라우저에 기억한다. 두 번 누르면 기본값으로 돌아간다. 세 탭이 같은 폭을 써서 탭을 바꿔도
 // 카드가 움직이지 않는다.
 // 세 열(1240px 넘는 창)에서는 가운데 카드 폭(--card-w)을 바꾼다: 기본 920px, 560–1120px. 오른쪽 열은 남는 폭을 받는다.
@@ -7187,7 +7767,7 @@ function phoneUi() {
     nav();
   });
 
-  const nowOf = (front) => pool().find((x) => x.id === front.id) ?? front;
+  const nowOf = (front) => poolAll().find((x) => x.id === front.id) ?? front;
   function sessionMenu(front) {
     const it = nowOf(front);
     const held = paused.has(it.id);
@@ -7197,6 +7777,7 @@ function phoneUi() {
     sheet(titleOf(it), [
       ["이름 바꾸기", why, IC.pen, () => (why ? setStatus(why) : startRename(it))],
       ["문서함", "이 세션에서 만들거나 고친 문서", DOCS_ICON, () => { toggleDocs(it.id); nav(); }, { right: n ? String(n) : "" }],
+      ...(isSide(it) ? [["Keep", "일반 세션으로 바꿔 대기 순서에 넣습니다", DEQ_ICON, () => void fsKeep(nowOf(it))]] : it.agent === "codex" ? [] : [["Side 로 열기", "이 대화를 이어받아 옆에서 묻는 세션을 엽니다. 대기 순서에는 오르지 않습니다", SIDE_ICON, () => void fsStart(it)]]),
       ...(it.agent === "codex" ? [] : [["세션 fork", "이 대화를 이어받은 새 세션을 엽니다", FORK_ICON, () => void forkSession(it)]]),
       ...(it.agent === "codex" ? [] : [["세션 id 복사", "「이 세션을 참고하세요」와 함께 복사합니다. 다른 세션에 붙여 넣습니다", COPY_ICON, () => void copySessionId(it)]]),
       null,
@@ -7523,6 +8104,7 @@ applyPhone();
 
 // 「Chat」 탭은 예전에 「Codex」 탭이라 "codex" 로 기억했다 — 그 값도 Chat 탭으로 연다.
 if (["chat", "codex"].includes(loadJson(RIGHT_TAB_KEY, "list"))) setRightTab("chat", { focus: false });
+else if (loadJson(RIGHT_TAB_KEY, "list") === "side" && !M) setRightTab("side", { focus: false });
 
 // 처음 열 때 — 서버에 남은 셸을 다시 붙이고, 지난번에 터미널 탭을 열어 두었으면 다시 연다.
 (async () => {
